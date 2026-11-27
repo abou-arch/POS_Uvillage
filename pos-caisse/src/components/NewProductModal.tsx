@@ -68,7 +68,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onCr
         </label>
         <label>
           <span>Code-barres <small>facultatif : scannez l’article</small></span>
-          <input inputMode="numeric" autoComplete="off" value={form.barcode} aria-invalid={!!errors.barcode}
+          <input inputMode="text" autoComplete="off" value={form.barcode} aria-invalid={!!errors.barcode}
             onChange={(e) => set('barcode', e.target.value)} />
           {errors.barcode && <span className="field-error">{errors.barcode}</span>}
         </label>

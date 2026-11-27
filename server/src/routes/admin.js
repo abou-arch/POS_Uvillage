@@ -3,6 +3,7 @@
 // - manager : ses magasins (ventes, stock, sessions, clients) et le catalogue commun.
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
+import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { customerBalance, isResponsible, moveStock, parseDoc, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
 import { buildReport, loadLookup, loadPeriod, timezoneOf } from '../reports.js';
@@ -728,9 +729,15 @@ export function productFields(db, b, exceptId = '') {
   const code = clean(b.code, 30);
   if (!code) fail(400, 'CODE_REQUIRED', 'Le code article est obligatoire');
   if (get(db, 'SELECT id FROM products WHERE code = ? AND id <> ?', code, exceptId)) fail(409, 'CODE_TAKEN', 'Code article déjà utilisé');
-  const barcode = b.barcode === null || b.barcode === undefined || b.barcode === '' ? null : String(b.barcode).trim();
-  if (barcode !== null && !/^\d{4,20}$/.test(barcode)) fail(400, 'INVALID_BARCODE', 'Code-barres : 4 à 20 chiffres');
-  if (barcode && get(db, 'SELECT id FROM products WHERE barcode = ? AND id <> ?', barcode, exceptId)) fail(409, 'BARCODE_TAKEN', 'Code-barres déjà utilisé');
+  // Mêmes règles que la caisse et BreakLine (pos-caisse/src/lib/barcode.js). Un code déjà enregistré et inchangé est
+  // gardé tel quel, même s'il ne passerait plus le contrôle (articles créés avant cette règle).
+  const kept = exceptId ? get(db, 'SELECT barcode FROM products WHERE id = ?', exceptId)?.barcode ?? null : null;
+  const scanned = normalizeBarcode(b.barcode);
+  if (!scanned.ok && !(kept !== null && String(b.barcode).trim() === kept)) fail(400, 'INVALID_BARCODE', scanned.error);
+  const barcode = scanned.ok ? scanned.code : kept;
+  if (barcode && get(db, 'SELECT id FROM products WHERE barcode = ? AND id <> ? AND active = 1', barcode, exceptId)) {
+    fail(409, 'BARCODE_TAKEN', 'Code-barres déjà utilisé');
+  }
   const name = clean(b.name, 120);
   if (!name) fail(400, 'NAME_REQUIRED', 'Le nom est obligatoire');
   const optRef = (v, table, label) => {
