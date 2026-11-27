@@ -149,12 +149,44 @@ Article absent du catalogue, créé depuis la caisse (caissier compris). En lign
 
 ```json
 // Requête
-{ "store_id": "st_1", "name": "Biscuit chocolat", "price_ttc": 350, "barcode": "6111234567890", "category_id": "cat_1", "unit": "unit", "tva_rate": 0 }
+{ "store_id": "st_1", "name": "Biscuit chocolat", "price_ttc": 350, "barcode": "6111234567895", "category_id": "cat_1", "unit": "unit", "tva_rate": 0 }
 // Réponse 201 : l'article au format de GET /api/products, avec le code suivant (« IT0123 ») et "stock": 0
 ```
 
 - `barcode` et `category_id` facultatifs (`null`). `code` facultatif : sans lui, l'API donne le code `IT` suivant.
 - `409 BARCODE_TAKEN` si le code-barres est déjà celui d'un autre article ; `403` si le magasin n'est pas celui de l'utilisateur.
+- `barcode` (0.10) : EAN-8, UPC-A, EAN-13 ou GTIN-14 avec la bonne clé de contrôle, ou QR code / code maison (3 à 128
+  caractères imprimables, sans espace) ; sinon `400 INVALID_BARCODE` (« Code-barres mal lu… »).
+- `image_url` (0.10, facultatif) : photo en `https`, par exemple celle proposée par `GET /api/products/lookup`.
+- `is_online` (0.10, facultatif, vrai par défaut) : serveur relié à BreakLine, l'article y est aussi proposé en
+  précommande. Sans effet pour un article `kg` (jamais envoyé) ou sans connexion BreakLine.
+
+### `GET /api/products/lookup?barcode=…&store_id=st_1` (0.10)
+
+Code scanné absent du catalogue de la caisse (caissier compris). Répond en 6 s au plus ; BreakLine injoignable :
+`suggestion: null`, jamais d'erreur 5xx.
+
+```json
+{ "code": "3017620422003",
+  "item": null,
+  "breakline_item": null,
+  "suggestion": { "name": "Nutella 400 g", "image_url": "https://…", "category_hint": "Pâtes à tartiner", "brand": "Ferrero", "quantity": "400 g" },
+  "breakline_enabled": true }
+```
+
+- `item` : l'article existe déjà (catalogue de la caisse en retard), au format de `GET /api/products`.
+- `breakline_item` (`{ name, price }`) : l'article existe dans BreakLine et arrive à la caisse à la synchro suivante.
+- `suggestion` : fiche proposée pour créer l'article (`POST /api/products`).
+- `400 INVALID_BARCODE` si le code est invalide ; `403` hors du magasin.
+
+### `PUT /api/products/{id}/barcode` (0.10)
+
+`{ "store_id": "st_1", "barcode": "6111234567895" }` : donne un code scanné à un article qui n'en a pas (articles
+repris de Falcon). Réponse : l'article au format de `GET /api/products`, avec `breakline_note` si l'article est relié à
+BreakLine (le code n'y est pas remonté).
+
+- `409 BARCODE_ALREADY_SET` : l'article a déjà un code (il se change au back-office) ;
+- `409 BARCODE_TAKEN` : code déjà porté par un autre article actif ; `400 INVALID_BARCODE` ; `404` ; `403` hors du magasin.
 
 ### `GET /api/stores/{store_id}/barcode-rules`
 
@@ -785,6 +817,16 @@ Les ventes annulées sont comptées à part. Le montant d'un article vendu est s
 | `POST /api/admin/stock-moves` | `{ store_id, kind, note, lines: [{ product_id, quantity, unit_cost? }] }`, tout ou rien. `receipt` : quantité reçue (> 0), `unit_cost` met à jour le prix d'achat. `adjustment` : quantité ± avec motif obligatoire (`400 NOTE_REQUIRED`). `inventory` : quantité comptée, le stock y est mis. Quantité entière à la pièce, 3 décimales au kg. |
 
 Toute modification d'un article ou de son stock change son `updated_at` : les caisses le reçoivent à leur synchronisation suivante.
+
+BreakLine (0.10) : les articles portent `source` (`breakline`, `linked` ou `null`) et `breakline_id`. Pour un article
+`breakline` ou `linked`, changer `name`, `price_ttc`, `category_id` ou `image_url` donne `409 BREAKLINE_MANAGED`.
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/breakline/status` | `{ enabled, auth, pending, dropped, products_pending, products_dropped, problem, last_sync_at }` (`{ enabled: false }` sans connexion). |
+| `GET /api/admin/breakline/dropped` | 50 derniers articles et mouvements refusés, avec la raison. |
+| `POST /api/admin/breakline/retry` | Remet les refusés en file et relance la synchro : `{ products, movements }`. |
+| `POST /api/admin/products/{id}/breakline` | `{ is_online }` : met un article du POS en file (`202`) ; `422 BREAKLINE_REFUSED` (au poids, inactif, déjà relié), `409 BREAKLINE_DISABLED`. |
 
 ### Ventes, retours, sessions
 

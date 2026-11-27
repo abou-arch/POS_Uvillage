@@ -33,6 +33,18 @@ Une balise meta ne peut pas tout faire : ces en-têtes HTTP sont à configurer s
 6. **CORS** limité à l'adresse de la caisse.
 7. **Clients** : recherche avec un minimum de caractères et un nombre de résultats limité, pour qu'on ne puisse pas lister toute la base.
 
+## Connexion à BreakLine (serveur)
+
+- Le serveur s'authentifie auprès de BreakLine avec une **clé d'API dédiée** (`Authorization: PosKey blpos_…`), créée
+  côté BreakLine, gardée hachée là-bas, révocable et limitable à l'IP du serveur. Elle remplace le compte gérant
+  (e-mail et mot de passe dans `.env`).
+- La clé n'apparaît jamais dans les journaux, les erreurs gardées (`last_error`) ni les réponses de l'API ; une clé
+  refusée donne « clé d'API refusée » sans la répéter.
+- La caisse ne parle jamais à BreakLine : elle passe par le serveur (`GET /api/products/lookup`), qui nettoie la réponse
+  (longueurs bornées, photos en `https` seulement) et n'attend pas plus de 6 s.
+- Un caissier peut donner un code à un article qui n'en a pas, jamais remplacer un code existant ; chaque association
+  est tracée dans le journal du serveur (utilisateur, article, code).
+
 ## Risques acceptés côté caisse
 
 - **Token dans localStorage** : un script injecté pourrait le lire ; la CSP rend cela beaucoup plus difficile. Un cookie `HttpOnly` serait plus sûr mais demande de changer le contrat (authentification par cookie, CORS avec identifiants).

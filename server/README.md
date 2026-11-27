@@ -18,7 +18,7 @@ npm --prefix ../back-office run dev          # back-office sur http://localhost:
 npm --prefix ../pos-caisse run dev:serveur   # caisse branchée sur ce serveur, http://localhost:5173
 ```
 
-Autres commandes : `npm start` (base existante), `npm run dev` (relance à chaque modification), `npm run seed -- --demo` (crée la base et s'arrête), `npm test` (43 tests : connexion, catalogue, ventes, annulations, retours, règlements, sessions, back-office, rapports).
+Autres commandes : `npm start` (base existante), `npm run dev` (relance à chaque modification), `npm run seed -- --demo` (crée la base et s'arrête), `npm test` (85 tests : connexion, catalogue, ventes, annulations, retours, règlements, sessions, back-office, rapports, BreakLine).
 
 Le port 4000 reste à la fausse API et à la passerelle BreakLine de la caisse : le serveur prend le 4100.
 
@@ -43,6 +43,44 @@ npm run import:falcon -- tableExport.xlsx "Liste des fournisseurs.xlsx"         
 ```
 
 Règles (`src/importFalcon.js`) : nom et nom arabe séparés (« Pain normal (خبز عادي) »), TVA 0 %, un code en double dans Falcon devient `IT0681-2`, un article à 0 DH est repris inactif, un stock au-delà de 9 999 n'est pas repris (mis à 0, à compter à l'inventaire). Le reste dû à chaque fournisseur devient une facture d'ouverture. Relancer la commande n'ajoute rien de ce qui est déjà en base.
+
+## Connexion à BreakLine (site de précommande)
+
+Facultative : sans `BREAKLINE_URL`, le POS fonctionne seul. Le POS et BreakLine gardent chacun leur base ; ils se
+reconnaissent par le **code-barres** (EAN ou QR code, mêmes règles des deux côtés : `pos-caisse/src/lib/barcode.js`) et
+par la **référence POS** (`pos_ref` = identifiant de l'article dans le POS).
+
+**Mise en place**
+
+1. Côté BreakLine : `python manage.py create_pos_key "Caisse" --ip <IP de ce serveur>`. La clé `blpos_…` n'est
+   affichée qu'une fois ; elle se révoque dans l'admin BreakLine (« clés d'API de la caisse »).
+2. Dans `server/.env` : `BREAKLINE_URL`, `BREAKLINE_API_KEY`, `BREAKLINE_STORE_ID` (magasin dont le stock suit BreakLine).
+   Au démarrage, le journal indique « (clé d'API) ». L'ancienne connexion par compte gérant (`BREAKLINE_EMAIL` /
+   `BREAKLINE_PASSWORD`) ne sert que sans clé.
+3. Articles déjà en base (reprise Falcon) : envoi unique, hors ligne par défaut (non proposés en précommande) :
+
+```bash
+npm run breakline:export -- --dry-run   # compte, et liste les noms déjà présents dans BreakLine (risque de doublon)
+npm run breakline:export                # met en file ; le serveur en marche les envoie par lots de 50
+npm run breakline:export -- --online    # … et les propose en précommande
+```
+
+**Ce qui se passe**
+
+- Article créé au POS (caisse ou back-office), à la pièce : mis en file dans la même transaction, envoyé à BreakLine,
+  puis « relié » (`source = linked`). Hors ligne, il attend ; rien n'est perdu ni compté deux fois.
+- Même produit des deux côtés (même code-barres) : BreakLine relie l'article existant au lieu d'en créer un ; l'ancien
+  double dans le POS est désactivé.
+- Ventes, retours et réceptions des articles reliés partent en mouvements de stock idempotents. Pour un article relié,
+  **le stock de BreakLine fait foi** : faire un inventaire après l'export.
+- Nom, prix, catégorie et photo d'un article relié se modifient dans BreakLine (`409 BREAKLINE_MANAGED` au back-office).
+- Articles au poids : jamais envoyés (BreakLine compte en pièces).
+- Code scanné inconnu à la caisse : `GET /api/products/lookup` (fiche proposée par BreakLine / Open Food Facts, 6 s au
+  plus, aucune erreur si BreakLine ne répond pas) et `PUT /api/products/:id/barcode` pour l'associer à un article sans code.
+- Back-office, Réglages : encadré « Connexion BreakLine » (en attente, refusés avec la raison, « Réessayer »).
+
+**Limite connue** : un code-barres donné au POS à un article déjà relié reste au POS : BreakLine n'a pas encore de route
+pour modifier le code d'un article existant. La réponse le signale (`breakline_note`) ; ajouter aussi le code dans BreakLine.
 
 ## Valeurs provisoires (à remplacer par celles du client)
 
@@ -72,6 +110,8 @@ src/routes/pos.js     routes de la caisse (§2 à §11)
 src/routes/admin.js   routes du back-office (§12)
 src/reports.js        rapports : ventes, retours, TVA par taux, articles, caissiers, marge
 src/core.js           magasins d'un utilisateur, mouvements de stock, reste dû d'un client
+src/breakline.js      connexion BreakLine : files d'envoi (articles, mouvements), lecture du catalogue, recherche d'un code
+src/breaklineExport.js  envoi unique du catalogue (npm run breakline:export)
 src/db.js             schéma SQLite (montants en centimes, stocks en millièmes)
 src/security.js       mots de passe, tokens, PIN
 src/seed.js           données de démonstration et premier administrateur
