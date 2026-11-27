@@ -1,7 +1,8 @@
-// Réglages (administrateur) : taux de TVA proposés pour les articles, fuseau horaire des rapports.
+// Réglages (administrateur) : taux de TVA proposés pour les articles, fuseau horaire des rapports, connexion BreakLine.
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import type { Settings } from '../api/types'
+import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
 import { useApp } from '../lib/hooks'
 
@@ -62,6 +63,7 @@ export function SettingsPage() {
           <Button type="submit" variant="primary" icon="check" busy={busy} disabled={rates.length === 0 || !timeZone.trim()}>Enregistrer</Button>
         </div>
       </form>
+      <BreaklinePanel />
     </>
   )
 }

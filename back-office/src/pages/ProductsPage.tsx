@@ -11,6 +11,16 @@ import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 
 type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice'
 
+/** Code-barres accepté (EAN, QR code, code maison) ; la clé de contrôle d'un EAN est vérifiée par le serveur. */
+const barcodeShape = (v: string) => /^[\x21-\x7E]{3,128}$/.test(v.replace(/\s+/g, ''))
+
+/** Origine de l'article par rapport à BreakLine (site de précommande). */
+function SourceBadge({ p }: { p: Product }) {
+  if (p.source === 'breakline') return <Badge tone="blue">BreakLine</Badge>
+  if (p.source === 'linked') return <Badge tone="blue">Relié</Badge>
+  return <Badge>Caisse seulement</Badge>
+}
+
 /** Corps complet attendu par PUT /admin/products/:id, à partir d'un article déjà chargé. */
 const productBody = (p: Product, set: Partial<Product> = {}) => {
   const x = { ...p, ...set }
@@ -137,7 +147,7 @@ export function ProductsPage() {
                         ) : <>{formatMad(p.price_ttc)}{p.unit === 'kg' && <span className="sub">le kg</span>}</>}
                       </td>
                       <td className="num">{p.tva_rate} %</td>
-                      <td>{p.active ? <Badge tone="green">Actif</Badge> : <Badge>Inactif</Badge>}</td>
+                      <td className="nowrap">{p.active ? <Badge tone="green">Actif</Badge> : <Badge>Inactif</Badge>} <SourceBadge p={p} /></td>
                     </tr>
                   )
                 })}
@@ -211,21 +221,39 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
 }
 
 export function ProductPage({ id }: { id: string }) {
-  const { me, timeZone } = useApp()
+  const { me, timeZone, notify } = useApp()
+  const [sending, setSending] = useState(false)
   const { data, error, loading, reload } = useLoad(() => api.get<{ product: Product; moves: StockMove[] }>(`/admin/products/${encodeURIComponent(id)}`), id)
   const [editing, setEditing] = useState(false)
   if (error) return <><PageHeader title="Article" back="#/articles" /><ErrorBox error={error} onRetry={reload} /></>
   if (!data) return loading ? <Loading /> : null
   const p = data.product
+  // Article du POS, à la pièce : il peut partir vers BreakLine (proposé en précommande).
+  const sendable = !p.source && p.unit === 'unit' && p.active
+  async function sendToBreakline() {
+    setSending(true)
+    try {
+      await api.post(`/admin/products/${encodeURIComponent(p.id)}/breakline`, { is_online: true })
+      notify('Article en file : il apparaîtra dans BreakLine à la prochaine synchronisation.')
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Envoi impossible.', 'error')
+    } finally {
+      setSending(false)
+    }
+  }
   const margin = p.cost_price === null ? null : p.price_ttc - p.cost_price
   return (
     <>
       <PageHeader title={p.name} back="#/articles" subtitle={<>{p.code}{p.barcode && ` · ${p.barcode}`}{p.name_ar && <span dir="rtl"> · {p.name_ar}</span>}</>}
         actions={<>
+          {sendable && <Button icon="merge" busy={sending} onClick={sendToBreakline}>Envoyer vers BreakLine</Button>}
           <a className="btn" href={`#/stock`}><Icon name="box" />Mouvement de stock</a>
           <Button icon="edit" variant="primary" onClick={() => setEditing(true)}>Modifier</Button>
         </>} />
       {!p.active && <p className="notice"><Icon name="info" />Article inactif : les caisses ne le proposent plus.</p>}
+      {p.source && <p className="notice"><Icon name="info" />Article {p.source === 'linked' ? 'relié à' : 'venu de'} BreakLine : nom, prix,
+        catégorie et photo se modifient dans BreakLine (la synchronisation écraserait une modification faite ici).</p>}
       <div className="grid">
         <Panel title="Fiche">
           <dl className="kv">
@@ -237,6 +265,7 @@ export function ProductPage({ id }: { id: string }) {
             <dt>Unité</dt><dd>{p.unit === 'kg' ? 'Au poids (kg)' : 'À la pièce'}</dd>
             <dt>Seuil d’alerte</dt><dd>{formatQuantity(p.stock_alert, p.unit)}</dd>
             <dt>Péremption</dt><dd>{p.expiry_date ? p.expiry_date.split('-').reverse().join('/') : '—'}</dd>
+            <dt>BreakLine</dt><dd><SourceBadge p={p} /></dd>
             <dt>Modifié</dt><dd>{formatDateTime(p.updated_at, timeZone)}</dd>
           </dl>
         </Panel>
@@ -295,11 +324,13 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (k: keyof typeof f) => (v: string | boolean) => setF((x) => ({ ...x, [k]: v }))
+  const managed = !!product?.source // nom, prix, catégorie et photo viennent de BreakLine
+  const managedHint = managed ? 'Modifiable dans BreakLine.' : undefined
   const price = parseMad(f.price)
   const cost = f.cost.trim() ? parseMad(f.cost) : null
   const alert = /^\d{1,7}$/.test(f.stock_alert) ? Number(f.stock_alert) : null
   const invalid = !f.code.trim() || !f.name.trim() || price === null || (f.cost.trim() !== '' && cost === null) || alert === null
-    || (f.barcode.trim() !== '' && !/^\d{4,20}$/.test(f.barcode.trim()))
+    || (f.barcode.trim() !== '' && !barcodeShape(f.barcode))
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -329,14 +360,14 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
     </>}>
       <form id="product-form" className="form" onSubmit={submit}>
         <Field label="Code article"><input value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" /></Field>
-        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN, 4 à 20 chiffres.'}
-          error={f.barcode.trim() && !/^\d{4,20}$/.test(f.barcode.trim()) ? '4 à 20 chiffres' : null}>
-          <input value={f.barcode} inputMode="numeric" maxLength={20} onChange={(e) => set('barcode')(e.target.value)} />
+        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN (clé de contrôle vérifiée) ou QR code.'}
+          error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide (3 à 128 caractères, sans accent)' : null}>
+          <input value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />
         </Field>
-        <Field label="Nom (français)" wide><input value={f.name} maxLength={120} required onChange={(e) => set('name')(e.target.value)} /></Field>
+        <Field label="Nom (français)" hint={managedHint} wide><input value={f.name} maxLength={120} required disabled={managed} onChange={(e) => set('name')(e.target.value)} /></Field>
         <Field label="Nom (arabe, facultatif)" wide><input dir="rtl" value={f.name_ar} maxLength={120} onChange={(e) => set('name_ar')(e.target.value)} /></Field>
-        <Field label="Catégorie">
-          <select value={f.category_id} onChange={(e) => set('category_id')(e.target.value)}>
+        <Field label="Catégorie" hint={managedHint}>
+          <select value={f.category_id} disabled={managed} onChange={(e) => set('category_id')(e.target.value)}>
             <option value="">—</option>{categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
@@ -350,8 +381,8 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
             <option value="unit">À la pièce</option><option value="kg">Au poids (kg)</option>
           </select>
         </Field>
-        <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
-          <input value={f.price} inputMode="decimal" required onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
+        <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
+          <input value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
         </Field>
         <Field label="Prix d’achat (DH, facultatif)" hint="Sert au calcul de la marge." error={f.cost.trim() && cost === null ? 'Montant invalide' : null}>
           <input value={f.cost} inputMode="decimal" onChange={(e) => set('cost')(e.target.value)} placeholder="0,00" />
@@ -365,7 +396,7 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
           <input value={f.stock_alert} inputMode="numeric" onChange={(e) => set('stock_alert')(e.target.value)} />
         </Field>
         <Field label="Date de péremption"><input type="date" value={f.expiry_date} onChange={(e) => set('expiry_date')(e.target.value)} /></Field>
-        <Field label="Photo (adresse https, facultatif)" wide><input type="url" value={f.image_url} maxLength={500} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
+        <Field label="Photo (adresse https, facultatif)" hint={managedHint} wide><input type="url" value={f.image_url} maxLength={500} disabled={managed} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
         <label className="check form-field wide"><span className="check"><input type="checkbox" checked={f.active} onChange={(e) => set('active')(e.target.checked)} />
           Actif (proposé aux caisses)</span></label>
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}

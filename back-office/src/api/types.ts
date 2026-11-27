@@ -22,6 +22,18 @@ export interface Product {
   price_ttc: number; cost_price: number | null; tva_rate: number; unit: Unit; image_url: string | null
   stock_alert: number; expiry_date: string | null; active: boolean; updated_at: string
   stock_by_store: Record<string, number>; stock_total: number
+  /** BreakLine : 'breakline' (venu de BreakLine), 'linked' (créé au POS et relié), null (caisse seulement). */
+  source?: 'breakline' | 'linked' | null; breakline_id?: string | null
+}
+
+/** GET /admin/breakline/status : enabled false quand le serveur n'est pas relié à BreakLine (pas de BREAKLINE_URL). */
+export interface BreaklineStatus {
+  enabled: boolean; auth?: 'api_key' | 'account'; pending?: number; dropped?: number; products_pending?: number
+  products_dropped?: number; problem?: string | null; last_sync_at?: string | null
+}
+export interface BreaklineDropped {
+  products: { product_id: string; code: string | null; name: string | null; last_error: string | null; created_at: string }[]
+  movements: { key: string; item_id: string; name: string | null; delta: number; kind: string; last_error: string | null; created_at: string }[]
 }
 export interface Category { id: string; name: string; name_ar?: string | null; product_count: number }
 
