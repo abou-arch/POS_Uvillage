@@ -35,6 +35,12 @@ let stockHook = null;
 /** Fonction appelée dans la foulée de chaque mouvement de stock (même transaction) : sert à la connexion BreakLine. */
 export const setStockHook = (fn) => { stockHook = fn; };
 
+let productHook = null;
+/** Fonction appelée après la création d'un article (caisse ou back-office) : sert à l'envoyer à BreakLine. */
+export const setProductHook = (fn) => { productHook = fn; };
+/** À appeler juste après l'INSERT d'un article. `online` : proposé en précommande sur BreakLine. */
+export const productCreated = (db, productId, { online = true } = {}) => productHook?.(db, productId, { online });
+
 /**
  * Mouvement de stock : la quantité du magasin change de `delta` millièmes, le mouvement est tracé, et l'article est
  * marqué modifié (la caisse reçoit le nouveau stock à sa prochaine synchro, `updated_since`). Renvoie le nouveau stock.

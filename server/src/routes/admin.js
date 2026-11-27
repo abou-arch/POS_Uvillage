@@ -4,7 +4,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
-import { customerBalance, isResponsible, moveStock, parseDoc, publicProduct, requireStore } from '../core.js';
+import { currentBreakline } from '../breakline.js';
+import { customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
 import { buildReport, loadLookup, loadPeriod, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
@@ -107,19 +108,30 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   });
 
   r.post('/products', (req, res) => {
-    const fields = productFields(db, req.body ?? {});
+    const b = req.body ?? {};
+    const fields = productFields(db, b);
+    if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');
-    run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
-      stock_alert, expiry_date, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-    fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, stampNow());
-    run(db, 'UPDATE products SET created_at = ? WHERE id = ?', nowIso(), id);
+    tx(db, () => {
+      run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
+        stock_alert, expiry_date, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, stampNow());
+      run(db, 'UPDATE products SET created_at = ? WHERE id = ?', nowIso(), id);
+      productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
+    });
     res.status(201).json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', id), {}));
   });
 
   r.put('/products/:id', (req, res) => {
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (current.source) {
+      // Article géré par BreakLine : la synchro écraserait la modification (le code-barres reste modifiable ici).
+      const b = req.body ?? {};
+      const managed = BREAKLINE_FIELDS.filter((k) => k in b && b[k] !== current[k]);
+      if (managed.length) fail(409, 'BREAKLINE_MANAGED', 'Cet article se modifie dans BreakLine (nom, prix, catégorie, photo)', { fields: managed });
+    }
     const fields = productFields(db, { ...current, active: current.active === 1, ...req.body }, current.id);
     if (fields.unit === 'unit' && current.unit === 'kg') {
       const odd = get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity % 1000 <> 0', current.id);
@@ -145,7 +157,11 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       if (!isId(v) || !get(db, `SELECT id FROM ${table} WHERE id = ?`, v)) fail(422, 'UNKNOWN_REFERENCE', `${label} inconnue`);
       return v;
     };
-    if ('category_id' in set) changes.push(['category_id', ref(set.category_id, 'categories', 'Catégorie')]);
+    if ('category_id' in set) {
+      const managed = get(db, `SELECT COUNT(*) AS n FROM products WHERE source IS NOT NULL AND id IN (${inList(ids)})`, ...ids).n;
+      if (managed) fail(409, 'BREAKLINE_MANAGED', `${managed} article(s) choisi(s) prennent leur catégorie dans BreakLine : retirez-les de la sélection`);
+      changes.push(['category_id', ref(set.category_id, 'categories', 'Catégorie')]);
+    }
     if ('brand_id' in set) changes.push(['brand_id', ref(set.brand_id, 'brands', 'Marque')]);
     if ('tva_rate' in set) {
       if (!tvaRates(db).includes(set.tva_rate)) fail(400, 'INVALID_TVA', 'Taux de TVA hors de la liste des réglages');
@@ -570,6 +586,26 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json({ rules });
   });
 
+  // --- Connexion BreakLine ----------------------------------------------------------------------------------------
+
+  const bridgeOrFail = () => currentBreakline() ?? fail(409, 'BREAKLINE_DISABLED', 'Le serveur n’est pas relié à BreakLine (BREAKLINE_URL)');
+
+  r.get('/breakline/status', (_req, res) => res.json(currentBreakline()?.status() ?? { enabled: false }));
+
+  r.get('/breakline/dropped', (_req, res) => res.json(bridgeOrFail().dropped(50)));
+
+  // Remet en file ce qui a été abandonné (article refusé, mouvement sur un article inconnu…) et relance la synchro.
+  r.post('/breakline/retry', (_req, res) => res.json(bridgeOrFail().retry()));
+
+  // Envoyer un article du POS vers BreakLine (proposé en précommande ou non).
+  r.post('/products/:id/breakline', (req, res) => {
+    const online = req.body?.is_online;
+    if (online !== undefined && typeof online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
+    const result = bridgeOrFail().queue(req.params.id, { online: online !== false });
+    if (!result.ok) fail(result.reason === 'Article introuvable.' ? 404 : 422, 'BREAKLINE_REFUSED', result.reason);
+    res.status(202).json({ queued: true });
+  });
+
   // --- Réglages ------------------------------------------------------------------------------------------------
 
   r.get('/settings', (_req, res) => res.json({ tva_rates: tvaRates(db), timezone: timezoneOf(db) }));
@@ -642,8 +678,13 @@ function adminProduct(p, stockByStore) {
     brand_name: p.brand_name ?? null,
     stock_by_store: stockByStore,
     stock_total: round3(Object.values(stockByStore).reduce((n, q) => n + q, 0)),
+    source: p.source ?? null, // 'breakline' | 'linked' | null (voir src/breakline.js)
+    breakline_id: p.breakline_id ?? null,
   };
 }
+
+/** Champs d'un article relié que seule la synchro BreakLine modifie (le code-barres reste modifiable ici). */
+const BREAKLINE_FIELDS = ['name', 'price_ttc', 'category_id', 'image_url'];
 
 /** Articles actifs sous leur seuil d'alerte, dans les magasins donnés (le plus bas d'abord). */
 export function stockAlerts(db, storeIds) {

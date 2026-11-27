@@ -13,7 +13,8 @@
     "demo": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js --demo",
     "seed": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js --seed-only",
     "test": "node --disable-warning=ExperimentalWarning --test",
-    "import:falcon": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/import-falcon.js"
+    "import:falcon": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/import-falcon.js",
+    "breakline:export": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/breakline-export.js"
   },
   "dependencies": {
     "cors": "^2.8.6",

@@ -3,8 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/totals.js';
+import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
+import { currentBreakline } from '../breakline.js';
 import {
-  approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, publicProduct, requireStore,
+  approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
@@ -13,6 +15,46 @@ import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
   round3, sumOf,
 } from '../validate.js';
+
+const LOOKUP_TIMEOUT_MS = 6_000;
+const LOOKUP_TTL_MS = 3_600_000;
+const LOOKUP_CACHE_SIZE = 500;
+const lookupCache = new Map(); // code → { at, value } : un même code n'est demandé à BreakLine qu'une fois par heure
+
+const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const httpsUrl = (v) => (typeof v === 'string' && v.length <= 500 && /^https:\/\/\S+$/.test(v) ? v : null);
+
+/** Ce que BreakLine sait d'un code : { breakline_item, suggestion }, valeurs nettoyées. null partout si pas de réponse. */
+async function remoteLookup(bridge, code) {
+  const cached = lookupCache.get(code);
+  if (cached && Date.now() - cached.at < LOOKUP_TTL_MS) return cached.value;
+  let data;
+  try {
+    data = await Promise.race([
+      bridge.lookup(code),
+      new Promise((_, reject) => { setTimeout(() => reject(new Error('délai dépassé')), LOOKUP_TIMEOUT_MS).unref?.(); }),
+    ]);
+  } catch {
+    return { breakline_item: null, suggestion: null }; // BreakLine lent ou injoignable : pas de suggestion, c'est tout
+  }
+  const item = data?.item;
+  const s = data?.suggestion;
+  const value = {
+    breakline_item: item && text(item.name, 255) ? { name: text(item.name, 255), price: text(String(item.price ?? ''), 20) } : null,
+    suggestion: s && text(s.name, 255) ? {
+      name: text(s.name, 120), // longueur d'un nom d'article du POS
+      brand: text(s.brand, 100),
+      quantity: text(s.quantity, 50),
+      image_url: httpsUrl(s.image_url),
+      category_hint: text(s.category_hint, 100),
+      source: text(s.source, 40),
+    } : null,
+  };
+  if (value.breakline_item) bridge.sync(); // l'article BreakLine arrive à la caisse sans attendre la synchro suivante
+  lookupCache.set(code, { at: Date.now(), value });
+  if (lookupCache.size > LOOKUP_CACHE_SIZE) lookupCache.delete(lookupCache.keys().next().value);
+  return value;
+}
 
 const COUNTED_METHODS = ['cash', 'card', 'mobile', 'qr'];
 // Une caisse pas encore mise à jour (ou une clôture en attente hors ligne) n'envoie pas de comptage QR.
@@ -46,12 +88,63 @@ export function posRoutes(db) {
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
     const fields = productFields(db, { ...b, code: b.code || nextProductCode(db) });
+    if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');
-    run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
-      stock_alert, expiry_date, active, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-    fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, stampNow(), nowIso());
+    tx(db, () => {
+      run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
+        stock_alert, expiry_date, active, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, stampNow(), nowIso());
+      productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
+    });
     res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
+  });
+
+  // Code scanné inconnu de la caisse (contrat 0.10) : l'article actif qui le porte (catalogue de la caisse en retard),
+  // sinon ce que BreakLine en sait (article BreakLine pas encore reçu, fiche proposée : nom, photo, catégorie).
+  // BreakLine lent ou injoignable : réponse sans suggestion, jamais d'erreur ni d'attente de plus de 6 s.
+  r.get('/products/lookup', async (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const scanned = normalizeBarcode(req.query.barcode);
+    if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
+    if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
+    const code = scanned.code;
+    const local = get(db, `SELECT p.*, s.quantity AS stock FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+      WHERE lower(p.barcode) = lower(?) AND p.active = 1`, storeId, code);
+    const bridge = currentBreakline();
+    const body = { code, item: local ? publicProduct(local) : null, breakline_item: null, suggestion: null, breakline_enabled: Boolean(bridge) };
+    if (local || !bridge) return res.json(body);
+    const remote = await remoteLookup(bridge, code);
+    res.json({ ...body, ...remote });
+  });
+
+  // Associer un code scanné à un article qui n'en a pas encore (articles repris de Falcon : importés sans code-barres).
+  // Un caissier ne remplace jamais un code existant : cela se fait au back-office.
+  r.put('/products/:id/barcode', (req, res) => {
+    const b = req.body ?? {};
+    const storeId = String(b.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const scanned = normalizeBarcode(b.barcode);
+    if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
+    if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
+    const p = get(db, 'SELECT * FROM products WHERE id = ? AND active = 1', req.params.id);
+    if (!p) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (p.barcode) fail(409, 'BARCODE_ALREADY_SET', 'Cet article a déjà un code-barres : modifiez-le au back-office');
+    const other = get(db, 'SELECT name FROM products WHERE lower(barcode) = lower(?) AND id <> ? AND active = 1', scanned.code, p.id);
+    if (other) fail(409, 'BARCODE_TAKEN', `Code-barres déjà utilisé par « ${other.name} »`);
+    run(db, 'UPDATE products SET barcode = ?, updated_at = ? WHERE id = ?', scanned.code, stampNow(), p.id);
+    console.info(`Code-barres ${scanned.code} associé à ${p.code} (${p.name}) par ${req.user.username}.`);
+    const row = get(db, `SELECT p.*, s.quantity AS stock FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, p.id);
+    res.json({
+      ...publicProduct(row),
+      // BreakLine n'a pas de route pour changer le code d'un article existant : il le garde de son côté (voir README).
+      ...(p.source ? { breakline_note: 'Code enregistré à la caisse seulement : ajoutez-le aussi dans BreakLine.' } : {}),
+    });
   });
 
   r.get('/stores/:id/approvers', (req, res) => {

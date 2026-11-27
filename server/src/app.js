@@ -2,6 +2,7 @@
 // du contrat ({ error: { code, message, details } }).
 import cors from 'cors';
 import express from 'express';
+import { ensureSchema } from './breakline.js';
 import { publicStore, storeIdsOf } from './core.js';
 import { all, get, nowIso, run } from './db.js';
 import { adminRoutes } from './routes/admin.js';
@@ -22,6 +23,7 @@ const BAD_CREDENTIALS = 'Identifiants incorrects';
  * @param {number} [options.pinIterations] itérations PBKDF2 des PIN (600 000 ; moins dans les tests)
  */
 export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations }) {
+  ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
   app.use(cors({ origin: corsOrigins ?? true }));
