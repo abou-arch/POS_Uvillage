@@ -1,6 +1,6 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, Brand, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer, CustomerPayment, Product,
+  Auth, BarcodeLookup, Brand, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer, CustomerPayment, Product,
   Refund, Sale, SaleLookup,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
@@ -79,6 +79,14 @@ export const api = {
     request<Product[]>(`/products?store_id=${encodeURIComponent(storeId)}${updatedSince ? `&updated_since=${encodeURIComponent(updatedSince)}` : ''}`),
   /** Nouvel article créé à la caisse (contrat 0.9) : l'API donne le code IT suivant ; stock 0. */
   createProduct: (p: NewProduct) => request<Product>('/products', { method: 'POST', body: JSON.stringify(p) }),
+  /** Code scanné absent du catalogue de la caisse : article du serveur, article BreakLine ou fiche proposée. */
+  lookupBarcode: (storeId: string, code: string, signal?: AbortSignal) =>
+    request<BarcodeLookup>(`/products/lookup?store_id=${encodeURIComponent(storeId)}&barcode=${encodeURIComponent(code)}`, { signal }),
+  /** Associe un code scanné à un article qui n'en a pas encore (articles repris de Falcon). */
+  setBarcode: (productId: string, storeId: string, barcode: string) =>
+    request<Product>(`/products/${encodeURIComponent(productId)}/barcode`, {
+      method: 'PUT', body: JSON.stringify({ store_id: storeId, barcode }),
+    }),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>
     request<Customer>('/customers', { method: 'POST', body: JSON.stringify(c) }),

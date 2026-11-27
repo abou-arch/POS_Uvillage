@@ -4,10 +4,12 @@ import { lookupScan } from '../lib/scan';
 import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
 import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
+import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
 import { articleCount, canSendSms, isSpecialCustomer, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import type { BarcodeRule, Category, Payment, Product } from '../types';
+import { AttachBarcodeModal } from './AttachBarcodeModal';
 import { CashModal } from './CashModal';
 import { ChargesModal } from './ChargesModal';
 import { CustomerPicker } from './CustomerPicker';
@@ -30,14 +32,19 @@ interface Props {
   onCheckout: (payments: Payment[], amountReceived: number) => void;
   onHold: (note: string) => void;
   canAddSpecial: boolean; // un responsable (le propriétaire) crée les clients spéciaux
+  storeId: string;
+  online: boolean; // associer un code scanné passe par le serveur
+  onNewProduct: (barcode: string) => void; // code scanné inconnu : créer l'article avec ce code
 }
 
-export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, overLimit, onCheckout, onHold, canAddSpecial }: Props) {
+export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
   const strokes = useRef<Stroke[]>([]); // touches physiques du scan en cours (voir lib/scanKeys.ts)
   const [scanError, setScanError] = useState<string | null>(null);
+  const [unknownCode, setUnknownCode] = useState<string | null>(null); // code scanné absent du catalogue
+  const [attaching, setAttaching] = useState<string | null>(null); // fenêtre « Associer à un article »
   const [paying, setPaying] = useState<'cash' | 'qr' | 'multiple' | 'hold' | null>(null);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const articles = articleCount(cart.lines);
@@ -93,6 +100,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     if (found.kind === 'weighed') dispatch({ type: 'add', product: found.product, quantity: found.quantity });
     else if (found.kind === 'product') onPick(found.product);
     setScanError(found.kind === 'error' ? found.message : null);
+    setUnknownCode(found.kind === 'error' ? scannedCode(text) : null);
     if (scanRef.current) scanRef.current.value = '';
   }
 
@@ -102,12 +110,17 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         <form className="scan" onSubmit={scan}>
           <div className="field">
             <Icon name="barcode" />
-            <input id="scan" ref={scanRef} autoFocus autoComplete="off" onInput={() => setScanError(null)}
+            <input id="scan" ref={scanRef} autoFocus autoComplete="off" onInput={() => { setScanError(null); setUnknownCode(null); }}
               onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, performance.now())}
               placeholder="Scanner un code-barres, ou taper un code ou un nom" aria-label="Scanner ou rechercher un article" />
             <kbd>Ctrl+Maj+S</kbd>
           </div>
           {scanError && <p className="scan-error" role="alert">{scanError}</p>}
+          {unknownCode && (
+            <UnknownCodeActions code={unknownCode} attachFirst={hasProductsWithoutBarcode(products)}
+              onAttach={() => setAttaching(unknownCode)}
+              onCreate={() => { setScanError(null); setUnknownCode(null); onNewProduct(unknownCode); }} />
+          )}
         </form>
         <CustomerPicker customer={cart.customer} onDone={focusScan} canAddSpecial={canAddSpecial}
           onChange={(customer) => dispatch({ type: 'setCustomer', customer })} />
@@ -228,6 +241,11 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         </button>
       </div>
 
+      {attaching && (
+        <AttachBarcodeModal code={attaching} storeId={storeId} products={products} online={online}
+          onAttached={(product) => { setAttaching(null); setScanError(null); setUnknownCode(null); onPick(product); focusScan(); }}
+          onClose={() => { setAttaching(null); focusScan(); }} />
+      )}
       {paying === 'cash' && (
         <CashModal total={totals.ttc} onPay={(received) => pay([{ method: 'cash', amount: totals.ttc }], received)}
           onClose={() => { setPaying(null); focusScan(); }} />
@@ -253,4 +271,22 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       )}
     </section>
   );
+}
+
+// Sous « Aucun article » : donner ce code à un article existant (catalogue Falcon sans codes-barres, mis en avant tant
+// qu'il en reste) ou créer l'article.
+function UnknownCodeActions({ code, attachFirst, onAttach, onCreate }: {
+  code: string; attachFirst: boolean; onAttach: () => void; onCreate: () => void;
+}) {
+  const attach = (
+    <button key="attach" type="button" className={`btn ${attachFirst ? 'primary' : 'secondary'}`} onClick={onAttach}>
+      <Icon name="tag" size={16} />Associer à un article
+    </button>
+  );
+  const create = (
+    <button key="create" type="button" className={`btn ${attachFirst ? 'secondary' : 'primary'}`} onClick={onCreate}>
+      <Icon name="plus" size={16} />Créer l’article {code}
+    </button>
+  );
+  return <div className="scan-unknown">{attachFirst ? [attach, create] : [create, attach]}</div>;
 }

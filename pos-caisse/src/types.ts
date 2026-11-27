@@ -44,6 +44,24 @@ export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer
 export interface Category { id: string; name: string; name_ar: string | null }
 export interface Brand { id: string; name: string }
 
+/** Fiche proposée pour un code inconnu (Open Food Facts, via BreakLine) : tout est facultatif sauf le nom. */
+export interface BarcodeSuggestion {
+  name: string; image_url: string | null; category_hint: string | null; brand: string | null; quantity: string | null;
+}
+
+/**
+ * GET /api/products/lookup : ce que le serveur sait d'un code absent du catalogue de la caisse. item : l'article existe
+ * (catalogue de la caisse en retard) ; breakline_item : article BreakLine qui arrive à la prochaine synchro ;
+ * suggestion : fiche proposée pour le créer ; breakline_enabled : le serveur est relié à BreakLine.
+ */
+export interface BarcodeLookup {
+  code: string;
+  item: Product | null;
+  breakline_item: { name: string; price: string } | null;
+  suggestion: BarcodeSuggestion | null;
+  breakline_enabled: boolean;
+}
+
 export interface Product {
   id: string;
   code: string;

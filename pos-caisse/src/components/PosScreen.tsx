@@ -101,7 +101,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
-  const [creatingProduct, setCreatingProduct] = useState(false); // fenêtre « Nouvel article »
+  // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
+  const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
   const role = session.user.role;
@@ -521,18 +522,20 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <Cart cart={cart} dispatch={cartDispatch} products={products.value} categories={categories} barcodeRules={barcodeRules} onPick={pick}
           canAddSpecial={!needsApproval(role)}
           lastSale={lastSale && lastSaleView(lastSale)}
-          overLimit={overLimit} onCheckout={checkout} onHold={hold} />
+          overLimit={overLimit} onCheckout={checkout} onHold={hold}
+          storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
-          onNewProduct={() => setCreatingProduct(true)}
+          onNewProduct={() => setCreatingProduct({ barcode: '' })}
           onAdd={(product) => {
             pick(product);
             document.getElementById('scan')?.focus(); // la douchette reste prête après un clic sur une tuile
           }} />
       </main>
       {creatingProduct && (
-        <NewProductModal storeId={session.storeId} categories={categories}
-          onCreated={(product) => { setCreatingProduct(false); pick(product); document.getElementById('scan')?.focus(); }}
-          onClose={() => { setCreatingProduct(false); document.getElementById('scan')?.focus(); }} />
+        <NewProductModal storeId={session.storeId} categories={categories} initialBarcode={creatingProduct.barcode}
+          online={sync.connection !== 'offline'}
+          onCreated={(product) => { setCreatingProduct(null); pick(product); document.getElementById('scan')?.focus(); }}
+          onClose={() => { setCreatingProduct(null); document.getElementById('scan')?.focus(); }} />
       )}
       {weighing && (
         <WeightModal product={weighing} onClose={closeWeighing}

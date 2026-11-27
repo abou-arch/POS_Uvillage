@@ -83,6 +83,11 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .choice > .icon:last-child { color:var(--muted); transition:color var(--dur-fast) var(--ease); }
 .choice:hover:not(:disabled) > .icon:last-child { color:var(--accent); }
 .back { justify-self:start; }
+.attach-list { max-height:min(50vh, 420px); overflow-y:auto; }
+.scan-unknown { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.scan-unknown .btn { height:34px; font-size:13px; }
+.suggested-photo { display:flex; align-items:center; gap:12px; }
+.suggested-photo img { width:64px; height:64px; object-fit:contain; border:1px solid var(--line); border-radius:var(--r-md); background:#fff; }
 
 /* Écran de caisse */
 .pos { height:100vh; display:flex; flex-direction:column; }
