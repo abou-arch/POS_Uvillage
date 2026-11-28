@@ -1,6 +1,6 @@
 // État du panier (useReducer). Les règles de validation vivent ici, pas dans les composants.
 import { fitsUnit, lineUnit } from '../lib/units';
-import type { CartLine, Customer, Product, Unit } from '../types';
+import type { BreaklineOrder, CartLine, CartPickup, Customer, Product, Unit } from '../types';
 
 export interface CartState {
   lines: CartLine[];
@@ -8,9 +8,27 @@ export interface CartState {
   otherCharges: number;
   globalDiscount: number;
   sendSms: boolean;
+  /** Retrait d'une précommande BreakLine en cours : ses lignes sont au prix payé par le client. */
+  pickup?: CartPickup | null;
 }
 
-export const emptyCart: CartState = { lines: [], customer: null, otherCharges: 0, globalDiscount: 0, sendSms: false };
+export const emptyCart: CartState = { lines: [], customer: null, otherCharges: 0, globalDiscount: 0, sendSms: false, pickup: null };
+
+/** Code de retrait d'une précommande BreakLine (« K7M2QX ») : 6 caractères, sans 0/O/1/I/L. null sinon. */
+export function orderCode(text: string): string | null {
+  const t = text.trim().toUpperCase().replace(/^#/, '');
+  return /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(t) ? t : null;
+}
+
+/** Pourquoi cette commande ne peut pas entrer dans le panier (null : elle peut). */
+export function pickupError(state: CartState, order: BreaklineOrder): string | null {
+  if (state.pickup && state.pickup.code !== order.code) {
+    return `Retrait ${state.pickup.code} déjà en cours : encaissez-le (ou annulez-le) avant la commande ${order.code}.`;
+  }
+  if (state.pickup) return `La commande ${order.code} est déjà dans le panier.`;
+  if (order.lines.length === 0) return `La commande ${order.code} est vide.`;
+  return null;
+}
 
 export const MAX_QUANTITY = 9999; // garde-fou contre les saisies aberrantes du POS actuel
 export const MAX_OTHER_CHARGES = 1000_00; // frais supplémentaires d'un ticket : 1 000 DH au plus
@@ -31,6 +49,8 @@ export type CartAction =
   | { type: 'setOtherCharges'; amount: number }
   | { type: 'setGlobalDiscount'; amount: number }
   | { type: 'toggleSms' }
+  | { type: 'pickup'; order: BreaklineOrder } // précommande BreakLine retirée : ses lignes entrent au panier en un geste
+  | { type: 'cancelPickup' }
   | { type: 'clear' }
   | { type: 'restore'; state: CartState };
 
@@ -146,6 +166,38 @@ function apply(state: CartState, action: CartAction): CartState {
       return { ...state, globalDiscount: clamp(Math.round(action.amount), 0, 10_000_000) };
     case 'toggleSms':
       return canSendSms(state) ? { ...state, sendSms: !state.sendSms } : state;
+    case 'pickup': {
+      const order = action.order;
+      if (pickupError(state, order)) return state;
+      let lines = state.lines;
+      for (const l of order.lines) {
+        const p = l.product;
+        const existing = lines.find((x) => x.product_id === p.id);
+        lines = existing
+          // Déjà au panier : la ligne prend la quantité commandée en plus, au prix de la commande.
+          ? lines.map((x) => (x.product_id === p.id
+            ? { ...x, quantity: x.quantity + l.quantity, unit_price_ttc: l.unit_price_ttc, stock: x.stock + l.quantity } : x))
+          // stock + quantité : les pièces réservées pour ce client sont bien là, pas d'alerte de rupture.
+          : [...lines, { product_id: p.id, name: p.name, unit: 'unit', quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
+            discount: 0, tva_rate: p.tva_rate, stock: p.stock + l.quantity }];
+      }
+      return {
+        ...state, lines,
+        pickup: {
+          code: order.code, customer: order.customer, slot: order.slot, warning: order.warning,
+          lines: order.lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity, unit_price_ttc: l.unit_price_ttc })),
+        },
+      };
+    }
+    case 'cancelPickup': {
+      // Retire du panier ce que la commande y avait mis ; ce qui avait été ajouté à côté reste.
+      if (!state.pickup) return state;
+      const ordered = new Map(state.pickup.lines.map((l) => [l.product_id, l.quantity]));
+      const lines = state.lines
+        .map((l) => (ordered.has(l.product_id) ? { ...l, quantity: l.quantity - (ordered.get(l.product_id) ?? 0) } : l))
+        .filter((l) => l.quantity > 0);
+      return { ...state, lines, pickup: null };
+    }
     case 'clear':
       return emptyCart;
     case 'restore':

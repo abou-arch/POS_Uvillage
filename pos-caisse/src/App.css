@@ -116,6 +116,13 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .scan kbd { position:absolute; right:12px; padding:2px 6px; background:var(--surface-2); border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; color:var(--muted); font:inherit; font-size:11px; }
 .scan-error { margin:0; color:var(--bad); font-size:13px; font-weight:500; }
 
+/* Retrait d'une précommande BreakLine */
+.pickup-banner { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:var(--r-md, 10px); }
+.pickup-banner > div { display:grid; gap:2px; min-width:0; }
+.pickup-banner strong { color:var(--accent-strong); }
+.pickup-banner span { color:var(--ink-2); font-size:13px; }
+.pickup-banner .pickup-warning { color:var(--warn); font-weight:600; }
+
 /* Client : recherche (aucun client = client de passage) ou client choisi */
 .customer-picker, .customer { position:relative; flex:none; width:clamp(240px, 34%, 340px); }
 .customer-picker:has(.special) { width:clamp(290px, 38%, 390px); }

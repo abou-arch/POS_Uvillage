@@ -1,7 +1,7 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, BarcodeLookup, Brand, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer, CustomerPayment, Product,
-  Refund, Sale, SaleLookup,
+  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer,
+  CustomerPayment, Product, Refund, Sale, SaleLookup,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
 
@@ -87,6 +87,9 @@ export const api = {
     request<Product>(`/products/${encodeURIComponent(productId)}/barcode`, {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, barcode }),
     }),
+  /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
+  breaklineOrder: (storeId: string, code: string) =>
+    request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>
     request<Customer>('/customers', { method: 'POST', body: JSON.stringify(c) }),

@@ -5,7 +5,7 @@ import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
 import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
-import { articleCount, canSendSms, isSpecialCustomer, type CartAction, type CartState } from '../state/cart';
+import { articleCount, canSendSms, isSpecialCustomer, orderCode, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import type { BarcodeRule, Category, Payment, Product } from '../types';
@@ -35,9 +35,10 @@ interface Props {
   storeId: string;
   online: boolean; // associer un code scanné passe par le serveur
   onNewProduct: (barcode: string) => void; // code scanné inconnu : créer l'article avec ce code
+  onOrderCode: (code: string) => void; // code d'une précommande BreakLine (« K7M2QX ») : la retirer
 }
 
-export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct }: Props) {
+export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct, onOrderCode }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
@@ -97,6 +98,19 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     strokes.current = [];
     const found = lookupScan(text, products, barcodeRules);
     if (!found) return;
+    // Code d'une précommande BreakLine : la commande entre au panier en un seul geste. Un code-barres ou un code
+    // article identique reste prioritaire ; un nom qui contient ces 6 lettres par hasard, non.
+    const typed = text.trim().toLowerCase();
+    const exact = found.kind !== 'error' && found.kind !== 'weighed'
+      && (found.product.barcode?.toLowerCase() === typed || found.product.code.toLowerCase() === typed);
+    const code = found.kind === 'weighed' || exact ? null : orderCode(text);
+    if (code) {
+      setScanError(null);
+      setUnknownCode(null);
+      if (scanRef.current) scanRef.current.value = '';
+      onOrderCode(code);
+      return;
+    }
     if (found.kind === 'weighed') dispatch({ type: 'add', product: found.product, quantity: found.quantity });
     else if (found.kind === 'product') onPick(found.product);
     setScanError(found.kind === 'error' ? found.message : null);
@@ -125,6 +139,23 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         <CustomerPicker customer={cart.customer} onDone={focusScan} canAddSpecial={canAddSpecial}
           onChange={(customer) => dispatch({ type: 'setCustomer', customer })} />
       </div>
+
+      {cart.pickup && (
+        <div className="pickup-banner" role="status">
+          <div>
+            <strong>Retrait de la commande {cart.pickup.code}</strong>
+            <span>
+              {cart.pickup.customer ?? 'Client BreakLine'}
+              {cart.pickup.slot ? ` · créneau ${cart.pickup.slot.start}–${cart.pickup.slot.end}` : ''}
+              {' · déjà réservé, encaissez comme une vente'}
+            </span>
+            {cart.pickup.warning && <span className="pickup-warning">{cart.pickup.warning}</span>}
+          </div>
+          <button type="button" className="btn ghost" onClick={() => { dispatch({ type: 'cancelPickup' }); focusScan(); }}>
+            Annuler le retrait
+          </button>
+        </div>
+      )}
 
       {cart.lines.length === 0 && lastSale ? (
         <LastSalePanel last={lastSale} />

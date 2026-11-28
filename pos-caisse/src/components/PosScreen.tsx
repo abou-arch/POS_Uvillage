@@ -22,7 +22,8 @@ import {
 import { formatMad, saleTotals } from '../lib/totals.js';
 import { METHOD_LABELS } from '../state/payment';
 import { uuidv4 } from '../lib/uuid';
-import { cartReducer, emptyCart, type CartAction } from '../state/cart';
+import { cartReducer, emptyCart, pickupError, type CartAction } from '../state/cart';
+import { api, ApiError } from '../api/client';
 import { holdCart, refreshFromCatalog } from '../state/held';
 import { loadLastReceipt, saveLastReceipt } from '../state/lastReceipt';
 import {
@@ -275,6 +276,34 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   }
   const closeWeighing = () => { setWeighing(null); document.getElementById('scan')?.focus(); };
 
+  // Retrait d'une précommande BreakLine : le code tapé (ou scanné) remplit le panier au prix de la commande.
+  // Il ne reste qu'à encaisser (F4 : montant exact) : le stock déjà réservé n'est pas décompté une seconde fois.
+  const fetchingOrder = useRef(false);
+  async function takeOrder(code: string) {
+    if (fetchingOrder.current) return;
+    if (sync.connection === 'offline') {
+      setError(`Commande ${code} : la caisse est hors ligne, le retrait d'une précommande demande la connexion au serveur.`);
+      return;
+    }
+    fetchingOrder.current = true;
+    setError(null);
+    try {
+      const order = await api.breaklineOrder(session.storeId, code);
+      const refused = pickupError(cart, order);
+      if (refused) {
+        setError(refused);
+        return;
+      }
+      setLastSale(null);
+      dispatch({ type: 'pickup', order });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : `Commande ${code} : serveur injoignable, réessayez.`);
+    } finally {
+      fetchingOrder.current = false;
+      document.getElementById('scan')?.focus();
+    }
+  }
+
   // --- Retours (§10) -------------------------------------------------------------------------------------
 
   // Le retour est écrit sur la caisse et dans l'outbox (stock remonté) avant d'être envoyé. Les retours de la vente déjà
@@ -523,7 +552,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           canAddSpecial={!needsApproval(role)}
           lastSale={lastSale && lastSaleView(lastSale)}
           overLimit={overLimit} onCheckout={checkout} onHold={hold}
-          storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })} />
+          storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}
+          onOrderCode={takeOrder} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
           onNewProduct={() => setCreatingProduct({ barcode: '' })}
           onAdd={(product) => {

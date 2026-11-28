@@ -148,6 +148,16 @@ export function ensureSchema(db) {
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dropped'))
     );
     CREATE INDEX IF NOT EXISTS breakline_product_outbox_status ON breakline_product_outbox(status, created_at);
+    CREATE TABLE IF NOT EXISTS breakline_order_outbox (
+      sale_id TEXT PRIMARY KEY,             -- vente de la caisse qui encaisse le retrait d'une précommande
+      order_code TEXT NOT NULL,
+      lines TEXT NOT NULL,                  -- JSON [{ item_id, quantity }] : pièces réservées effectivement remises
+      created_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dropped'))
+    );
+    CREATE INDEX IF NOT EXISTS breakline_order_outbox_status ON breakline_order_outbox(status, created_at);
   `);
   const columns = new Set(
     db
@@ -181,6 +191,55 @@ export function queueProduct(db, productId, { online = true } = {}) {
     nowIso(),
   );
   return { ok: true };
+}
+
+/** Code de retrait d'une précommande BreakLine : 6 caractères, sans 0/O/1/I/L (voir Order._ALPHABET côté BreakLine). */
+export const ORDER_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+
+/**
+ * Vente qui encaisse le retrait d'une précommande (sale.breakline_order), dans la transaction de la vente.
+ * Le stock de la précommande est déjà réservé chez BreakLine : pour chaque article relié, la part vendue couverte par la
+ * commande n'est PAS décomptée une seconde fois. Elle part dans la file des retraits : BreakLine termine la commande et
+ * remet en vente ce que le client n'a pas pris. Renvoie Map(id article → millièmes réservés, à ne pas décompter).
+ */
+export function reservePickup(db, sale) {
+  const reserved = new Map();
+  const order = sale?.breakline_order;
+  if (!order || !ORDER_CODE.test(order.code ?? "")) return reserved;
+  const ordered = new Map();
+  for (const l of order.lines ?? []) ordered.set(l.product_id, (ordered.get(l.product_id) ?? 0) + l.quantity);
+  const sold = new Map();
+  for (const l of sale.lines) sold.set(l.product_id, (sold.get(l.product_id) ?? 0) + l.quantity);
+  const lines = [];
+  for (const [productId, quantity] of ordered) {
+    const p = get(db, "SELECT source, unit FROM products WHERE id = ?", productId);
+    if (!p || (p.source !== "breakline" && p.source !== "linked") || p.unit !== "unit") continue;
+    const kept = Math.min(quantity, Math.floor(sold.get(productId) ?? 0));
+    if (kept > 0) reserved.set(productId, kept * 1000);
+    // L'id local est celui que BreakLine reconnaît (id BreakLine, ou pos_ref d'un article né à la caisse).
+    lines.push({ item_id: productId, quantity: kept });
+  }
+  run(
+    db,
+    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, created_at) VALUES (?, ?, ?, ?)`,
+    sale.id,
+    order.code,
+    JSON.stringify(lines),
+    nowIso(),
+  );
+  return reserved;
+}
+
+/** Vente déjà enregistrée pour ce retrait (une autre caisse, ou le même client deux fois) : son numéro, sinon null. */
+export function pickupSale(db, code) {
+  return (
+    get(
+      db,
+      `SELECT number FROM sales WHERE status = 'completed' AND json_extract(doc, '$.breakline_order.code') = ?
+       ORDER BY received_at DESC LIMIT 1`,
+      code,
+    )?.number ?? null
+  );
 }
 
 let active = null;
@@ -572,10 +631,55 @@ export function createBreakline({
         `SELECT key, item_id, delta FROM breakline_outbox WHERE status = 'pending' ORDER BY created_at, rowid LIMIT ?`,
         BATCH,
       );
-      if (rows.length === 0) return;
-      if ((await sendRows(rows)) === 0) return; // aucune réponse exploitable : on réessaiera plus tard
+      if (rows.length === 0) break;
+      if ((await sendRows(rows)) === 0) break; // aucune réponse exploitable : on réessaiera plus tard
+    }
+    await pushPickups();
+  }
+
+  // --- POS → BreakLine : les retraits de précommande encaissés à la caisse ----------------------------------------------
+
+  /** Un retrait à la fois (rares, et chacun termine une commande). Lève l'erreur réseau : le reste attend. */
+  async function pushPickups() {
+    for (;;) {
+      const row = get(
+        db,
+        `SELECT sale_id, order_code, lines FROM breakline_order_outbox WHERE status = 'pending'
+         ORDER BY created_at, rowid LIMIT 1`,
+      );
+      if (!row) return;
+      try {
+        const data = await send(`/pos/orders/${row.order_code}/collect/`, {
+          method: "POST",
+          body: { sale_id: row.sale_id, lines: JSON.parse(row.lines) },
+        });
+        run(db, "DELETE FROM breakline_order_outbox WHERE sale_id = ?", row.sale_id);
+        if (data?.status === "collected")
+          log.info(`BreakLine : commande ${row.order_code} retirée et terminée.`);
+      } catch (e) {
+        if (isFinal(e)) {
+          log.warn(`BreakLine : retrait de la commande ${row.order_code} non enregistré (${describe(e)}).`);
+          run(
+            db,
+            "UPDATE breakline_order_outbox SET status = 'dropped', last_error = ? WHERE sale_id = ?",
+            describe(e),
+            row.sale_id,
+          );
+          continue;
+        }
+        run(
+          db,
+          "UPDATE breakline_order_outbox SET attempts = attempts + 1, last_error = ? WHERE sale_id = ?",
+          describe(e),
+          row.sale_id,
+        );
+        throw e;
+      }
     }
   }
+
+  /** GET /pos/orders/<code>/ : la précommande à retirer. Hors de la file `serial` (le caissier attend). */
+  const order = (code) => send(`/pos/orders/${encodeURIComponent(code)}/`, { timeoutMs: LOOKUP_TIMEOUT_MS });
 
   // --- BreakLine → POS : le catalogue ---------------------------------------------------------------------------------
 
@@ -849,16 +953,19 @@ export function createBreakline({
       dropped: count("breakline_outbox", "dropped"),
       products_pending: count("breakline_product_outbox", "pending"),
       products_dropped: count("breakline_product_outbox", "dropped"),
+      pickups_pending: count("breakline_order_outbox", "pending"),
+      pickups_dropped: count("breakline_order_outbox", "dropped"),
       problem,
       last_sync_at: lastSyncAt,
     };
   }
 
   const waitingMessage = () => {
-    const { pending, products_pending } = status();
+    const { pending, products_pending, pickups_pending } = status();
     const parts = [];
     if (pending) parts.push(`${pending} mouvement(s) de stock`);
     if (products_pending) parts.push(`${products_pending} article(s)`);
+    if (pickups_pending) parts.push(`${pickups_pending} retrait(s) de commande`);
     return parts.length ? ` (${parts.join(" et ")} en attente)` : "";
   };
 
@@ -902,6 +1009,9 @@ export function createBreakline({
       movements: Number(
         run(db, "UPDATE breakline_outbox SET status = 'pending', attempts = 0, last_error = NULL WHERE status = 'dropped'").changes,
       ),
+      pickups: Number(
+        run(db, "UPDATE breakline_order_outbox SET status = 'pending', attempts = 0, last_error = NULL WHERE status = 'dropped'").changes,
+      ),
     }));
     sync();
     return counts;
@@ -919,6 +1029,12 @@ export function createBreakline({
       db,
       `SELECT o.key, o.item_id, p.name, o.delta, o.kind, o.last_error, o.created_at FROM breakline_outbox o
        LEFT JOIN products p ON p.id = o.item_id WHERE o.status = 'dropped' ORDER BY o.created_at DESC LIMIT ?`,
+      limit,
+    ),
+    pickups: all(
+      db,
+      `SELECT o.sale_id, s.number, o.order_code, o.last_error, o.created_at FROM breakline_order_outbox o
+       LEFT JOIN sales s ON s.id = o.sale_id WHERE o.status = 'dropped' ORDER BY o.created_at DESC LIMIT ?`,
       limit,
     ),
   });
@@ -939,7 +1055,9 @@ export function createBreakline({
     timer.unref?.();
   }
 
-  const bridge = { sync, push, pull, start, status, lookup, retry, dropped, queue, idle: () => chain };
+  const bridge = {
+    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, idle: () => chain,
+  };
   bridge.stop = () => {
     clearInterval(timer);
     setStockHook(null);
@@ -961,7 +1079,7 @@ export function startBreakline(db, env = process.env) {
   const apiKey = env.BREAKLINE_API_KEY?.trim() || null;
   if (!url) return null;
   const tvaRate = Number(env.BREAKLINE_TVA_RATE ?? 0);
-  const seconds = Number(env.BREAKLINE_SYNC_SECONDS ?? 60);
+  const seconds = Number(env.BREAKLINE_SYNC_SECONDS ?? 15); // prix et stock à la caisse en 25 s au plus (+ 10 s de la caisse)
   const problems = [];
   try {
     apiBase(url);
