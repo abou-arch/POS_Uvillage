@@ -361,9 +361,16 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   r.get('/cash-sessions', (req, res) => {
     const storeIds = storesOf(req);
     const { from, to } = periodOf(req);
-    const params = [...storeIds, from, to];
-    let where = `cs.store_id IN (${inList(storeIds)}) AND cs.opened_at >= ? AND cs.opened_at < ?`;
-    if (req.query.status === 'open' || req.query.status === 'closed') { where += ' AND cs.status = ?'; params.push(req.query.status); }
+    // Les sessions encore ouvertes sont toutes listées, quelle que soit la période : une caisse oubliée il y a une semaine
+    // reste occupée tant qu'on ne la clôture pas, il faut pouvoir la trouver.
+    const params = [...storeIds];
+    let where = `cs.store_id IN (${inList(storeIds)})`;
+    if (req.query.status === 'open') where += " AND cs.status = 'open'";
+    else {
+      where += ' AND cs.opened_at >= ? AND cs.opened_at < ?';
+      params.push(from, to);
+      if (req.query.status === 'closed') where += " AND cs.status = 'closed'";
+    }
     const { limit, offset } = pageOf(req);
     const rows = all(db, `SELECT cs.*, uo.name AS opened_by_name, uc.name AS closed_by_name, rg.name AS register_name, st.name AS store_name
       FROM cash_sessions cs LEFT JOIN users uo ON uo.id = cs.opened_by LEFT JOIN users uc ON uc.id = cs.closed_by
