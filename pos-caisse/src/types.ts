@@ -132,6 +132,32 @@ export interface Sale {
   change_given: number;
   send_sms: boolean;
   status: 'completed' | 'cancelled';
+  /** Retrait d'une précommande BreakLine encaissé par cette vente : son stock était déjà réservé chez BreakLine. */
+  breakline_order?: PickupOrderRef | null;
+}
+
+/** Ce que la vente garde d'une précommande retirée : le code et les lignes commandées (prix payé par le client). */
+export interface PickupOrderRef {
+  code: string;
+  lines: { product_id: string; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */
+export interface BreaklineOrder {
+  code: string;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  customer: string | null;
+  slot: { date: string; start: string; end: string } | null;
+  total_ttc: number | null;
+  warning: string | null;
+  lines: { product: Product; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Retrait en cours dans le panier. */
+export interface CartPickup extends PickupOrderRef {
+  customer: string | null;
+  slot: BreaklineOrder['slot'];
+  warning: string | null;
 }
 
 // Session de caisse (§9) : ouverte avec un fond de caisse, clôturée en comptant chaque moyen de paiement.

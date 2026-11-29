@@ -31,6 +31,13 @@ export function selectRegister(auth: Auth, storeId?: string, registerId?: string
   return chosen ? { ...base, ...chosen } : base;
 }
 
+/** Retour au choix de la caisse (caisse occupée par un autre poste) : on garde la connexion, pas la caisse. */
+export const leaveRegister = (session: Session): Auth => ({ token: session.token, user: session.user, stores: session.stores });
+
+/** Le magasin choisi a-t-il d'autres caisses ? Sinon, pas de « Choisir une autre caisse ». */
+export const hasOtherRegisters = (session: Session): boolean =>
+  (session.stores.find((s) => s.id === session.storeId)?.registers.length ?? 0) > 1;
+
 export function saveSession(session: Auth | Session, storage = browserStorage()) {
   try {
     storage?.setItem(SESSION_KEY, JSON.stringify(session));

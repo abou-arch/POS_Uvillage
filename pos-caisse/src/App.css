@@ -116,6 +116,13 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .scan kbd { position:absolute; right:12px; padding:2px 6px; background:var(--surface-2); border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; color:var(--muted); font:inherit; font-size:11px; }
 .scan-error { margin:0; color:var(--bad); font-size:13px; font-weight:500; }
 
+/* Retrait d'une précommande BreakLine */
+.pickup-banner { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; background:var(--accent-soft); border:1px solid var(--accent-line); border-radius:var(--r-md, 10px); }
+.pickup-banner > div { display:grid; gap:2px; min-width:0; }
+.pickup-banner strong { color:var(--accent-strong); }
+.pickup-banner span { color:var(--ink-2); font-size:13px; }
+.pickup-banner .pickup-warning { color:var(--warn); font-weight:600; }
+
 /* Client : recherche (aucun client = client de passage) ou client choisi */
 .customer-picker, .customer { position:relative; flex:none; width:clamp(240px, 34%, 340px); }
 .customer-picker:has(.special) { width:clamp(290px, 38%, 390px); }
@@ -341,6 +348,7 @@ label small { color:var(--muted); font-weight:400; }
 .btn.big { height:52px; font-size:17px; }
 .alert.column { flex-direction:column; align-items:flex-start; gap:4px; }
 .alert.column .link { color:inherit; text-decoration:underline; }
+.alert-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:6px; }
 .notice .link { color:inherit; text-decoration:underline; }
 .last-closing { display:grid; justify-items:start; gap:6px; padding-top:16px; border-top:1px solid var(--line); font-size:14px; }
 .last-closing strong { color:var(--ink); font-variant-numeric:tabular-nums; }

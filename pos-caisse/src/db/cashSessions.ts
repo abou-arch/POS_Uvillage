@@ -118,6 +118,15 @@ export async function unknownServerSession(registerId: string): Promise<CashSess
   return (await db.cash_sessions.get(session.id)) ? null : session;
 }
 
+/**
+ * Pour le choix de la caisse : ce poste a-t-il lui-même une session ouverte sur cette caisse ? Alors elle n'est pas
+ * « occupée » pour lui : il doit pouvoir y revenir (ventes à envoyer, clôture), même si le serveur en connaît une autre.
+ */
+export async function hasLocalOpenSession(registerId: string): Promise<boolean> {
+  const rows = await db.cash_sessions.where('register_id').equals(registerId).toArray();
+  return rows.some((s) => s.status === 'open');
+}
+
 /** Rapport 80 mm d'une session, avec ce qui est enregistré sur la caisse à cet instant (et ce qui reste à envoyer). */
 export async function sessionReceipt(session: LocalCashSession, registerName: string, store: StoreInfo): Promise<SessionReceipt> {
   const [{ sales, movements, refunds, payments }, outbox] = await Promise.all([cashSessionData(session.id), db.outbox.toArray()]);

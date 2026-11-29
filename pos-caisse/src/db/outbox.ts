@@ -1,7 +1,7 @@
 // File d'envoi (outbox) dans IndexedDB : ventes, annulations, retours, règlements, ouvertures, mouvements d'espèces et
 // clôtures, dans l'ordre.
 import { isRefund } from '../lib/buildRefund';
-import { decrementStock } from '../lib/buildSale';
+import { decrementStock, soldOutOfStock } from '../lib/buildSale';
 import { buildCancel, cancelKey, CancelError } from '../lib/cancelSale';
 import type { LocalCustomerPayment } from '../lib/customerPayment';
 import { isSale } from '../state/sales';
@@ -65,7 +65,7 @@ export async function recordSale(
     await db.journal.add({ id: sale.id, session_id: sale.session_id, register_id: registerId, sale, ...names });
     await db.meta.put({ key: counterKey(registerId), value: counter });
     const cached = await db.products.bulkGet(sale.lines.map((l): [string, string] => [sale.store_id, l.product_id]));
-    await db.products.bulkPut(decrementStock(cached.filter((p) => p !== undefined), sale.lines));
+    await db.products.bulkPut(decrementStock(cached.filter((p) => p !== undefined), soldOutOfStock(sale)));
     return sale;
   });
 }

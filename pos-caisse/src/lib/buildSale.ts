@@ -72,7 +72,23 @@ export function buildSale(input: SaleInput): Sale {
     change_given: cashPaid > 0 ? amountReceived - cashPaid : 0,
     send_sms: cart.sendSms,
     status: 'completed',
+    // Retrait d'une précommande : le serveur ne décompte pas son stock (réservé chez BreakLine) et termine la commande.
+    ...(cart.pickup ? { breakline_order: { code: cart.pickup.code, lines: cart.pickup.lines } } : {}),
   };
+}
+
+/**
+ * Quantités qui sortent du stock disponible : celles de la vente, moins ce qu'une précommande retirée avait déjà réservé
+ * (ces pièces n'étaient plus dans le stock affiché). Même règle que le serveur (reservePickup).
+ */
+export function soldOutOfStock(sale: Pick<Sale, 'lines' | 'breakline_order'>): Pick<SaleLine, 'product_id' | 'quantity'>[] {
+  const reserved = new Map<string, number>();
+  for (const l of sale.breakline_order?.lines ?? []) reserved.set(l.product_id, (reserved.get(l.product_id) ?? 0) + l.quantity);
+  return sale.lines.map((l) => {
+    const covered = Math.min(reserved.get(l.product_id) ?? 0, Math.floor(l.quantity));
+    if (covered) reserved.set(l.product_id, (reserved.get(l.product_id) ?? 0) - covered);
+    return { product_id: l.product_id, quantity: Math.round((l.quantity - covered) * 1000) / 1000 };
+  });
 }
 
 /** Stock affiché après une vente : chaque article perd la quantité vendue (3 décimales pour le poids). */

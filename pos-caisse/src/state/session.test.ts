@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Auth, Session, Store } from '../types';
 import {
-  autoSelection, clearSession, closingThreshold, discountLimits, initialStore, isAuth, isSession, loadSession, onlyRegister, saveSession,
-  selectRegister, SESSION_KEY,
+  autoSelection, clearSession, closingThreshold, discountLimits, hasOtherRegisters, initialStore, isAuth, isSession, leaveRegister, loadSession,
+  onlyRegister, saveSession, selectRegister, SESSION_KEY,
 } from './session';
 
 const limits = { cashier_max_discount_percent: 10, cashier_max_discount: 5000 };
@@ -22,6 +22,14 @@ function memoryStorage(initial: Record<string, string> = {}) {
 }
 
 describe('choix du magasin et de la caisse', () => {
+  it('caisse occupée : retour au choix de la caisse en gardant la connexion', () => {
+    const session = { ...auth(centre, quartier), storeId: 'st_1', registerId: 'reg_1' } as Session;
+    const back = leaveRegister(session);
+    expect(isSession(back)).toBe(false);
+    expect(back).toEqual(auth(centre, quartier));
+    expect(hasOtherRegisters(session)).toBe(true);
+    expect(hasOtherRegisters({ ...session, storeId: 'st_2', registerId: 'reg_3' })).toBe(false);
+  });
   it("entre directement s'il n'y a qu'un magasin avec une seule caisse", () => {
     expect(autoSelection([quartier])).toEqual({ storeId: 'st_2', registerId: 'reg_3' });
     expect(selectRegister(auth(quartier))).toEqual({ ...auth(quartier), storeId: 'st_2', registerId: 'reg_3' });

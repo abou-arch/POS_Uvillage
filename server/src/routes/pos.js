@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/totals.js';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
-import { currentBreakline } from '../breakline.js';
+import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
 import {
   approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
@@ -119,6 +119,59 @@ export function posRoutes(db) {
     if (local || !bridge) return res.json(body);
     const remote = await remoteLookup(bridge, code);
     res.json({ ...body, ...remote });
+  });
+
+  // Retrait d'une précommande BreakLine : le caissier saisit (ou scanne) le code du client, la commande arrive prête à
+  // encaisser, au prix payé par le client. À l'encaissement, le stock réservé n'est pas décompté une seconde fois et
+  // BreakLine termine la commande (voir reservePickup dans breakline.js).
+  r.get('/breakline/orders/:code', async (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const code = String(req.params.code ?? '').trim().toUpperCase().replace(/^#/, '');
+    if (!ORDER_CODE.test(code)) fail(400, 'INVALID_ORDER_CODE', 'Code de commande invalide (6 caractères)');
+    const bridge = currentBreakline();
+    if (!bridge) fail(503, 'BREAKLINE_DISABLED', 'Ce serveur n’est pas relié à BreakLine');
+    if (storeId !== bridge.storeId) fail(422, 'BREAKLINE_OTHER_STORE', 'Les précommandes BreakLine se retirent au magasin relié');
+    const already = pickupSale(db, code);
+    if (already) fail(409, 'ORDER_ALREADY_COLLECTED', `Commande ${code} déjà encaissée (ticket ${already})`, { sale_number: already });
+    let order;
+    try {
+      order = await bridge.order(code);
+    } catch (e) {
+      if (e?.status === 404) fail(404, 'ORDER_NOT_FOUND', `Aucune commande ${code} sur BreakLine`);
+      fail(503, 'BREAKLINE_UNREACHABLE', 'BreakLine ne répond pas : réessayez dans un instant');
+    }
+    if (order?.status === 'completed') fail(409, 'ORDER_COMPLETED', `Commande ${code} déjà retirée (terminée sur BreakLine)`);
+    const lines = [];
+    const missing = [];
+    for (const l of Array.isArray(order?.lines) ? order.lines : []) {
+      const local = typeof l?.item_id === 'string' ? get(db, `SELECT p.*, s.quantity AS stock FROM products p
+        LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+        WHERE p.id = ? AND p.source IN ('breakline', 'linked')`, storeId, l.item_id) : null;
+      const price = priceToCents(l?.unit_price);
+      if (!local || price === null || !Number.isInteger(l.quantity) || l.quantity < 1) {
+        missing.push(text(l?.name, 120) ?? '?');
+        continue;
+      }
+      lines.push({ product: publicProduct(local), quantity: l.quantity, unit_price_ttc: price });
+    }
+    if (missing.length || lines.length === 0) {
+      bridge.sync(); // l'article vient d'être créé sur BreakLine : il arrive à la caisse sans attendre la synchro suivante
+      fail(409, 'ORDER_ITEMS_NOT_SYNCED', `Articles pas encore reçus de BreakLine (${missing.join(', ')}) : réessayez dans quelques secondes`,
+        { missing });
+    }
+    res.json({
+      code,
+      status: order.status,
+      customer: text(order.customer, 120),
+      slot: order.slot ?? null,
+      total_ttc: priceToCents(order.total),
+      warning: order.status === 'cancelled'
+        ? 'Commande annulée ou expirée sur BreakLine : elle sera quand même terminée et son stock repris.'
+        : null,
+      lines,
+    });
   });
 
   // Associer un code scanné à un article qui n'en a pas encore (articles repris de Falcon : importés sans code-barres).
@@ -242,8 +295,14 @@ export function posRoutes(db) {
       && s.totals && ['ht', 'tva', 'ttc'].every((k) => isInt(s.totals[k], 0))
       && Array.isArray(s.payments) && s.payments.every((p) => p && METHODS.includes(p.method) && isInt(p.amount, 1))
       && isInt(s.amount_received, 0) && isInt(s.change_given, 0) && typeof s.send_sms === 'boolean'
-      && (s.status === undefined || s.status === 'completed');
+      && (s.status === undefined || s.status === 'completed')
+      && (s.breakline_order === undefined || s.breakline_order === null || validPickup(s.breakline_order));
   }
+
+  /** Retrait d'une précommande BreakLine encaissé par cette vente : le code et les lignes de la commande. */
+  const validPickup = (o) => typeof o === 'object' && ORDER_CODE.test(o.code ?? '')
+    && Array.isArray(o.lines) && o.lines.length <= 500
+    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9));
 
   /** Une vente (création idempotente). Renvoie { status, body } au format du contrat. */
   function createSale(req, s) {
@@ -265,11 +324,15 @@ export function posRoutes(db) {
     if (paid > s.totals.ttc || (credit && !s.customer_id)) return body(422, 'PAYMENTS_MISMATCH', 'Paiements incohérents', { paid });
     // Prix contrôlés (proposition 2) : un prix différent du catalogue est accepté (prix changé pendant une coupure,
     // vente en attente) mais signalé au back-office.
+    // Retrait d'une précommande : le prix payé est celui de la commande (figé chez BreakLine), pas un écart.
+    const orderPrice = new Map((s.breakline_order?.lines ?? []).map((l) => [l.product_id, l.unit_price_ttc]));
     const priceWarning = s.lines.some((l) => {
       const p = get(db, 'SELECT price_ttc FROM products WHERE id = ?', l.product_id);
-      return !p || p.price_ttc !== l.unit_price_ttc;
+      return !p || (p.price_ttc !== l.unit_price_ttc && orderPrice.get(l.product_id) !== l.unit_price_ttc);
     }) ? 1 : 0;
     const sessionClosed = session.status === 'closed' ? 1 : 0;
+    const bridge = currentBreakline();
+    const pickup = Boolean(s.breakline_order && bridge && s.store_id === bridge.storeId);
     let stockWarning = false;
     tx(db, () => {
       // Le reste dû du client = paiements à crédit + ce qui n'est pas payé.
@@ -279,11 +342,16 @@ export function posRoutes(db) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`,
       s.id, s.number, s.store_id, s.register_id, s.session_id, s.cashier_id, s.customer_id, s.created_at, s.totals.ttc, due,
       JSON.stringify({ ...s, status: 'completed' }), sessionClosed, approvalWarning(db, s.approved_by, s.store_id), priceWarning, nowIso());
+      // Pièces déjà réservées par la précommande chez BreakLine : jamais décomptées une seconde fois.
+      const reserved = pickup ? reservePickup(db, s) : new Map();
       for (const l of s.lines) {
-        const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: -toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
+        const covered = Math.min(reserved.get(l.product_id) ?? 0, toMilli(l.quantity));
+        if (covered) reserved.set(l.product_id, reserved.get(l.product_id) - covered);
+        const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: covered - toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
         if (left !== null && left < 0) stockWarning = true;
       }
     });
+    if (pickup) bridge.schedule(); // BreakLine termine la commande tout de suite (ou dès qu'il est joignable)
     return { status: 201, body: { id: s.id, status: 'created', stock_warning: stockWarning, session_closed: sessionClosed === 1 } };
   }
 

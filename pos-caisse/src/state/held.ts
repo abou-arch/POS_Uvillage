@@ -70,6 +70,8 @@ export function refreshFromCatalog(cart: CartState, products: Product[]):
   { cart: CartState; changes: PriceChange[]; missing: string[]; checked: boolean } {
   if (products.length === 0) return { cart, changes: [], missing: [], checked: false };
   const byId = new Map(products.filter((p) => p.active).map((p) => [p.id, p]));
+  // Lignes d'une précommande retirée : le client paie le prix de sa commande, pas celui du catalogue.
+  const orderPrice = new Map((cart.pickup?.lines ?? []).map((l) => [l.product_id, l.unit_price_ttc]));
   const changes: PriceChange[] = [];
   const missing: string[] = [];
   const lines = cart.lines.map((l) => {
@@ -78,10 +80,13 @@ export function refreshFromCatalog(cart: CartState, products: Product[]):
       missing.push(l.name);
       return l;
     }
-    if (p.price_ttc !== l.unit_price_ttc) {
-      changes.push({ product_id: l.product_id, name: p.name, before: l.unit_price_ttc, after: p.price_ttc });
+    const price = orderPrice.get(l.product_id) ?? p.price_ttc;
+    if (price !== l.unit_price_ttc) {
+      changes.push({ product_id: l.product_id, name: p.name, before: l.unit_price_ttc, after: price });
     }
-    return { ...l, name: p.name, unit: p.unit === 'kg' ? 'kg' as const : 'unit' as const, unit_price_ttc: p.price_ttc, tva_rate: p.tva_rate, stock: p.stock };
+    const reserved = cart.pickup?.lines.find((x) => x.product_id === l.product_id)?.quantity ?? 0;
+    return { ...l, name: p.name, unit: p.unit === 'kg' ? 'kg' as const : 'unit' as const, unit_price_ttc: price, tva_rate: p.tva_rate,
+      stock: p.stock + reserved };
   });
   return { cart: { ...cart, lines }, changes, missing, checked: true };
 }

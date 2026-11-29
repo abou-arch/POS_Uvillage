@@ -6,7 +6,7 @@ import { StorePicker } from './components/StorePicker';
 import { forgetCustomers } from './db/customers';
 import { db } from './db/db';
 import { ensureMigrated } from './db/migrate';
-import { clearSession, isSession, loadSession, saveSession, selectRegister } from './state/session';
+import { clearSession, hasOtherRegisters, isSession, leaveRegister, loadSession, saveSession, selectRegister } from './state/session';
 import type { Auth, Session } from './types';
 import './App.css';
 
@@ -68,5 +68,6 @@ export default function App() {
     return <StorePicker auth={session} onLogout={logout}
       onSelect={(storeId, registerId) => update(selectRegister(session, storeId, registerId))} />;
   }
-  return <CashRegister key={session.registerId} session={session} onLogout={logout} />;
+  return <CashRegister key={session.registerId} session={session} onLogout={logout}
+    onChangeRegister={hasOtherRegisters(session) ? () => update(leaveRegister(session)) : null} />;
 }

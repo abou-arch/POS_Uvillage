@@ -78,6 +78,20 @@ npm run breakline:export -- --online    # … et les propose en précommande
 - Code scanné inconnu à la caisse : `GET /api/products/lookup` (fiche proposée par BreakLine / Open Food Facts, 6 s au
   plus, aucune erreur si BreakLine ne répond pas) et `PUT /api/products/:id/barcode` pour l'associer à un article sans code.
 - Back-office, Réglages : encadré « Connexion BreakLine » (en attente, refusés avec la raison, « Réessayer »).
+- Catalogue relu toutes les 15 s (`BREAKLINE_SYNC_SECONDS`) ; la caisse se rafraîchit toutes les 10 s : un prix ou un
+  stock changé sur BreakLine est à la caisse en 25 s au plus.
+
+**Retrait d'une précommande (client qui paie à la caisse)**
+
+Le stock d'une précommande est réservé chez BreakLine dès la commande. Le caissier tape (ou scanne) le code du client
+(« K7M2QX ») dans le champ de scan : la commande entre au panier au prix payé par le client, il encaisse (F4).
+
+- `GET /api/breakline/orders/:code?store_id=` : la commande prête à encaisser (refus clairs : introuvable, déjà
+  encaissée, déjà terminée, articles pas encore reçus, BreakLine injoignable).
+- La vente porte `breakline_order` : la part couverte par la commande n'est **pas** décomptée une seconde fois ; un
+  article pris en plus l'est, normalement. Puis `POST /api/pos/orders/<code>/collect/` (file `breakline_order_outbox`,
+  rejouée après une coupure) : BreakLine termine la commande et remet en vente ce que le client n'a pas pris.
+- Annulation ou retour d'une telle vente : le stock remonte comme pour toute vente (les comptes restent justes).
 
 **Limite connue** : un code-barres donné au POS à un article déjà relié reste au POS : BreakLine n'a pas encore de route
 pour modifier le code d'un article existant. La réponse le signale (`breakline_note`) ; ajouter aussi le code dans BreakLine.
