@@ -119,6 +119,28 @@
         "--strictPort"
       ],
       "port": 5176
+    },
+    {
+      "name": "serveur-apps",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "server",
+        "run",
+        "start:apps"
+      ],
+      "port": 4100
+    },
+    {
+      "name": "serveur-tunnel",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "server",
+        "run",
+        "start:tunnel"
+      ],
+      "port": 4100
     }
   ]
 }

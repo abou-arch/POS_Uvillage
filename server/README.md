@@ -33,6 +33,22 @@ npm start
 
 L'administrateur crée ensuite dans le back-office les magasins, caisses, utilisateurs, catégories et articles. `.env` et `data/` (la base) ne sont jamais commités.
 
+### Hébergement provisoire (tunnel Cloudflare) puis Hostinger
+
+Le serveur peut servir lui-même la caisse (`/caisse/`) et le back-office (`/admin/`) : une seule adresse pour tout,
+API relative (`/api`), pas de CORS. L'adresse peut donc changer sans reconstruire les applications.
+
+```bash
+npm --prefix ../pos-caisse run build:tunnel    # VITE_API_URL=/api, servie sous /caisse/
+npm --prefix ../back-office run build:tunnel   # VITE_API_URL=/api, servi sous /admin/
+npm run start:apps                             # ou SERVE_APPS=1 dans .env ; / renvoie vers /caisse/
+cloudflared tunnel --url http://localhost:4100 # adresse https://….trycloudflare.com, nouvelle à chaque lancement
+```
+
+Le tunnel rapide `trycloudflare.com` est provisoire : sans compte, sans garantie, adresse changeante, et le PC doit
+rester allumé. **Il rend le serveur public** : aucun compte ne doit garder un mot de passe de démonstration.
+Pour Hostinger : copier `data/pos.db` (serveur arrêté) et `.env`, mêmes commandes sans le tunnel.
+
 ### Reprise des données de Falcon POS
 
 Une fois le magasin créé, les exports Excel de Falcon (liste des articles « tableExport », liste des fournisseurs) se reprennent en une commande :

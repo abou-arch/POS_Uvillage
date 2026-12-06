@@ -13,11 +13,12 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /**
  * En production, mot de passe et token ne circulent qu'en HTTPS : sur le Wi-Fi d'un magasin, du HTTP se lit
  * en clair. Seule exception : une API sur le poste lui-même (essais avec la fausse API). Renvoie le problème, ou null.
+ * Une adresse commençant par « / » (ex. /api) vise le serveur qui sert la page : elle est jugée avec l'origine de la page.
  */
-export function apiUrlProblem(base: string, production: boolean): string | null {
+export function apiUrlProblem(base: string, production: boolean, pageOrigin = globalThis.location?.origin): string | null {
   let url: URL;
   try {
-    url = new URL(base);
+    url = base.startsWith('/') ? new URL(base, pageOrigin ?? 'http://localhost') : new URL(base);
   } catch {
     return `Adresse de l’API invalide (VITE_API_URL = « ${base} »).`;
   }

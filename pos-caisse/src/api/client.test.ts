@@ -18,6 +18,12 @@ describe('adresse de l’API', () => {
     expect(apiUrlProblem('http://192.168.1.20:4000/api', false)).toBeNull();
   });
 
+  it('adresse relative (/api) : jugée avec l’origine de la page', () => {
+    expect(apiUrlProblem('/api', true, 'https://abc.trycloudflare.com')).toBeNull();
+    expect(apiUrlProblem('/api', true, 'http://192.168.1.20:4100')).toMatch(/non sécurisée/);
+    expect(apiUrlProblem('/api', true, 'http://localhost:4100')).toBeNull();
+  });
+
   it('adresse illisible : signalée', () => {
     expect(apiUrlProblem('api.uvillage.ma', false)).toMatch(/invalide/);
     expect(apiUrlProblem('', true)).toMatch(/invalide/);

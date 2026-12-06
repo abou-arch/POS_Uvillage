@@ -2,11 +2,13 @@
 //   npm start              base existante, ou base vide + administrateur ADMIN_USERNAME / ADMIN_PASSWORD
 //   npm start -- --demo    base vide remplie avec les données de démonstration (valeurs provisoires)
 //   npm run seed -- --demo crée la base et s'arrête
+//   npm run start:apps     sert aussi la caisse (/caisse/) et le back-office (/admin/) : voir src/apps.js
 // Réglages dans server/.env (voir .env.example). Le port 4000 reste à la fausse API / passerelle de la caisse.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
+import { serveApps } from './apps.js';
 import { startBreakline } from './breakline.js';
 import { openDb } from './db.js';
 import { passwordProblem } from './security.js';
@@ -44,9 +46,12 @@ startBreakline(db);
 
 const corsOrigins = env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : null;
 const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined });
+// Caisse et back-office servis à la même adresse que l'API (tunnel provisoire, Hostinger) : voir src/apps.js.
+const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
 const port = Number(env.PORT) || 4100;
 const host = env.HOST ?? '127.0.0.1';
 app.listen(port, host, () => {
   console.log(`Serveur POS sur http://${host}:${port}/api (base : ${dbPath})`);
+  for (const path of apps) console.log(`  ${path === '/caisse/' ? 'Caisse' : 'Back-office'} : http://${host}:${port}${path}`);
   if (!corsOrigins) console.log('CORS ouvert à toutes les origines : définissez CORS_ORIGINS en production.');
 });
