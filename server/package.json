@@ -13,6 +13,8 @@
     "start:tunnel": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --env-file-if-exists=.env.tunnel src/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/index.js",
     "demo": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js --demo",
+    "demo:apps": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js --demo --apps",
+    "demo:en-ligne": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/demo-en-ligne.js",
     "seed": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js --seed-only",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "import:falcon": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/import-falcon.js",

@@ -18,6 +18,8 @@ npm --prefix ../back-office run dev          # back-office sur http://localhost:
 npm --prefix ../pos-caisse run dev:serveur   # caisse branchée sur ce serveur, http://localhost:5173
 ```
 
+Démo en une seule adresse (caisse et back-office servis par le serveur) : [DEMO.md](../DEMO.md), `npm run demo:apps`.
+
 Autres commandes : `npm start` (base existante), `npm run dev` (relance à chaque modification), `npm run seed -- --demo` (crée la base et s'arrête), `npm test` (85 tests : connexion, catalogue, ventes, annulations, retours, règlements, sessions, back-office, rapports, BreakLine).
 
 Le port 4000 reste à la fausse API et à la passerelle BreakLine de la caisse : le serveur prend le 4100.
