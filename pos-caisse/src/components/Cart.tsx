@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type FormEvent } from 'react';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
+import { parseMad } from '../lib/money';
 import { lookupScan } from '../lib/scan';
 import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
 import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
@@ -62,6 +63,9 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     }));
   }, [products, categories]);
   const setQuantity = (productId: string, q: number) => dispatch({ type: 'setQuantity', productId, quantity: q });
+  // Ligne ouverte (quantité, remise, TVA, stock) : une seule à la fois ; le reste du panier reste sur une ligne.
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const toggleLine = (productId: string) => setOpenLine((open) => (open === productId ? null : productId));
   // Après le choix du client ou la fermeture d'une fenêtre, la douchette doit retrouver son champ.
   const focusScan = () => setTimeout(() => scanRef.current?.focus(), 0);
 
@@ -126,7 +130,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
             <Icon name="barcode" />
             <input id="scan" ref={scanRef} autoFocus autoComplete="off" onInput={() => { setScanError(null); setUnknownCode(null); }}
               onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, performance.now())}
-              placeholder="Scanner un code-barres, ou taper un code ou un nom" aria-label="Scanner ou rechercher un article" />
+              placeholder="Scanner ou taper un code, un nom" title="Scanner un code-barres, ou taper un code ou un nom (Ctrl+Maj+S)" aria-label="Scanner ou rechercher un article" />
             <kbd>Ctrl+Maj+S</kbd>
           </div>
           {scanError && <p className="scan-error" role="alert">{scanError}</p>}
@@ -167,55 +171,74 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         </div>
       ) : (
         <div className="lines">
+          {/* Panier compact : une ligne par article (nom, quantité, total) ; quantité, remise, TVA et stock au toucher. */}
           <table>
             <thead>
-              <tr><th>Article</th><th className="num col-price">Prix</th><th>Quantité</th><th>Remise</th><th className="num">Total</th><th /></tr>
+              <tr><th>Article</th><th className="num">Qté</th><th className="num">Total</th><th><span className="sr-only">Détail</span></th></tr>
             </thead>
             <tbody>
               {cart.lines.map((l) => {
                 const unit = lineUnit(l);
-                const lineTtc = lineTotals(l.quantity, l.unit_price_ttc, l.discount, l.tva_rate).ttc;
+                const t = lineTotals(l.quantity, l.unit_price_ttc, l.discount, l.tva_rate);
                 const look = looks.get(l.product_id);
+                const open = openLine === l.product_id;
+                const outOfStock = soldWithoutStock(l);
+                const needsPin = overLimit?.lines.includes(l.product_id) ?? false;
                 return (
-                <tr key={l.product_id}>
-                  <td>
-                    <div className="item">
-                      <span className={`item-badge ${look?.style ? '' : 'plain'}`} style={look?.style} aria-hidden="true">
-                        <Icon name={look?.icon ?? 'tag'} size={18} />
-                      </span>
-                      <div className="item-text">
-                        <div className="item-name">{l.name}</div>
-                        <div className="item-meta">
-                          {/* Sur écran étroit, le prix unitaire passe sous le nom au lieu d'avoir sa colonne. */}
-                          <span className="meta-price">{unitPrice(l.unit_price_ttc, unit)} · </span>
-                          <span className={soldWithoutStock(l) ? 'warn' : ''}>
-                            {soldWithoutStock(l) ? 'Hors stock, vente signalée' : 'Stock'} : {formatQuantity(l.stock, unit)}
+                  <Fragment key={l.product_id}>
+                    <tr className={`line${open ? ' open' : ''}`} onClick={() => toggleLine(l.product_id)}>
+                      <td>
+                        <div className="item">
+                          <span className={`item-badge ${look?.style ? '' : 'plain'}`} style={look?.style} aria-hidden="true">
+                            <Icon name={look?.icon ?? 'tag'} size={16} />
                           </span>
-                          {overLimit?.lines.includes(l.product_id) && (
-                            <span className="warn approval-needed"> · Remise au-delà du plafond : PIN responsable au paiement</span>
-                          )}
+                          <div className="item-text">
+                            <button type="button" className="item-name" aria-expanded={open} aria-controls={`line-${l.product_id}`}
+                              onClick={(e) => { e.stopPropagation(); toggleLine(l.product_id); }}>{l.name}</button>
+                            <div className="item-meta">
+                              {unitPrice(l.unit_price_ttc, unit)}
+                              {l.discount > 0 && <> · remise {formatMad(l.discount)}</>}
+                              {outOfStock && <span className="warn"> · hors stock</span>}
+                              {needsPin && <span className="warn approval-needed"> · PIN responsable</span>}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="num col-price">{unitPrice(l.unit_price_ttc, unit)}</td>
-                  <td>
-                    <QuantityField quantity={l.quantity} unit={unit} onChange={(q) => setQuantity(l.product_id, q)} />
-                  </td>
-                  <td>
-                    <span className="money">
-                      <input type="number" min={0} step={0.5} value={l.discount / 100} aria-label="Remise en dirhams"
-                        onChange={(e) => dispatch({ type: 'setDiscount', productId: l.product_id, discount: Number(e.target.value) * 100 })} />
-                      DH
-                    </span>
-                  </td>
-                  {/* La clé change avec le montant : le total de la ligne clignote à chaque modification. */}
-                  <td className="num line-total"><span className="flash" key={lineTtc}>{formatMad(lineTtc)}</span></td>
-                  <td>
-                    <button type="button" className="remove" aria-label={`Retirer ${l.name}`} title="Retirer la ligne"
-                      onClick={() => dispatch({ type: 'remove', productId: l.product_id })}><Icon name="trash" size={18} /></button>
-                  </td>
-                </tr>
+                      </td>
+                      <td className="num qty">{formatQuantity(l.quantity, unit)}</td>
+                      {/* La clé change avec le montant : le total de la ligne clignote à chaque modification. */}
+                      <td className="num line-total"><span className="flash" key={t.ttc}>{formatMad(t.ttc)}</span></td>
+                      <td className="chevron" aria-hidden="true"><Icon name="chevron" size={16} /></td>
+                    </tr>
+                    {open && (
+                      <tr className="line-detail" id={`line-${l.product_id}`}>
+                        <td colSpan={4}>
+                          <div className="detail">
+                            <div className="detail-field"><span>Quantité</span>
+                              <QuantityField quantity={l.quantity} unit={unit} onChange={(q) => setQuantity(l.product_id, q)} />
+                            </div>
+                            <label className="detail-field"><span>Remise</span>
+                              <span className="money">
+                                <input type="number" min={0} step={0.5} value={l.discount / 100} aria-label={`Remise sur ${l.name}, en dirhams`}
+                                  onChange={(e) => dispatch({ type: 'setDiscount', productId: l.product_id, discount: parseMad(e.target.value) ?? 0 })} />
+                                DH
+                              </span>
+                            </label>
+                            <div className="detail-facts">
+                              <span>TVA {l.tva_rate} % : {formatMad(t.tva)} (HT {formatMad(t.ht)})</span>
+                              <span className={outOfStock ? 'warn' : ''}>
+                                {outOfStock ? 'Hors stock, vente signalée' : 'Stock'} : {formatQuantity(l.stock, unit)}
+                              </span>
+                              {needsPin && <span className="warn">Remise au-delà du plafond : PIN responsable au paiement</span>}
+                            </div>
+                            <button type="button" className="btn secondary danger-text remove-line" aria-label={`Retirer ${l.name}`}
+                              onClick={() => { dispatch({ type: 'remove', productId: l.product_id }); setOpenLine(null); }}>
+                              <Icon name="trash" size={16} />Retirer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -226,24 +249,22 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       <div className="summary">
         <div className="adjust">
           <div className="charges">
-            <span>Frais supplémentaires</span>
-            <button type="button" className="btn secondary" onClick={() => setEditingCharges(true)}>
-              <Icon name="plus" size={16} />{cart.otherCharges > 0 ? formatMad(cart.otherCharges) : 'Ajouter des frais'}
+            <button type="button" className="btn secondary" onClick={() => setEditingCharges(true)} title="Frais supplémentaires (sachet, livraison…)">
+              <Icon name="plus" size={16} />{cart.otherCharges > 0 ? `Frais ${formatMad(cart.otherCharges)}` : 'Frais'}
             </button>
           </div>
-          <label>{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise globale'}
+          <label title={special ? undefined : 'Remise globale sur le ticket'}>{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise'}
             <span className="money">
               <input type="number" min={0} step={0.5} value={cart.globalDiscount / 100} disabled={special}
                 title={special ? 'Remise fixée par le propriétaire pour ce client' : undefined}
-                onChange={(e) => dispatch({ type: 'setGlobalDiscount', amount: Number(e.target.value) * 100 })} />
+                onChange={(e) => dispatch({ type: 'setGlobalDiscount', amount: parseMad(e.target.value) ?? 0 })} />
               DH
             </span>
             {overLimit?.global && <small className="warn approval-needed">Au-delà du plafond : PIN responsable au paiement</small>}
           </label>
-          <label className="check">
+          <label className="check" title={canSendSms(cart) ? 'Envoyer le ticket par SMS au client' : `SMS impossible : ${cart.customer ? 'client sans téléphone' : 'client de passage'}`}>
             <input type="checkbox" checked={cart.sendSms} disabled={!canSendSms(cart)} onChange={() => dispatch({ type: 'toggleSms' })} />
-            Envoyer un SMS au client
-            {!canSendSms(cart) && <small>({cart.customer ? 'client sans téléphone' : 'client de passage'})</small>}
+            SMS
           </label>
         </div>
         <div className="total">
