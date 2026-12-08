@@ -8,6 +8,7 @@ import {
   denominationLabel, expectedByMethod, expectedCash, isClosing, isLocalMovement, isLocalSession, MAX_COUNTED, MAX_MOVEMENT, MAX_OPENING_CASH,
   MAX_PIECES, methodCounts, movementAmountError, movementError, openedSession, openingError, parseCashCount, sessionReport,
   sessionsToPrune, thresholdError, type Counted, type LocalCashSession,
+  closingNote, closingSteps, gapText, GAP_REASONS, methodsToCheck,
 } from './cashSession';
 
 const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
@@ -387,5 +388,37 @@ describe('ménage de la base locale', () => {
     const oldPending = closedOn('old-pending', '2026-09-01T20:00:00Z');
     const open = openedSession({ ...opening, id: 'open', opened_at: '2026-01-01T08:00:00Z' }, 'C');
     expect(sessionsToPrune([old, recent, oldPending, open], new Date('2026-11-12T08:00:00Z'), new Set(['old-pending']))).toEqual(['old']);
+  });
+});
+
+describe('fermeture guidée', () => {
+  const none = { cash: 54000, card: 0, mobile: 0, qr: 0 };
+
+  it('ne demande carte, mobile ou QR que s’ils ont servi pendant la session', () => {
+    expect(methodsToCheck(none)).toEqual([]);
+    expect(closingSteps(none)).toEqual(['cash', 'result']);
+    expect(methodsToCheck({ ...none, card: 35000, qr: -1200 })).toEqual(['card', 'qr']); // QR négatif : retours
+    expect(closingSteps({ ...none, mobile: 500 })).toEqual(['cash', 'others', 'result']);
+  });
+
+  it('dit l’écart en mots simples', () => {
+    expect(gapText(0)).toBe('Juste');
+    expect(gapText(-2000)).toBe('Il manque 20,00 DH');
+    expect(gapText(550)).toBe('5,50 DH en trop');
+  });
+
+  it('écrit la note à partir de la raison choisie et du texte libre', () => {
+    expect(GAP_REASONS).toContain('Je ne sais pas');
+    expect(closingNote('Billet ou pièce perdu', '')).toBe('Billet ou pièce perdu');
+    expect(closingNote('Erreur de monnaie rendue', '  client du matin  ')).toBe('Erreur de monnaie rendue : client du matin');
+    expect(closingNote(null, 'Pièce tombée')).toBe('Pièce tombée');
+    expect(closingNote(null, '   ')).toBe('');
+  });
+
+  it('une raison choisie suffit pour fermer avec un écart', () => {
+    const counted: Counted = { cash: 52000, card: 0, mobile: 0, qr: 0 };
+    const input = { counted, expected: none, cashCount: null };
+    expect(closingError({ ...input, note: closingNote(null, '') })).toMatch(/expliquez/);
+    expect(closingError({ ...input, note: closingNote('Je ne sais pas', '') })).toBeNull();
   });
 });

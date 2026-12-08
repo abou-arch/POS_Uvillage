@@ -1,22 +1,40 @@
 import { useState, type FormEvent } from 'react';
 import {
-  closingError, COUNTED_METHODS, countedError, MAX_TEXT_LENGTH, methodCounts, thresholdError, type Counted, type Expected,
+  closingError, closingNote, closingSteps, countedError, GAP_REASONS, gapText, MAX_TEXT_LENGTH, methodCounts, methodsToCheck,
+  thresholdError, type ClosingStep, type Counted, type Expected,
 } from '../lib/cashSession';
 import { needsApproval } from '../state/permissions';
-import { madInput, parseSignedMad } from '../lib/money';
-import { signedMad } from '../lib/receipt';
+import { parseSignedMad } from '../lib/money';
 import { formatMad } from '../lib/totals.js';
 import { METHOD_LABELS } from '../state/payment';
 import { useCashInput } from '../state/useCashInput';
 import type { CashCountLine, CountedMethod, Role } from '../types';
 import { CashInput } from './CashInput';
 import { Modal } from './Modal';
-import { Icon } from './ui';
+import { Icon, type IconName } from './ui';
 
-// Clôture (§9) : pour chaque moyen de paiement, attendu, compté et écart. Les espèces se comptent en saisissant
-// le total ou billet par billet ; carte et mobile sont préremplis avec l'attendu, à corriger avec le total du
-// terminal. Un écart doit être expliqué ; au-delà du seuil du magasin, un caissier fait autoriser la clôture (§11).
-// Impossible tant qu'une vente est en attente ou qu'un panier est en cours.
+// Fermeture de la caisse (§9), pas à pas, en mots simples (beta : caissiers peu à l'aise avec l'écrit et les calculs).
+//   1. Compter l'argent du tiroir, billet par billet : le total se calcule seul. Le montant attendu n'est pas montré,
+//      pour que le tiroir soit vraiment compté.
+//   2. Carte, mobile, QR code (seulement ceux qui ont servi) : « Le terminal affiche-t-il 350,00 DH ? » Oui / Non,
+//      rien de présélectionné : le caissier doit regarder l'appareil.
+//   3. Résultat : « Tout est juste » ou « Il manque 20,00 DH ». Un écart s'explique d'un bouton (la note est écrite
+//      pour le caissier). Au-delà du seuil du magasin, un responsable autorise avec son PIN (§11). Un seul bouton ferme.
+// Impossible tant qu'une vente est en attente ou qu'un panier est en cours. Les règles sont dans lib/cashSession.ts.
+
+type Other = Exclude<CountedMethod, 'cash'>;
+const DEVICE: Record<Other, string> = {
+  card: 'Le terminal de carte',
+  mobile: 'L’application de paiement mobile',
+  qr: 'L’application QR code',
+};
+const ICONS: Record<CountedMethod, IconName> = { cash: 'cash', card: 'card', mobile: 'swap', qr: 'qr' };
+const STEP_TITLES: Record<ClosingStep, string> = {
+  cash: 'Comptez l’argent du tiroir',
+  others: 'Vérifiez carte, mobile et QR code',
+  result: 'Résultat',
+};
+
 export function CloseSessionModal({ expected, role, threshold, blocker, onShowHeld, onConfirm, onClose }: {
   expected: Expected;
   role: Role;
@@ -26,33 +44,24 @@ export function CloseSessionModal({ expected, role, threshold, blocker, onShowHe
   onConfirm: (counted: Counted, cashCount: CashCountLine[] | null, note: string) => Promise<void>;
   onClose: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const edit = () => setConfirming(false); // un montant modifié se confirme à nouveau
-  const cash = useCashInput(edit);
-  const [card, setCard] = useState(() => madInput(expected.card));
-  const [mobile, setMobile] = useState(() => madInput(expected.mobile));
-  const [qr, setQr] = useState(() => madInput(expected.qr));
-  const [note, setNote] = useState('');
+  const steps = closingSteps(expected);
+  const others = methodsToCheck(expected);
+  const [step, setStep] = useState<ClosingStep>('cash');
+  const cash = useCashInput(undefined, 'count');
+  const [fixed, setFixed] = useState<Partial<Record<Other, string>>>({}); // « Non » : montant affiché par l'appareil
+  const [agreed, setAgreed] = useState<Partial<Record<Other, true>>>({}); // « Oui » : rien de présélectionné, il faut regarder l'appareil
+  const [reason, setReason] = useState<string | null>(null);
+  const [extra, setExtra] = useState('');
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Carte et mobile : le total du terminal peut être négatif quand les retours de la session dépassent les ventes (§9).
-  const read = (text: string) => (text.trim() === '' ? null : parseSignedMad(text));
-  const counted: Counted = { cash: cash.cents, card: read(card), mobile: read(mobile), qr: read(qr) };
-  const counts = methodCounts(expected, counted);
-  const gap = counts?.some((c) => c.difference !== 0) ?? false;
-  // Au-delà du seuil : la clôture reste possible, un responsable l'autorise avec son PIN en la confirmant.
-  const overLimit = counts && needsApproval(role) ? thresholdError(counts, threshold, role) : null;
-  const error = cash.countError ?? closingError({ counted, expected, cashCount: cash.cashCount, note });
-  const shown = cash.countError ?? (tried ? error : null);
-
   if (blocker) {
     return (
-      <Modal title="Clôturer la caisse" onClose={onClose}>
+      <Modal title="Fermer la caisse" onClose={onClose}>
         <div className="modal-body">
           <p className="notice" role="alert"><Icon name="alert" size={18} />{blocker}</p>
           <div className="modal-actions">
-            <button type="button" className="btn secondary" onClick={onClose}>Fermer</button>
+            <button type="button" className="btn secondary" onClick={onClose}>Retour</button>
             {onShowHeld && (
               <button type="button" className="btn primary" data-autofocus onClick={onShowHeld}>
                 <Icon name="pause" size={18} />Voir la liste d’attente
@@ -64,12 +73,38 @@ export function CloseSessionModal({ expected, role, threshold, blocker, onShowHe
     );
   }
 
+  // Carte, mobile, QR : l'attendu, sauf si le caissier a dit « Non » et tapé le montant de l'appareil.
+  const otherCounted = (m: Other) => {
+    const text = fixed[m];
+    if (text === undefined) return expected[m];
+    return text.trim() === '' ? null : parseSignedMad(text);
+  };
+  const counted: Counted = { cash: cash.cents, card: otherCounted('card'), mobile: otherCounted('mobile'), qr: otherCounted('qr') };
+  const counts = methodCounts(expected, counted);
+  const gap = counts?.some((c) => c.difference !== 0) ?? false;
+  const note = closingNote(reason, extra);
+  const overLimit = counts && needsApproval(role) ? thresholdError(counts, threshold, role) : null;
+  const error = cash.countError ?? closingError({ counted, expected, cashCount: cash.cashCount, note });
+  const index = steps.indexOf(step);
+
+  // Ce qui bloque l'étape en cours (affiché quand on essaie d'avancer).
+  const cashProblem = cash.countError
+    ?? (cash.empty ? 'Tapez combien vous avez de billets et de pièces. Tiroir vide : choisissez « Montant » et tapez 0.' : null)
+    ?? (countedError(cash.cents) ? 'Montant des espèces illisible.' : null);
+  const othersProblem = others.map((m) => {
+    if (fixed[m] === undefined) return agreed[m] ? null : `${METHOD_LABELS[m]} : touchez Oui ou Non.`;
+    return countedError(otherCounted(m), m) ? `${METHOD_LABELS[m]} : tapez le montant affiché.` : null;
+  }).find(Boolean) ?? null;
+  const problem = step === 'cash' ? cashProblem : step === 'others' ? othersProblem : error;
+
+  const go = (to: ClosingStep) => { setTried(false); setStep(to); };
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setTried(true);
-    if (error || saving) return;
-    if (!confirming) {
-      setConfirming(true);
+    if (problem || saving) return;
+    if (step !== 'result') {
+      go(steps[index + 1]);
       return;
     }
     setSaving(true);
@@ -80,66 +115,107 @@ export function CloseSessionModal({ expected, role, threshold, blocker, onShowHe
     }
   }
 
-  const textOf: Record<Exclude<CountedMethod, 'cash'>, [string, (t: string) => void]> = { card: [card, setCard], mobile: [mobile, setMobile], qr: [qr, setQr] };
-
-  const cell = (method: CountedMethod) => {
-    if (method === 'cash') return counted.cash === null ? '—' : formatMad(counted.cash);
-    const [text, setText] = textOf[method];
-    return (
-      <span className="money">
-        <input inputMode="decimal" autoComplete="off" aria-label={`${METHOD_LABELS[method]} : montant compté`}
-          aria-invalid={text.trim() !== '' && countedError(counted[method], method) !== null}
-          value={text} onChange={(e) => { setText(e.target.value); edit(); }} />
-        DH
-      </span>
-    );
-  };
-
-  const differenceCell = (method: CountedMethod) => {
-    const c = counted[method];
-    if (c === null || countedError(c, method)) return <td>—</td>;
-    const difference = c - expected[method];
-    return <td className={difference === 0 ? 'ok' : 'gap'}>{signedMad(difference)}</td>;
-  };
-
   return (
-    <Modal title="Clôturer la caisse" className="closing" onClose={onClose}>
-      <form className="pay" onSubmit={submit}>
-        <CashInput input={cash} label="Espèces comptées dans le tiroir" invalid={!!cash.countError || (tried && cash.cents === null)}
-          autoFocus />
-        <table className="closing-table">
-          <thead><tr><th>Moyen</th><th>Attendu</th><th>Compté</th><th>Écart</th></tr></thead>
-          <tbody>
-            {COUNTED_METHODS.map((method) => (
-              <tr key={method}>
-                <td>{METHOD_LABELS[method]}</td>
-                <td>{formatMad(expected[method])}</td>
-                <td>{cell(method)}</td>
-                {differenceCell(method)}
-              </tr>
+    <Modal title="Fermer la caisse" className="wide closing" onClose={onClose}>
+      <form className="pay closing-steps" onSubmit={submit}>
+        <ol className="steps" aria-label="Étapes">
+          {steps.map((s, i) => (
+            <li key={s} className={i < index ? 'done' : i === index ? 'current' : undefined} aria-current={i === index ? 'step' : undefined}>
+              {STEP_TITLES[s]}
+            </li>
+          ))}
+        </ol>
+
+        {step === 'cash' && (
+          <CashInput input={cash} label={cash.mode === 'count' ? 'Combien de billets et de pièces de chaque sorte ?' : 'Combien d’argent y a-t-il dans le tiroir ?'} invalid={tried && cashProblem !== null} autoFocus />
+        )}
+
+        {step === 'others' && (
+          <div className="check-list">
+            {others.map((m) => (
+              <div key={m} className="check-row">
+                <span className="check-icon"><Icon name={ICONS[m]} /></span>
+                <div className="check-text">
+                  <strong>{METHOD_LABELS[m]}</strong>
+                  <span>{DEVICE[m]} affiche-t-il <b>{formatMad(expected[m])}</b> ?</span>
+                  {fixed[m] !== undefined && (
+                    <span className="money">
+                      <input inputMode="decimal" autoComplete="off" autoFocus placeholder="0,00" value={fixed[m]}
+                        aria-label={`${METHOD_LABELS[m]} : montant affiché`} aria-invalid={tried && countedError(otherCounted(m), m) !== null}
+                        onChange={(e) => setFixed((f) => ({ ...f, [m]: e.target.value }))} />
+                      DH
+                    </span>
+                  )}
+                </div>
+                <div className="segmented yes-no" role="radiogroup" aria-label={`${METHOD_LABELS[m]} : montant juste ?`}>
+                  <button type="button" role="radio" aria-checked={agreed[m] === true} className={agreed[m] ? 'active' : ''}
+                    onClick={() => { setFixed(({ [m]: _dropped, ...rest }) => rest); setAgreed((a) => ({ ...a, [m]: true })); }}>
+                    <Icon name="check" size={16} />Oui
+                  </button>
+                  <button type="button" role="radio" aria-checked={fixed[m] !== undefined} className={fixed[m] !== undefined ? 'active' : ''}
+                    onClick={() => { setFixed((f) => ({ ...f, [m]: f[m] ?? '' })); setAgreed(({ [m]: _dropped, ...rest }) => rest); }}>
+                    Non
+                  </button>
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
-        <p className="muted small">Carte, mobile et QR code : corrigez si le total du terminal ou de l’application est différent.</p>
-        <label>
-          <span>Note de clôture <small>{gap ? '(obligatoire : il y a un écart)' : '(facultative)'}</small></span>
-          <input value={note} maxLength={MAX_TEXT_LENGTH} autoComplete="off" placeholder={gap ? 'Expliquez l’écart' : ''}
-            aria-invalid={tried && gap && note.trim() === ''} onChange={(e) => { setNote(e.target.value); edit(); }} />
-        </label>
-        {shown && <p className="field-error" role="alert">{shown}</p>}
-        {overLimit && !shown && (
-          <p className="notice" role="status"><Icon name="lock" size={18} />{overLimit} Il le fera avec son PIN à la confirmation.</p>
+          </div>
         )}
-        {confirming && !error && (
-          <p className="notice" role="alert">
-            <Icon name="alert" size={18} />La clôture est définitive : plus aucune vente ne pourra être faite dans cette session.
-          </p>
+
+        {step === 'result' && counts && (
+          <>
+            <div className={`closing-result ${gap ? 'gap' : 'ok'}`} role="status">
+              <Icon name={gap ? 'alert' : 'check'} size={28} />
+              <strong>{gap ? 'Il y a un écart' : 'Tout est juste'}</strong>
+            </div>
+            <ul className="closing-lines">
+              {counts.filter((c) => c.method === 'cash' || others.includes(c.method as Other)).map((c) => (
+                <li key={c.method} className={c.difference === 0 ? 'ok' : 'gap'}>
+                  <span className="check-icon"><Icon name={ICONS[c.method]} size={18} /></span>
+                  <span className="line-label">
+                    <strong>{METHOD_LABELS[c.method]}</strong>
+                    <small>Compté {formatMad(c.counted)} · prévu {formatMad(c.expected)}</small>
+                  </span>
+                  <b>{gapText(c.difference)}</b>
+                </li>
+              ))}
+            </ul>
+            {gap && (
+              <>
+                <button type="button" className="btn secondary recount" onClick={() => go('cash')}>
+                  <Icon name="cash" size={18} />Recompter le tiroir
+                </button>
+                <fieldset className="reasons">
+                  <legend>Pourquoi cet écart ? Touchez une réponse.</legend>
+                  <div className="reason-chips">
+                    {GAP_REASONS.map((r) => (
+                      <button key={r} type="button" className={`chip${reason === r ? ' on' : ''}`} aria-pressed={reason === r}
+                        onClick={() => setReason(reason === r ? null : r)}>
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <label>
+                    <span>Autre chose à dire ? <small>(facultatif)</small></span>
+                    <input value={extra} maxLength={MAX_TEXT_LENGTH} autoComplete="off" onChange={(e) => setExtra(e.target.value)} />
+                  </label>
+                </fieldset>
+              </>
+            )}
+            {overLimit && <p className="notice" role="status"><Icon name="lock" size={18} />Écart important : un responsable doit valider avec son PIN.</p>}
+            <p className="muted small">Après la fermeture, on ne peut plus vendre dans cette session.</p>
+          </>
         )}
+
+        {tried && problem && <p className="field-error" role="alert">{step === 'result' && gap && !note ? 'Touchez une réponse pour dire pourquoi il y a un écart.' : problem}</p>}
+
         <div className="modal-actions">
-          <button type="button" className="btn secondary" onClick={onClose}>Annuler</button>
-          <button className="btn danger" disabled={saving}>
-            <Icon name="lock" size={18} />{confirming ? 'Confirmer la clôture' : 'Clôturer la caisse'}
-          </button>
+          {index === 0
+            ? <button type="button" className="btn secondary" onClick={onClose}>Annuler</button>
+            : <button type="button" className="btn secondary" onClick={() => go(steps[index - 1])}><Icon name="chevronLeft" size={18} />Retour</button>}
+          {step === 'result'
+            ? <button className="btn danger big" disabled={saving}><Icon name="lock" size={18} />Fermer la caisse</button>
+            : <button className="btn primary big">Suivant<Icon name="chevronRight" size={18} /></button>}
         </div>
       </form>
     </Modal>

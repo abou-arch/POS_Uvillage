@@ -205,6 +205,39 @@ export function closingError(input: {
   return counts.some((c) => c.difference !== 0) && cleanText(input.note) === '' ? 'Il y a un écart : expliquez-le dans la note (obligatoire).' : null;
 }
 
+// --- Fermeture guidée, pas à pas (beta : caissiers peu à l'aise avec l'écrit et les calculs) -------------------
+
+/** Étapes de la fermeture : compter le tiroir, vérifier les autres moyens (s'il y en a eu), voir le résultat. */
+export type ClosingStep = 'cash' | 'others' | 'result';
+
+/** Carte, mobile, QR code à vérifier : seulement ceux qui ont servi pendant la session (attendu non nul). */
+export const methodsToCheck = (expected: Expected): Exclude<CountedMethod, 'cash'>[] =>
+  (['card', 'mobile', 'qr'] as const).filter((m) => expected[m] !== 0);
+
+/** Ordre des étapes : sans carte, mobile ni QR pendant la session, on passe directement au résultat. */
+export const closingSteps = (expected: Expected): ClosingStep[] =>
+  (methodsToCheck(expected).length > 0 ? ['cash', 'others', 'result'] : ['cash', 'result']);
+
+/** Écart en mots simples : « Juste », « Il manque 20,00 DH », « 20,00 DH en trop ». */
+export function gapText(difference: number): string {
+  if (difference === 0) return 'Juste';
+  return difference < 0 ? `Il manque ${formatMad(-difference)}` : `${formatMad(difference)} en trop`;
+}
+
+/** Raisons d'un écart, choisies d'un bouton au lieu d'être écrites. */
+export const GAP_REASONS = [
+  'Erreur de monnaie rendue',
+  'Billet ou pièce perdu',
+  'Erreur de saisie à la caisse',
+  'Je ne sais pas',
+] as const;
+
+/** Note de clôture : la raison choisie, plus le texte libre s'il y en a un. */
+export function closingNote(reason: string | null, text: string): string {
+  const extra = cleanText(text);
+  return cleanText([reason, extra].filter(Boolean).join(' : '));
+}
+
 /** Ce qui empêche de clôturer : des ventes en attente (à reprendre ou supprimer), ou un panier en cours. */
 export function closeBlocker(heldCount: number, cartLines: number): string | null {
   if (heldCount === 1) return 'Une vente est en attente : reprenez-la ou supprimez-la avant de clôturer.';

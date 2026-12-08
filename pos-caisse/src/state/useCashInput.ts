@@ -7,8 +7,9 @@ import type { CashCountLine } from '../types';
 
 export type CashInputMode = 'direct' | 'count';
 
-export function useCashInput(onEdit: () => void = () => {}) {
-  const [mode, setMode] = useState<CashInputMode>('direct');
+/** `initialMode` : « count » à la fermeture (billet par billet : le total se calcule seul, pas d'addition à faire). */
+export function useCashInput(onEdit: () => void = () => {}, initialMode: CashInputMode = 'direct') {
+  const [mode, setMode] = useState<CashInputMode>(initialMode);
   const [text, setText] = useState('');
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const count = parseCashCount(quantities);

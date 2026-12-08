@@ -75,8 +75,8 @@ export function SessionModal({
           <button type="button" className="choice danger" onClick={onCloseSession}>
             <span className="choice-icon"><Icon name="lock" /></span>
             <span className="choice-text">
-              <strong>Clôturer la caisse</strong>
-              <span className="muted">Compter les espèces et fermer la session.</span>
+              <strong>Fermer la caisse</strong>
+              <span className="muted">Compter l’argent du tiroir et fermer la caisse.</span>
             </span>
             <Icon name="chevronRight" />
           </button>

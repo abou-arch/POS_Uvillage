@@ -421,12 +421,37 @@ label small { color:var(--muted); font-weight:400; }
 .cash-count-row .sub { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .cash-count-total { grid-column:1 / -1; display:flex; justify-content:space-between; padding:8px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-md); }
 .cash-count-total strong { font-size:18px; font-variant-numeric:tabular-nums; }
-.closing-table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
-.closing-table th { padding:4px 6px; color:var(--muted); font-size:11px; font-weight:700; text-align:right; text-transform:uppercase; letter-spacing:.08em; }
-.closing-table th:first-child, .closing-table td:first-child { text-align:left; }
-.closing-table td { padding:6px; border-top:1px solid var(--line); text-align:right; }
-.closing-table .money input { width:110px; height:38px; }
-.closing-table .gap { color:var(--warn); font-weight:700; } .closing-table .ok { color:var(--ok-strong); font-weight:700; }
+/* Fermeture de la caisse : 3 étapes, une question à la fois, gros boutons (caissiers peu à l'aise avec l'écrit) */
+.closing .steps { flex-wrap:wrap; gap:8px 14px; font-size:14px; }
+.closing .steps li:not(.current) { font-weight:500; }
+.closing .cash-count-row { grid-template-columns:70px 12px 72px 1fr; font-size:15px; }
+.modal.closing .cash-count-row input { width:72px; height:42px; font-size:17px; }
+.check-list { display:grid; gap:10px; }
+.check-row { display:grid; grid-template-columns:44px 1fr auto; align-items:center; gap:14px; padding:14px 16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); }
+.check-icon { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--accent-soft); color:var(--accent); }
+.check-text { display:grid; gap:4px; min-width:0; font-size:15px; }
+.check-text strong { font-size:16px; }
+.check-text b { font-size:17px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.check-text .money input { width:130px; height:44px; font-size:17px; }
+.segmented.yes-no { grid-template-columns:auto auto; }
+.segmented.yes-no button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:88px; height:52px; font-size:17px; font-weight:650; text-align:center; }
+.closing-result { display:flex; align-items:center; gap:12px; padding:16px 18px; border:1px solid; border-radius:var(--r-md); font-size:20px; }
+.closing-result.ok { background:var(--ok-soft); border-color:var(--ok-line); color:var(--ok-strong); }
+.closing-result.gap { background:var(--warn-soft); border-color:var(--warn-line); color:var(--warn); }
+.closing-lines { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.closing-lines li { display:grid; grid-template-columns:36px 1fr auto; align-items:center; gap:12px; padding:8px 12px; border:1px solid var(--line); border-radius:var(--r-md); }
+.closing-lines .check-icon { width:36px; height:36px; }
+.closing-lines .line-label { display:grid; gap:2px; }
+.closing-lines small { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.closing-lines b { font-size:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.closing-lines li.ok b { color:var(--ok-strong); } .closing-lines li.gap b { color:var(--bad); }
+.closing-lines li.gap .check-icon { background:var(--warn-soft); color:var(--warn); }
+.btn.recount { justify-self:start; height:48px; }
+.reasons { display:grid; gap:10px; margin:0; padding:0; border:0; }
+.reasons legend { margin-bottom:8px; padding:0; font-size:16px; font-weight:650; }
+.reason-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.reason-chips .chip { height:52px; padding:0 18px; font-size:15px; }
+.reason-chips .chip.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
 .session-info .strong { grid-column:1 / -1; }
 .session-moves li { align-items:center; } .session-moves li span { flex:1; }
 .session-moves .reprint { flex:none; display:grid; place-items:center; width:28px; height:28px; background:none; border:0; border-radius:var(--r-sm); color:var(--muted); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
