@@ -7,7 +7,7 @@ import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline } from '../breakline.js';
 import { customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
-import { buildReport, loadLookup, loadPeriod, timezoneOf } from '../reports.js';
+import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
 import { DEFAULT_TVA_RATES } from '../seed.js';
 import { clean, fail, fitsUnit, isDay, isId, isInt, isQuantity, isUuid, round3 } from '../validate.js';
@@ -82,6 +82,30 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     const storeIds = storesOf(req);
     const period = periodOf(req);
     res.json({ period, report: buildReport(loadPeriod(db, { storeIds, ...period }), loadLookup(db), timezoneOf(db)) });
+  });
+
+  // Ventes par article (contrat 0.11, proposé) : la période demandée et la précédente de même durée, pour l'évolution.
+  r.get('/reports/products', (req, res) => {
+    const storeIds = storesOf(req);
+    const period = periodOf(req);
+    const categoryId = req.query.category_id ? String(req.query.category_id) : null;
+    const productId = req.query.product_id ? String(req.query.product_id) : null;
+    if ((categoryId && !isId(categoryId)) || (productId && !isId(productId))) fail(400, 'INVALID_DATA', 'Catégorie ou article invalide');
+    const tz = timezoneOf(db);
+    const lookup = loadLookup(db);
+    const length = Date.parse(period.to) - Date.parse(period.from);
+    const previous = { from: nowIso(new Date(Date.parse(period.from) - length)), to: period.from };
+    const current = productSales(loadPeriod(db, { storeIds, ...period }), lookup, tz, { categoryId, productId, days: daysOf(period.from, period.to, tz) });
+    const before = productSales(loadPeriod(db, { storeIds, ...previous }), lookup, tz, { categoryId });
+    const prev = new Map(before.rows.map((r) => [r.product_id, r]));
+    // Un article vendu seulement pendant la période précédente apparaît aussi (à 0) : c'est une baisse à voir.
+    const rows = [
+      ...current.rows.map((r) => ({ ...r, previous_quantity: prev.get(r.product_id)?.quantity ?? 0, previous_ttc: prev.get(r.product_id)?.ttc ?? 0 })),
+      ...before.rows.filter((r) => !current.rows.some((c) => c.product_id === r.product_id)).map((r) => ({
+        ...r, quantity: 0, sold_quantity: 0, refunded_quantity: 0, ttc: 0, tickets: 0, share: 0, previous_quantity: r.quantity, previous_ttc: r.ttc,
+      })),
+    ];
+    res.json({ period, previous: { ...previous, totals: before.totals }, totals: current.totals, rows, daily: current.daily });
   });
 
   // --- Catalogue -----------------------------------------------------------------------------------------------

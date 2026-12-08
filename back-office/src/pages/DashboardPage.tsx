@@ -188,7 +188,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             slices={o.period.expenses_by_category.map((c) => ({ key: c.category, label: EXPENSE_LABELS[c.category], value: c.amount }))} />
         </Panel>
         <Panel title="Meilleurs articles" actions={<a href="#/rapports" className="link">Rapports</a>}>
-          <HBars data={d.report.by_product.slice(0, 8).map((x) => ({ key: x.product_id, label: x.name, sub: formatQuantity(x.quantity), value: x.ttc }))}
+          <HBars data={d.report.by_product.slice(0, 8).map((x) => ({ key: x.product_id, label: x.name, sub: formatQuantity(x.quantity, x.unit), value: x.ttc }))}
             empty="Aucun article vendu." />
         </Panel>
         {multiStore ? (

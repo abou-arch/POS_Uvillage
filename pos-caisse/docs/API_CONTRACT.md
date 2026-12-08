@@ -14,6 +14,9 @@ Changements par version :
   - §12 : passage d'un article à la vente au kg, seul (`PUT /api/admin/products/{id}`) ou par lot
     (`POST /api/admin/products/bulk`, `set.unit = "kg"`), refusé (`422 UNIT_CHANGE_REFUSED`) pour un article déjà vendu
     à la pièce, avec du stock ou relié à BreakLine.
+  - §12 : `GET /api/admin/reports/products` (ventes par article sur une période, comparées à la période précédente de
+    même durée, série par jour d'un article) ; dans `GET /api/admin/reports`, `by_product[].unit` et `by_category` en
+    `quantity_unit` / `quantity_kg` (pièces et kg ne sont plus additionnés) au lieu de `quantity`.
 
 - **0.9 (proposition)** : demandes du propriétaire de la supérette.
   - §5 et §9 : nouveau moyen de paiement `qr` (le client scanne le QR code du magasin et paie). Compté à la clôture comme `card` et `mobile` ; une clôture sans comptage `qr` (caisse pas encore à jour) reste acceptée.
@@ -864,6 +867,14 @@ BreakLine (0.10) : les articles portent `source` (`breakline`, `linked` ou `null
 | `POST /api/admin/out-of-stock/{id}/resolve` | `{ note? }` : ligne régularisée (stock recompté ou corrigé), elle sort de la liste. Idempotent. Ligne inconnue ou d'un autre magasin : `404`. Une vente annulée (§5) régularise d'office ses lignes (`resolved_note` : « Vente annulée »). |
 
 Le tableau de bord compte les lignes encore à régulariser dans `warnings.out_of_stock`.
+
+### Ventes par article (0.11, proposé)
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/reports/products?store_id&from&to&category_id&product_id` | Ventes par article de la période (`from` inclus, `to` exclu), ventes annulées exclues, retours déduits **le jour du retour**. `{ period, previous, totals, rows, daily }`. `totals` : `ttc`, `quantity_unit` (pièces), `quantity_kg`, `tickets`, `products` ; pièces et kg ne sont jamais additionnés. `previous` : `{ from, to, totals }`, période précédente de même durée. Chaque ligne : `product_id`, `code`, `name`, `category_id`, `category_name`, `unit`, `quantity` (nette des retours), `sold_quantity`, `refunded_quantity`, `ttc` (après remises de ligne et part de la remise globale), `tickets`, `share` (part du CA, pour mille), `previous_quantity`, `previous_ttc`. Triées par CA décroissant ; un article vendu seulement pendant la période précédente figure à 0. `category_id` filtre les lignes et les totaux. Avec `product_id`, `daily` donne `[{ day, quantity, ttc }]` pour chaque jour local (fuseau des réglages, découpage à minuit) de la période, sinon `null`. Identifiant invalide : `400 INVALID_DATA`. |
+
+Dans `GET /api/admin/reports` (0.11, proposé), `by_product[]` porte `unit` et `by_category[]` donne `quantity_unit` et `quantity_kg` à la place de `quantity` (qui additionnait pièces et kg).
 
 ### Ventes, retours, sessions
 

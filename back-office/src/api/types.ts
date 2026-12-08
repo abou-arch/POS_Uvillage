@@ -134,11 +134,29 @@ export interface Report {
   by_day: { day: string; sales_count: number; sales_ttc: number; refunds_ttc: number }[]
   by_hour: { hour: number; sales_count: number; sales_ttc: number }[]
   by_method: { method: Method; sales: number; refunds: number; net: number }[]
-  by_product: { product_id: string; code: string; name: string; category_id: string | null; quantity: number; ttc: number; cost: number; margin: number }[]
-  by_category: { category_id: string | null; name: string; quantity: number; ttc: number }[]
+  by_product: { product_id: string; code: string; name: string; category_id: string | null; unit: Unit; quantity: number; ttc: number; cost: number; margin: number }[]
+  /** Pièces et kg comptés à part, jamais additionnés (0.11, proposé). */
+  by_category: { category_id: string | null; name: string; quantity_unit: number; quantity_kg: number; ttc: number }[]
   by_cashier: { user_id: string; name: string; sales_count: number; sales_ttc: number }[]
   by_store: { store_id: string; name: string; sales_count: number; sales_ttc: number; refunds_ttc: number }[]
   vat: { rate: number; ht: number; tva: number; ttc: number }[]
+}
+/** Ventes par article (GET /api/admin/reports/products, contrat 0.11, proposé). Quantités nettes des retours. */
+export interface ProductSalesTotals { ttc: number; quantity_unit: number; quantity_kg: number; tickets: number; products: number }
+export interface ProductSalesRow {
+  product_id: string; code: string; name: string; category_id: string | null; category_name: string | null; unit: Unit
+  quantity: number; sold_quantity: number; refunded_quantity: number; ttc: number; tickets: number
+  /** Part du CA de la période, pour mille. */
+  share: number
+  previous_quantity: number; previous_ttc: number
+}
+export interface ProductSales {
+  period: { from: string; to: string }
+  previous: { from: string; to: string; totals: ProductSalesTotals }
+  totals: ProductSalesTotals
+  rows: ProductSalesRow[]
+  /** Série par jour local de l'article choisi (product_id), sinon null. */
+  daily: { day: string; quantity: number; ttc: number }[] | null
 }
 export interface StockAlert {
   product_id: string; code: string; name: string; unit: Unit; stock_alert: number; store_id: string; store_name: string; stock: number
