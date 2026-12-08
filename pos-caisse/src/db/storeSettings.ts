@@ -1,4 +1,4 @@
-// Réglages du magasin (contrat 0.11, proposé) relus à chaque synchro et gardés sur la caisse : un changement fait au
+// Réglages du magasin (contrat 0.11) relus à chaque synchro et gardés sur la caisse : un changement fait au
 // back-office arrive sans reconnexion, et la caisse s'en sert hors ligne.
 import { api } from '../api/client';
 import type { StoreSettings } from '../types';

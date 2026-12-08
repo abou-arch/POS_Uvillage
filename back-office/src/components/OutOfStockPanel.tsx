@@ -1,4 +1,4 @@
-// Ventes hors stock à régulariser (contrat 0.11, proposé) : lignes vendues au-delà du stock, marquées par la caisse ou
+// Ventes hors stock à régulariser (contrat 0.11) : lignes vendues au-delà du stock, marquées par la caisse ou
 // constatées par le serveur. Un responsable recompte ou corrige le stock, puis marque la ligne régularisée.
 import { useState } from 'react'
 import { api, ApiError, qs } from '../api/client'

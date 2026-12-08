@@ -15,12 +15,12 @@ export interface Store {
   closing_difference_threshold: number;
   cashier_max_discount_percent: number | null;
   cashier_max_discount: number | null;
-  /** Vente d'un article hors stock autorisée dans ce magasin (contrat 0.11, proposé) ; absent d'une API plus ancienne : non. */
+  /** Vente d'un article hors stock autorisée dans ce magasin (contrat 0.11) ; absent d'une API plus ancienne : non. */
   allow_out_of_stock?: boolean;
   registers: Register[];
 }
 
-/** Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11, proposé). */
+/** Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11). */
 export interface StoreSettings { allow_out_of_stock: boolean }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
@@ -112,7 +112,7 @@ export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
   id?: string;
   /** Unité de l'article au moment de la vente (contrat 0.7). Absente des ventes plus anciennes. */
   unit?: Unit;
-  /** Vendue au-delà du stock connu de la caisse (contrat 0.11, proposé) : le back-office la signale à régulariser. */
+  /** Vendue au-delà du stock connu de la caisse (contrat 0.11) : le back-office la signale à régulariser. */
   sold_without_stock?: boolean;
   total_ht: number;
   total_tva: number;

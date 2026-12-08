@@ -13,7 +13,7 @@ export const users = [
 export const stores = [
   {
     id: 'st_2', name: 'Supérette', closing_difference_threshold: 2000, cashier_max_discount_percent: 10, cashier_max_discount: null,
-    allow_out_of_stock: false, // contrat 0.11 (proposé) : vente hors stock refusée par défaut
+    allow_out_of_stock: false, // contrat 0.11 : vente hors stock refusée par défaut
     registers: [{ id: 'reg_3', name: 'Caisse 1' }],
   },
 ];

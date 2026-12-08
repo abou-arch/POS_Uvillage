@@ -143,7 +143,7 @@ describe('plafond de remise d’un caissier (§2, contrat 0.6)', () => {
   });
 });
 
-describe('vente hors stock (§2, contrat 0.11 proposé)', () => {
+describe('vente hors stock (§2, contrat 0.11)', () => {
   it('lue pour le magasin choisi ; absente (API plus ancienne) : refusée ; valeur aberrante : reconnexion', () => {
     const on = selectRegister(auth(centre, { ...quartier, allow_out_of_stock: true }), 'st_2', 'reg_3');
     expect(isSession(on) && loginAllowsOutOfStock(on)).toBe(true);

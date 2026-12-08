@@ -14,7 +14,7 @@ export interface SaleInput {
   cashierId: string;
   approvedBy?: string | null; // responsable qui a autorisé une remise au-delà du plafond (§11)
   payments: Payment[];
-  /** Vente hors stock autorisée dans le magasin (contrat 0.11, proposé) : sinon une ligne au-delà du stock est refusée. */
+  /** Vente hors stock autorisée dans le magasin (contrat 0.11) : sinon une ligne au-delà du stock est refusée. */
   allowOutOfStock: boolean;
   amountReceived: number; // espèces remises par le client ; le rendu en découle
   id: string; // UUID v4 généré par la caisse

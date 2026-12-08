@@ -91,7 +91,7 @@ export const api = {
   /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
   breaklineOrder: (storeId: string, code: string) =>
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
-  /** Réglages du magasin relus à chaque synchro (contrat 0.11, proposé) : vente hors stock autorisée ou non. */
+  /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
   storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>

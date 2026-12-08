@@ -97,7 +97,7 @@ describe('stock après la vente', () => {
   });
 });
 
-describe('vente hors stock (contrat 0.11, proposé)', () => {
+describe('vente hors stock (contrat 0.11)', () => {
   const short: CartLine = { ...thon, quantity: 3, stock: 1 };
   it('réglage activé : la ligne au-delà du stock est marquée sold_without_stock, les autres non', () => {
     const sale = buildSale(input({ lines: [pain, short] }, [cash(3300)], 3300));

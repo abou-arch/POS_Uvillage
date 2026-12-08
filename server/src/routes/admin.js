@@ -69,7 +69,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         session_closed: flags('sales', 'session_closed') + flags('refunds', 'session_closed'),
         expected_mismatch: get(db, `SELECT COUNT(*) AS n FROM cash_sessions WHERE store_id IN (${inList(storeIds)})
           AND expected_mismatch = 1 AND closed_at >= ? AND closed_at < ?`, ...storeIds, from, to).n,
-        // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11, proposé).
+        // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11).
         out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
           AND resolved_at IS NULL`, ...storeIds).n,
       },
@@ -84,7 +84,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json({ period, report: buildReport(loadPeriod(db, { storeIds, ...period }), loadLookup(db), timezoneOf(db)) });
   });
 
-  // Ventes par article (contrat 0.11, proposé) : la période demandée et la précédente de même durée, pour l'évolution.
+  // Ventes par article (contrat 0.11) : la période demandée et la précédente de même durée, pour l'évolution.
   r.get('/reports/products', (req, res) => {
     const storeIds = storesOf(req);
     const period = periodOf(req);
@@ -208,7 +208,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       changes.push(['active', set.active ? 1 : 0]);
     }
     if ('unit' in set) {
-      // Contrat 0.11 (proposé) : passage groupé à la vente au kg (légumes, fruits…). Le retour à la pièce se fait article
+      // Contrat 0.11 : passage groupé à la vente au kg (légumes, fruits…). Le retour à la pièce se fait article
       // par article (stock en pièces entières vérifié).
       if (set.unit !== 'kg') fail(400, 'INVALID_UNIT', 'Action groupée : passage au kg seulement');
       const refused = all(db, `SELECT * FROM products WHERE unit = 'unit' AND id IN (${inList(ids)}) ORDER BY code`, ...ids)
@@ -599,7 +599,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(storeList(db, [s.id], true)[0]);
   });
 
-  // Vente hors stock (contrat 0.11, proposé) : réglage du magasin, modifiable par l'administrateur et par les
+  // Vente hors stock (contrat 0.11) : réglage du magasin, modifiable par l'administrateur et par les
   // responsables de ce magasin. Les caisses le relisent à leur synchro suivante (GET /api/stores/{id}/settings).
   r.put('/stores/:id/stock-policy', (req, res) => {
     requireStore(req, req.params.id);
@@ -610,7 +610,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(storeList(db, [req.params.id], true)[0]);
   });
 
-  // Ventes hors stock à régulariser (contrat 0.11, proposé). status=open (défaut) : toutes celles qui restent, sans
+  // Ventes hors stock à régulariser (contrat 0.11). status=open (défaut) : toutes celles qui restent, sans
   // limite de date ; resolved ou all : sur la période demandée.
   r.get('/out-of-stock', (req, res) => {
     const storeIds = storesOf(req);
@@ -744,7 +744,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
 // --- Formes renvoyées et contrôles ---------------------------------------------------------------------------------
 
 /**
- * Pourquoi un article vendu à la pièce ne peut pas passer au kg (contrat 0.11, proposé) ; null s'il le peut.
+ * Pourquoi un article vendu à la pièce ne peut pas passer au kg (contrat 0.11) ; null s'il le peut.
  * - déjà vendu : ses ventes, retours et statistiques passées sont en pièces, elles deviendraient des kg ;
  * - stock non nul : 5 pièces deviendraient 5 kg ;
  * - relié à BreakLine : BreakLine compte en pièces et ne reçoit jamais un article au poids.

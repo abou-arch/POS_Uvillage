@@ -103,7 +103,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
-  // Vente hors stock (contrat 0.11, proposé) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
+  // Vente hors stock (contrat 0.11) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
   const storeSettings = useStoreSettings(session.storeId);
   const allowOutOfStock = storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.

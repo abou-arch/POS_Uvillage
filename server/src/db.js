@@ -325,7 +325,7 @@ function migrate(db) {
   }
   // Contrat 0.8 : annulation demandée par un caissier, autorisée par un responsable (§5, §11).
   add('sales', 'cancel_approved_by', 'TEXT');
-  // Contrat 0.11 (proposé) : vente d'un article hors stock, autorisée ou non par magasin (désactivée par défaut).
+  // Contrat 0.11 : vente d'un article hors stock, autorisée ou non par magasin (désactivée par défaut).
   add('stores', 'allow_out_of_stock', 'INTEGER NOT NULL DEFAULT 0');
   // Lignes vendues sans stock suffisant, à régulariser au back-office : marquées par la caisse (sold_without_stock)
   // ou constatées par le serveur (stock du magasin négatif après la vente). Quantité et stock en millièmes.

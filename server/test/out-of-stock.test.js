@@ -1,4 +1,4 @@
-// Vente d'un article hors stock (contrat 0.11, proposé) : réglage par magasin, vente jamais refusée par le serveur,
+// Vente d'un article hors stock (contrat 0.11) : réglage par magasin, vente jamais refusée par le serveur,
 // lignes signalées au back-office jusqu'à leur régularisation.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';

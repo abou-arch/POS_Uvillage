@@ -129,7 +129,7 @@ describe('BreakLine : synchronisation', () => {
     assert.equal(stock(), 4);
   });
 
-  // Vente hors stock (contrat 0.11, proposé) : le mouvement part comme les autres, même si le stock devient négatif.
+  // Vente hors stock (contrat 0.11) : le mouvement part comme les autres, même si le stock devient négatif.
   test('vente hors stock d’un article BreakLine : le mouvement part, le stock négatif est gardé des deux côtés', async () => {
     const before = stock();
     await sell(before + 2);

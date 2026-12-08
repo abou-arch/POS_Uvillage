@@ -84,8 +84,8 @@ export function toProduct(item, tvaRate) {
     price_ttc === null ||
     price_ttc === 0 ||
     !Number.isInteger(item.stock_quantity) ||
-    // Stock négatif accepté : une vente hors stock de la caisse peut le rendre négatif chez BreakLine aussi. Refusé,
-    // l'article serait ignoré à chaque synchro jusqu'à la régularisation.
+    // BreakLine ne descend jamais sous 0 (décision du 8 décembre 2026, docs/NOTE_BREAKLINE_ESAIE.md). Un stock négatif
+    // reçu reste accepté par prudence : refusé, l'article serait ignoré à chaque synchro.
     Math.abs(item.stock_quantity) > 10_000_000
   )
     return null;

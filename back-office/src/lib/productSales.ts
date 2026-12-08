@@ -1,4 +1,4 @@
-// Ventes par article (contrat 0.11, proposé) : classement, évolution et export CSV. Pièces et kg restent dans deux
+// Ventes par article (contrat 0.11) : classement, évolution et export CSV. Pièces et kg restent dans deux
 // colonnes séparées : on n'additionne jamais des pièces et des kilos.
 import type { ProductSalesRow } from '../api/types'
 import { csvMad, type Cell } from './csv'

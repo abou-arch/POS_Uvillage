@@ -103,7 +103,7 @@ export function discountLimits(session: Session): { percent: number | null; amou
 }
 
 /**
- * Vente hors stock autorisée dans le magasin choisi, d'après la connexion (§2, contrat 0.11 proposé). La caisse
+ * Vente hors stock autorisée dans le magasin choisi, d'après la connexion (§2, contrat 0.11). La caisse
  * préfère la valeur relue à chaque synchro (useStoreSettings) ; celle-ci sert tant qu'il n'y en a pas.
  */
 export function loginAllowsOutOfStock(session: Session): boolean {

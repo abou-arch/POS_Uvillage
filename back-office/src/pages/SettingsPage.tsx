@@ -73,7 +73,7 @@ export function SettingsPage() {
 }
 
 /**
- * Vente hors stock (contrat 0.11, proposé), magasin par magasin. Désactivée : la caisse refuse un article au-delà du
+ * Vente hors stock (contrat 0.11), magasin par magasin. Désactivée : la caisse refuse un article au-delà du
  * stock qu'elle connaît. Activée : la vente passe et la ligne apparaît dans « Ventes hors stock à régulariser » (Stock).
  */
 function StockPolicyPanel() {

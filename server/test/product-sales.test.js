@@ -1,4 +1,4 @@
-// Ventes par article (contrat 0.11, proposé) : agrégation, retours et annulations, pièces et kg, jours locaux.
+// Ventes par article (contrat 0.11) : agrégation, retours et annulations, pièces et kg, jours locaux.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { lineTotals, saleTotals } from '../../pos-caisse/src/lib/totals.js';

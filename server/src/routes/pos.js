@@ -209,7 +209,7 @@ export function posRoutes(db) {
     res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash) })) });
   });
 
-  // Réglages du magasin relus à chaque synchro (contrat 0.11, proposé) : un changement fait au back-office arrive à la
+  // Réglages du magasin relus à chaque synchro (contrat 0.11) : un changement fait au back-office arrive à la
   // caisse sans reconnexion.
   r.get('/stores/:id/settings', (req, res) => {
     requireStore(req, req.params.id);
@@ -359,7 +359,7 @@ export function posRoutes(db) {
         const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: covered - toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
         const negative = left !== null && left < 0;
         if (negative) stockWarning = true;
-        // Vente hors stock (contrat 0.11, proposé) : jamais refusée, elle a eu lieu ; signalée pour être régularisée.
+        // Vente hors stock (contrat 0.11) : jamais refusée, elle a eu lieu ; signalée pour être régularisée.
         if (negative || l.sold_without_stock === true) {
           run(db, `INSERT OR IGNORE INTO out_of_stock_lines (id, sale_id, line_index, product_id, store_id, quantity, stock_after,
             flagged_by_pos, cashier_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

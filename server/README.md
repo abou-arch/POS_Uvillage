@@ -94,6 +94,9 @@ npm run breakline:export -- --online    # … et les propose en précommande
   **le stock de BreakLine fait foi** : faire un inventaire après l'export.
 - Nom, prix, catégorie et photo d'un article relié se modifient dans BreakLine (`409 BREAKLINE_MANAGED` au back-office).
 - Articles au poids : jamais envoyés (BreakLine compte en pièces).
+- Vente hors stock : le stock de BreakLine ne descend jamais sous 0. Demande faite à BreakLine : appliquer le mouvement
+  avec un plancher à 0 et répondre `applied` ([docs/NOTE_BREAKLINE_ESAIE.md](../docs/NOTE_BREAKLINE_ESAIE.md)). Un
+  mouvement refusé est abandonné : la ligne « à régulariser » du back-office garde la trace du manque.
 - Code scanné inconnu à la caisse : `GET /api/products/lookup` (fiche proposée par BreakLine / Open Food Facts, 6 s au
   plus, aucune erreur si BreakLine ne répond pas) et `PUT /api/products/:id/barcode` pour l'associer à un article sans code.
 - Back-office, Réglages : encadré « Connexion BreakLine » (en attente, refusés avec la raison, « Réessayer »).

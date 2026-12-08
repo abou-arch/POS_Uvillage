@@ -1,4 +1,4 @@
-// Ventes par article (contrat 0.11, proposé) : sur la période choisie, quantités vendues (pièces et kg séparés),
+// Ventes par article (contrat 0.11) : sur la période choisie, quantités vendues (pièces et kg séparés),
 // CA TTC, tickets, part du CA et évolution par rapport à la période précédente de même durée. Retours déduits (le jour
 // du retour), ventes annulées exclues. Un clic sur un article affiche ses quantités jour par jour.
 import { useState } from 'react'

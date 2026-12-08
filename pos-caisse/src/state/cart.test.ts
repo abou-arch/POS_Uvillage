@@ -150,7 +150,7 @@ describe('frais supplémentaires', () => {
   });
 });
 
-describe('vente hors stock (contrat 0.11, proposé)', () => {
+describe('vente hors stock (contrat 0.11)', () => {
   const twoLeft = { ...product('p1', 1000), stock: 2 };
   const olives = { ...product('p20', 2500), unit: 'kg' as const, stock: 1.25 };
 

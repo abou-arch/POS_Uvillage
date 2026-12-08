@@ -93,7 +93,7 @@ export function readQuantity(text: string, unit: Unit): { quantity: number; erro
   return error ? { quantity: null, error } : { quantity: unit === 'kg' ? round3(Number(t)) : Number(t), error: null };
 }
 
-// --- Vente hors stock (contrat 0.11, proposé) -------------------------------------------------------------------
+// --- Vente hors stock (contrat 0.11) -------------------------------------------------------------------
 // Réglage du magasin : désactivé, la caisse refuse une quantité au-delà du stock qu'elle connaît ; activé, la vente passe
 // et la ligne est marquée sold_without_stock pour être régularisée au back-office.
 

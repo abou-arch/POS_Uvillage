@@ -184,7 +184,7 @@ export function daysOf(from, to, timeZone) {
 }
 
 /**
- * Ventes par article (contrat 0.11, proposé) : quantité vendue nette des retours, pièces et kg à part (jamais
+ * Ventes par article (contrat 0.11) : quantité vendue nette des retours, pièces et kg à part (jamais
  * additionnés), CA TTC payé net des retours (remise globale répartie, §7), nombre de tickets, part du CA. Les ventes
  * annulées n'entrent pas ; un retour compte le jour du retour. `daily` (si `productId`) : la quantité et le CA de cet
  * article jour par jour, jours découpés à minuit heure locale.

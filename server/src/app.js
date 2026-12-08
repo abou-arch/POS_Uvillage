@@ -29,7 +29,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   app.use(cors({ origin: corsOrigins ?? true }));
   app.use(express.json({ limit: '5mb' })); // un lot de 200 ventes hors ligne
 
-  // Surveillance (reverse proxy, supervision, contrat 0.11 proposé) : sans connexion, sans aucune donnée du magasin.
+  // Surveillance (reverse proxy, supervision, contrat 0.11) : sans connexion, sans aucune donnée du magasin.
   // 503 si la base ne répond plus.
   app.get('/api/health', (_req, res) => {
     res.set('Cache-Control', 'no-store');

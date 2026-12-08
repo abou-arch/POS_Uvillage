@@ -125,7 +125,7 @@ app.get('/api/stores/:id/approvers', (req, res) => {
   res.json({ approvers });
 });
 
-// Réglages du magasin relus à chaque synchro (contrat 0.11, proposé).
+// Réglages du magasin relus à chaque synchro (contrat 0.11).
 app.get('/api/stores/:id/settings', (req, res) => {
   if (!req.user.store_ids.includes(req.params.id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
   const store = stores.find((s) => s.id === req.params.id);
