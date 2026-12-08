@@ -29,6 +29,18 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   app.use(cors({ origin: corsOrigins ?? true }));
   app.use(express.json({ limit: '5mb' })); // un lot de 200 ventes hors ligne
 
+  // Surveillance (reverse proxy, supervision, contrat 0.11 proposé) : sans connexion, sans aucune donnée du magasin.
+  // 503 si la base ne répond plus.
+  app.get('/api/health', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      get(db, 'SELECT 1 AS ok');
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
+
   app.post('/api/auth/login', (req, res) => {
     const { username, password } = req.body ?? {};
     if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || username.length > 100) {

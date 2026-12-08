@@ -14,6 +14,7 @@ Changements par version :
   - §12 : passage d'un article à la vente au kg, seul (`PUT /api/admin/products/{id}`) ou par lot
     (`POST /api/admin/products/bulk`, `set.unit = "kg"`), refusé (`422 UNIT_CHANGE_REFUSED`) pour un article déjà vendu
     à la pièce, avec du stock ou relié à BreakLine.
+  - §1 : `GET /api/health`, sans connexion, pour la surveillance du serveur (VPS).
   - §12 : `GET /api/admin/reports/products` (ventes par article sur une période, comparées à la période précédente de
     même durée, série par jour d'un article) ; dans `GET /api/admin/reports`, `by_product[].unit` et `by_category` en
     `quantity_unit` / `quantity_kg` (pièces et kg ne sont plus additionnés) au lieu de `quantity`.
@@ -76,6 +77,11 @@ La caisse (POS) est développée séparément de l'application web (back-office)
 ```
 
 Codes HTTP : `400` données invalides · `401` non connecté · `403` interdit · `404` introuvable · `409` conflit · `422` règle métier.
+
+### `GET /api/health` (0.11, proposé)
+
+Surveillance du serveur (reverse proxy, service de supervision) : **sans connexion**, et sans aucune donnée du magasin.
+`200 { "status": "ok" }`, ou `503 { "status": "unavailable" }` si la base ne répond plus. Jamais mis en cache.
 
 ## 2. Authentification
 

@@ -49,7 +49,8 @@ cloudflared tunnel --url http://localhost:4100 # adresse https://….trycloudfla
 
 Le tunnel rapide `trycloudflare.com` est provisoire : sans compte, sans garantie, adresse changeante, et le PC doit
 rester allumé. **Il rend le serveur public** : aucun compte ne doit garder un mot de passe de démonstration.
-Pour Hostinger : copier `data/pos.db` (serveur arrêté) et `.env`, mêmes commandes sans le tunnel.
+Pour le VPS Hostinger (production) : **[docs/DEPLOIEMENT_VPS.md](docs/DEPLOIEMENT_VPS.md)** (Node 24, systemd, Caddy
+et HTTPS, sauvegardes quotidiennes `npm run backup`, restauration, mise à jour). Le tunnel reste le serveur de test.
 
 ### Reprise des données de Falcon POS
 

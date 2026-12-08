@@ -50,8 +50,18 @@ const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOU
 const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
 const port = Number(env.PORT) || 4100;
 const host = env.HOST ?? '127.0.0.1';
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Serveur POS sur http://${host}:${port}/api (base : ${dbPath})`);
   for (const path of apps) console.log(`  ${path === '/caisse/' ? 'Caisse' : 'Back-office'} : http://${host}:${port}${path}`);
   if (!corsOrigins) console.log('CORS ouvert à toutes les origines : définissez CORS_ORIGINS en production.');
 });
+
+// Arrêt propre (systemctl stop / restart, mise à jour) : plus de nouvelle connexion, les requêtes en cours finissent.
+// Une vente dont la réponse se perd reste dans la file de la caisse, qui la renvoie : le serveur répond « duplicate ».
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    console.log(`${signal} : arrêt du serveur POS.`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 8000).unref();
+  });
+}

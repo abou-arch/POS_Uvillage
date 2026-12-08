@@ -1,0 +1,16 @@
+# Sauvegarde de la base (VACUUM INTO, vérifiée, 14 jours gardés), déclenchée par pos-backup.timer.
+# Copier dans /etc/systemd/system/ avec pos-backup.timer. Valeurs À REMPLACER : <DOSSIER_APP>, <NODE>.
+[Unit]
+Description=Sauvegarde de la base du POS
+
+[Service]
+Type=oneshot
+User=pos
+Group=pos
+WorkingDirectory=<DOSSIER_APP>/server
+ExecStart=<NODE> --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/backup.js
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=<DOSSIER_APP>/server/data

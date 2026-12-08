@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Fichiers lus sur le VPS (Linux) : fins de ligne LF, même copiés depuis Windows.
+*.sh text eol=lf
+server/deploy/* text eol=lf
