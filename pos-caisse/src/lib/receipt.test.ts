@@ -6,7 +6,9 @@ import type { CartLine, Customer, Payment } from '../types';
 import { buildSale } from './buildSale';
 import { buildClosing, buildMovement, buildOpening, closedSession, openedSession } from './cashSession';
 import { buildRefund } from './buildRefund';
-import { buildMovementReceipt, buildReceipt, buildRefundReceipt, buildSessionReceipt, receiptDate, signedMad } from './receipt';
+import {
+  buildMovementReceipt, buildReceipt, buildRefundReceipt, buildSessionReceipt, localDateTime, receiptDate, receiptTime, shortDateTime, signedMad,
+} from './receipt';
 import { formatMad } from './totals.js';
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -116,6 +118,38 @@ describe('ticket', () => {
   it('heure du fuseau demandé, quel que soit celui du poste', () => {
     expect(receiptDate('2026-10-22T23:30:00Z', 'Etc/GMT-1')).toBe('23/10/2026 00:30');
     expect(receiptDate('2026-10-22T23:30:00Z', 'UTC')).toBe('22/10/2026 23:30');
+  });
+
+  // Vente à 23:30 UTC : au Maroc (UTC+1), elle a eu lieu le lendemain à 00:30 ; pendant le Ramadan (UTC+0), le jour
+  // même à 23:30. Le résultat vient du fuseau, jamais d'un décalage écrit en dur.
+  it('vente à 23:30 UTC : bonne date et bonne heure locales', () => {
+    expect(localDateTime('2026-12-08T23:30:00Z', 'Etc/GMT-1')).toEqual({ date: '09/12/2026', time: '00:30' }); // UTC+1
+    expect(localDateTime('2027-02-20T23:30:00Z', 'UTC')).toEqual({ date: '20/02/2027', time: '23:30' }); // Ramadan, UTC+0
+    expect(receiptTime('2026-12-08T23:30:00Z', 'Etc/GMT-1')).toBe('00:30');
+    expect(receiptTime('2026-11-14T18:58:08Z', 'Asia/Tokyo')).toBe('03:58');
+  });
+
+  // Fuseau réel du magasin. Les règles du Maroc (Ramadan) dépendent de la base de fuseaux du moteur JS : le test
+  // vérifie que la date et l'heure affichées suivent le décalage que ce moteur donne à Africa/Casablanca.
+  it('Africa/Casablanca : la date change à minuit heure locale, pas à minuit UTC', () => {
+    for (const iso of ['2026-12-08T23:30:00Z', '2027-02-20T23:30:00Z', '2027-06-15T23:30:00Z']) {
+      const name = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Casablanca', timeZoneName: 'longOffset' })
+        .formatToParts(new Date(iso)).find((x) => x.type === 'timeZoneName')?.value ?? 'GMT';
+      const m = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(name);
+      const offset = m?.[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+      const local = new Date(Date.parse(iso) + offset * 60_000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      expect(localDateTime(iso, 'Africa/Casablanca')).toEqual({
+        date: `${pad(local.getUTCDate())}/${pad(local.getUTCMonth() + 1)}/${local.getUTCFullYear()}`,
+        time: `${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`,
+      });
+    }
+  });
+
+  it('heure seule le jour même (heure locale), date et heure sinon', () => {
+    const now = new Date('2026-12-09T08:00:00Z');
+    expect(shortDateTime('2026-12-08T23:30:00Z', 'Etc/GMT-1', now)).toBe('00:30'); // déjà le 9 au magasin
+    expect(shortDateTime('2026-12-08T22:30:00Z', 'Etc/GMT-1', now)).toBe('08/12/2026 23:30');
   });
 
   it('magasin absent de la configuration : nom de la session, sans adresse ni ICE', () => {

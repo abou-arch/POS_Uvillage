@@ -1,16 +1,12 @@
 import { useState } from 'react';
+import { TIME_ZONE } from '../config/store';
+import { shortDateTime } from '../lib/receipt';
 import { formatMad, saleTotals } from '../lib/totals.js';
 import type { HeldSale } from '../state/held';
 import { articleCount } from '../state/cart';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
-/** Heure de mise en attente ; la date aussi si ce n'est pas aujourd'hui. */
-function heldTime(iso: string, now = new Date()) {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString('fr-FR')} ${time}`;
-}
 
 // Liste d'attente : reprendre un panier (confirmation si le panier en cours n'est pas vide) ou le supprimer.
 export function HeldListModal({ list, cartEmpty, onResume, onDelete, onClose }: {
@@ -41,7 +37,7 @@ export function HeldListModal({ list, cartEmpty, onResume, onDelete, onClose }: 
               return (
                 <li key={h.id}>
                   <div className="held-info">
-                    <strong>{heldTime(h.held_at)} · {h.cart.customer?.name ?? 'Client de passage'}</strong>
+                    <strong>{shortDateTime(h.held_at, TIME_ZONE)} · {h.cart.customer?.name ?? 'Client de passage'}</strong>
                     <span className="muted">
                       {articles.toLocaleString('fr-FR', { maximumFractionDigits: 3 })} article{articles > 1 ? 's' : ''}
                       {h.note && <> · « {h.note} »</>}

@@ -50,10 +50,23 @@ export function formatQuantity(q: number, unit: 'unit' | 'kg' = 'unit'): string 
   return unit === 'kg' ? `${qty3.format(q)} kg` : qty3.format(q)
 }
 
-/** Date et heure locales (fuseau du magasin). */
+/**
+ * Jour et heure locaux d'un instant stocké en UTC, dans le fuseau du magasin (réglages, `Africa/Casablanca` par
+ * défaut) : { date: « 08/12/2026 », time: « 14:32 » }. Seule fonction de mise en forme des dates du back-office : le
+ * décalage vient du fuseau (UTC+1, UTC+0 pendant le Ramadan), jamais d'un « +1 » écrit en dur.
+ */
+export function dateTimeParts(iso: string, timeZone: string): { date: string; time: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', {
+    timeZone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]))
+  return { date: `${p.day}/${p.month}/${p.year}`, time: `${p.hour}:${p.minute}` }
+}
+
+/** Date et heure locales (fuseau du magasin) : « 08/12/2026 14:32 ». */
 export function formatDateTime(iso: string | null | undefined, timeZone: string): string {
   if (!iso) return '—'
-  return new Intl.DateTimeFormat('fr-FR', { timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso))
+  const { date, time } = dateTimeParts(iso, timeZone)
+  return `${date} ${time}`
 }
 
 export function formatDay(day: string): string {

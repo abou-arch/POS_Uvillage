@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { storeInfo } from '../../config/store';
-import { buildReceipt, receiptDate, type ReceiptData } from '../../lib/receipt';
+import { buildReceipt, localDateTime, receiptDate, type ReceiptData } from '../../lib/receipt';
 import { csvMad, filterSales, inPeriod, periodRange, PERIOD_LABELS, SALE_FILTER_LABELS, type PeriodKey, type SaleFilter } from '../../lib/stats';
 import { formatMad } from '../../lib/totals.js';
 import { lineUnit, quantityDetail } from '../../lib/units';
@@ -45,9 +45,10 @@ export function SalesPage({ session, data, print, openSessionId, onSaleAction }:
 
   function exportCsv() {
     downloadCsv(`ventes-${session.registerId}-${when}.csv`, [
-      ['Ticket', 'Date', 'Client', 'Caissier', 'Paiement', 'Total HT', 'TVA', 'Total TTC', 'Rendu (retours)', 'Statut', 'Envoi'],
+      ['Ticket', 'Date', 'Heure', 'Client', 'Caissier', 'Paiement', 'Total HT', 'TVA', 'Total TTC', 'Rendu (retours)', 'Statut', 'Envoi'],
       ...rows.map(({ data: r, status, refunded }) => [
-        r.sale.number, receiptDate(r.sale.created_at, TZ), r.customer ?? 'Client de passage', r.cashier, methodsOf(r),
+        r.sale.number, localDateTime(r.sale.created_at, TZ).date, localDateTime(r.sale.created_at, TZ).time,
+        r.customer ?? 'Client de passage', r.cashier, methodsOf(r),
         csvMad(r.sale.totals.ht), csvMad(r.sale.totals.tva), csvMad(r.sale.totals.ttc), csvMad(refunded),
         r.sale.status === 'cancelled' ? 'Annulée' : 'Encaissée', SEND_LABELS[status.kind],
       ]),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { csvMad, toCsv } from './csv'
-import { centsToInput, formatMad, parseMad, parseQuantity, plural, variation } from './format'
+import { centsToInput, dateTimeParts, formatDateTime, formatMad, parseMad, parseQuantity, plural, variation } from './format'
 import { addDays, customPeriod, dayIn, dayStart, periodQuery, presetPeriod } from './period'
 
 describe('plural', () => {
@@ -47,6 +47,28 @@ describe('montants', () => {
     expect(variation(150, 100)).toBe(50)
     expect(variation(50, 100)).toBe(-50)
     expect(variation(10, 0)).toBeNull()
+  })
+})
+
+describe('date et heure des ventes', () => {
+  // Vente à 23:30 UTC : le lendemain à 00:30 au Maroc (UTC+1), le jour même à 23:30 pendant le Ramadan (UTC+0).
+  test('vente à 23:30 UTC : bonne date et bonne heure locales', () => {
+    expect(formatDateTime('2026-12-08T23:30:00Z', 'Etc/GMT-1')).toBe('09/12/2026 00:30')
+    expect(dateTimeParts('2027-02-20T23:30:00Z', 'UTC')).toEqual({ date: '20/02/2027', time: '23:30' })
+    expect(formatDateTime(null, 'UTC')).toBe('—')
+  })
+
+  test('Africa/Casablanca suit le décalage du fuseau, pas un « +1 » fixe', () => {
+    for (const iso of ['2026-12-08T23:30:00Z', '2027-02-20T23:30:00Z']) {
+      const name = new Intl.DateTimeFormat('en-US', { timeZone: 'Africa/Casablanca', timeZoneName: 'longOffset' })
+        .formatToParts(new Date(iso)).find((x) => x.type === 'timeZoneName')?.value ?? 'GMT'
+      const m = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(name)
+      const offset = m?.[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0
+      const local = new Date(Date.parse(iso) + offset * 60_000).toISOString()
+      expect(dateTimeParts(iso, 'Africa/Casablanca')).toEqual({
+        date: `${local.slice(8, 10)}/${local.slice(5, 7)}/${local.slice(0, 4)}`, time: local.slice(11, 16),
+      })
+    }
   })
 })
 
