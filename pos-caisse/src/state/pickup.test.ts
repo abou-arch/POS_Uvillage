@@ -15,7 +15,7 @@ const order = (code = 'K7M2QX', quantity = 3): BreaklineOrder => ({
   warning: null, lines: [{ product: water, quantity, unit_price_ttc: 450 }],
 });
 const run = (...actions: CartAction[]): CartState => actions.reduce(cartReducer, emptyCart);
-const sale = (cart: CartState) => buildSale({
+const sale = (cart: CartState) => buildSale({ allowOutOfStock: true,
   cart, storeId: 'st_2', registerId: 'reg_1', sessionId: 's1', cashierId: 'u_2',
   payments: [{ method: 'cash', amount: cart.lines.reduce((s, l) => s + l.quantity * l.unit_price_ttc, 0) }],
   amountReceived: cart.lines.reduce((s, l) => s + l.quantity * l.unit_price_ttc, 0),

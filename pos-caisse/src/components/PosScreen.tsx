@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
+import { useStoreSettings } from '../db/storeSettings';
 import { cachedProducts } from '../db/catalog';
 import { cashSessionData, closeCashSession, recordCashMovement, sessionReceipt } from '../db/cashSessions';
 import { db } from '../db/db';
@@ -22,7 +23,7 @@ import {
 import { formatMad, saleTotals } from '../lib/totals.js';
 import { METHOD_LABELS } from '../state/payment';
 import { uuidv4 } from '../lib/uuid';
-import { cartReducer, emptyCart, pickupError, type CartAction } from '../state/cart';
+import { actionStockError, cartReducer, cartStockError, emptyCart, pickupError, type CartAction } from '../state/cart';
 import { api, ApiError } from '../api/client';
 import { holdCart, refreshFromCatalog } from '../state/held';
 import { loadLastReceipt, saveLastReceipt } from '../state/lastReceipt';
@@ -30,7 +31,7 @@ import {
   closingNeedsApproval, discountNeedsApproval, discountsOverLimit, limitLabel, needsApproval, type GuardedAction,
 } from '../state/permissions';
 import type { LastSale } from '../state/sales';
-import { closingThreshold, discountLimits, placeOf } from '../state/session';
+import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
 import { useHeldSales } from '../state/useHeldSales';
 import { usePrint } from '../state/usePrint';
 import type { SyncState } from '../sync/useSync';
@@ -102,6 +103,9 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
+  // Vente hors stock (contrat 0.11, proposé) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
+  const storeSettings = useStoreSettings(session.storeId);
+  const allowOutOfStock = storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
@@ -170,7 +174,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     if (checkingOut.current) return;
     const base: Omit<SaleInput, 'counter'> = {
       cart, storeId: session.storeId, registerId: session.registerId, sessionId: cashSession.id, cashierId: session.user.id,
-      payments, amountReceived, id: uuidv4(), lineIds: cart.lines.map(() => uuidv4()), now: new Date(),
+      payments, amountReceived, allowOutOfStock, id: uuidv4(), lineIds: cart.lines.map(() => uuidv4()), now: new Date(),
     };
     try {
       buildSale({ ...base, counter: 1 }); // vérifie panier et paiements avant d'écrire quoi que ce soit
@@ -248,6 +252,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         ? [`Prix changé depuis la mise en attente : ${changes.map((c) => `${c.name} ${formatMad(c.before)} → ${formatMad(c.after)}`).join(', ')}.`]
         : []),
       ...(missing.length > 0 ? [`Absent du catalogue, à vérifier : ${missing.join(', ')}.`] : []),
+      // Stock baissé depuis la mise en attente : à corriger avant d'encaisser si la vente hors stock est refusée.
+      ...(checked ? [cartStockError(refreshed.lines, allowOutOfStock)].filter((e): e is string => e !== null).map((e) => `${e} Baissez la quantité avant d’encaisser.`) : []),
     ];
     setResumeNotice(notes.length > 0 ? notes.join(' ') : null);
     document.getElementById('scan')?.focus();
@@ -264,7 +270,13 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   }
 
   // Le résumé de la vente précédente disparaît dès qu'un article du client suivant est ajouté.
+  // Vente hors stock refusée dans ce magasin : l'article n'entre pas au panier, le caissier voit le stock restant.
   function cartDispatch(action: CartAction) {
+    const refused = actionStockError(cart, action, allowOutOfStock);
+    if (refused) {
+      setError(refused);
+      return;
+    }
     if (action.type === 'add') setLastSale(null);
     dispatch(action);
   }

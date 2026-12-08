@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Product } from '../types';
-import { articleCount, canSendSms, cartReducer, chargesError, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity, type CartAction, type CartState } from './cart';
+import {
+  actionStockError, articleCount, canSendSms, cartReducer, cartStockError, chargesError, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
+  soldWithoutStock, stockError, type CartAction, type CartState,
+} from './cart';
 
 const product = (id: string, price_ttc: number): Product => ({
   id, code: id, barcode: null, name: id.toUpperCase(), name_ar: null, category_id: null, brand_id: null,
@@ -144,5 +147,39 @@ describe('frais supplémentaires', () => {
     expect(chargesError(null)).toMatch(/invalide/);
     expect(chargesError(MAX_OTHER_CHARGES + 1)).toMatch(/au plus/);
     expect(run({ type: 'setOtherCharges', amount: 5_000_000 }).otherCharges).toBe(MAX_OTHER_CHARGES);
+  });
+});
+
+describe('vente hors stock (contrat 0.11, proposé)', () => {
+  const twoLeft = { ...product('p1', 1000), stock: 2 };
+  const olives = { ...product('p20', 2500), unit: 'kg' as const, stock: 1.25 };
+
+  it('réglage désactivé : une quantité au-delà du stock est refusée avec le stock restant', () => {
+    expect(stockError('unit', 3, 2, false)).toBe('Stock insuffisant : 2 restants.');
+    expect(stockError('unit', 2, 1, false)).toBe('Stock insuffisant : 1 restant.');
+    expect(stockError('unit', 1, 0, false)).toBe('Stock insuffisant : aucun restant.');
+    expect(stockError('unit', 1, -3, false)).toBe('Stock insuffisant : aucun restant.');
+    expect(stockError('kg', 1.251, 1.25, false)).toBe('Stock insuffisant : 1,250 kg restant.');
+    expect(stockError('unit', 2, 2, false)).toBeNull();
+    expect(stockError('kg', 0.1 + 0.2, 0.3, false)).toBeNull(); // arrondi au gramme : pas de faux refus
+  });
+
+  it('réglage désactivé : ajout et hausse de quantité refusés, baisse toujours possible', () => {
+    const cart = run({ type: 'add', product: twoLeft }, { type: 'setQuantity', productId: 'p1', quantity: 2 });
+    expect(actionStockError(cart, { type: 'add', product: twoLeft }, false)).toBe('P1 : Stock insuffisant : 2 restants.');
+    expect(actionStockError(cart, { type: 'setQuantity', productId: 'p1', quantity: 3 }, false)).toMatch(/2 restants/);
+    expect(actionStockError(cart, { type: 'setQuantity', productId: 'p1', quantity: 1 }, false)).toBeNull();
+    expect(actionStockError(emptyCart, { type: 'add', product: olives, quantity: 1.3 }, false)).toBe('P20 : Stock insuffisant : 1,250 kg restant.');
+    expect(actionStockError(emptyCart, { type: 'add', product: olives, quantity: 1.25 }, false)).toBeNull();
+    expect(actionStockError(cart, { type: 'remove', productId: 'p1' }, false)).toBeNull();
+  });
+
+  it('réglage activé : tout passe, et la ligne au-delà du stock est repérée', () => {
+    const cart = run({ type: 'add', product: twoLeft }, { type: 'setQuantity', productId: 'p1', quantity: 5 });
+    expect(actionStockError(cart, { type: 'add', product: twoLeft }, true)).toBeNull();
+    expect(cartStockError(cart.lines, true)).toBeNull();
+    expect(cartStockError(cart.lines, false)).toBe('P1 : Stock insuffisant : 2 restants.');
+    expect(soldWithoutStock(cart.lines[0])).toBe(true);
+    expect(soldWithoutStock({ quantity: 2, stock: 2 })).toBe(false);
   });
 });

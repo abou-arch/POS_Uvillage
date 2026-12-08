@@ -20,7 +20,7 @@ const line = (product_id: string, quantity: number, unit_price_ttc: number, tva_
 let counter = 0;
 function sale(lines: CartLine[], payments: Payment[], amountReceived: number, extra: { globalDiscount?: number; otherCharges?: number } = {}): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines, customer: ahmed, globalDiscount: extra.globalDiscount ?? 0, otherCharges: extra.otherCharges ?? 0 },
     storeId: 'st_2', registerId: 'reg_3', sessionId: SESSION, cashierId: 'u_2', payments, amountReceived,
     id: `00000000-0000-4000-8000-${String(counter).padStart(12, '0')}`, counter, now,

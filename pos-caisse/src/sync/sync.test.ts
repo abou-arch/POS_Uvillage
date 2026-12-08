@@ -19,7 +19,7 @@ const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
 let counter = 0;
 function sale(quantity = 1, productId = 'p_1'): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines: [{ product_id: productId, name: 'PAIN', unit: Number.isInteger(quantity) ? 'unit' : 'kg', quantity, unit_price_ttc: 150, discount: 0, tva_rate: 0, stock: 99 }] },
     storeId: 'st_2', registerId: 'reg_3', sessionId: '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f', cashierId: 'u_2',
     payments: [{ method: 'cash', amount: Math.round(quantity * 150) }], amountReceived: Math.round(quantity * 150),

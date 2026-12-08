@@ -11,8 +11,19 @@ export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer
 export interface Store {
   id: string; name: string; address: string; ice: string; active: boolean
   closing_difference_threshold: number; cashier_max_discount_percent: number | null; cashier_max_discount: number | null
+  /** Vente d'un article hors stock autorisée à la caisse (contrat 0.11, proposé). */
+  allow_out_of_stock: boolean
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
+
+/** Ligne vendue au-delà du stock, à régulariser (GET /api/admin/out-of-stock, contrat 0.11 proposé). Quantités en kg ou pièces. */
+export interface OutOfStockRow {
+  id: string; sale_id: string; sale_number: string; line_index: number; product_id: string; code: string; name: string; unit: Unit
+  store_id: string; store_name: string; quantity: number; stock_after: number | null; stock_now: number; flagged_by_pos: boolean
+  cashier_id: string; cashier_name: string; created_at: string; resolved_at: string | null; resolved_by_name: string | null
+  resolved_note: string | null
+}
+export interface OutOfStockList { total: number; rows: OutOfStockRow[] }
 export interface Settings { tva_rates: number[]; timezone: string }
 export interface Me { user: User; stores: Store[]; settings: Settings }
 
@@ -136,7 +147,7 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number }
   customers_due: { count: number; total: number; top: Customer[] }
   overview: Overview
 }

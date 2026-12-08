@@ -16,7 +16,7 @@ const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
 
 function sale(lines: CartLine[], payments: Payment[], opts: { globalDiscount?: number; customer?: Customer | null } = {}): Sale {
   const total = payments.reduce((s, p) => s + p.amount, 0);
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines, globalDiscount: opts.globalDiscount ?? 0, customer: opts.customer ?? null },
     storeId: 'st_2', registerId: 'reg_3', sessionId: SESSION, cashierId: 'u_2', payments, amountReceived: total,
     id: uuid(1), lineIds: lines.map((_, i) => uuid(100 + i)), counter: 12, now: new Date('2026-11-12T10:00:00Z'),

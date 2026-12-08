@@ -209,6 +209,15 @@ export function posRoutes(db) {
     res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash) })) });
   });
 
+  // Réglages du magasin relus à chaque synchro (contrat 0.11, proposé) : un changement fait au back-office arrive à la
+  // caisse sans reconnexion.
+  r.get('/stores/:id/settings', (req, res) => {
+    requireStore(req, req.params.id);
+    const store = get(db, 'SELECT allow_out_of_stock FROM stores WHERE id = ?', req.params.id);
+    if (!store) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1 });
+  });
+
   r.get('/stores/:id/barcode-rules', (req, res) => {
     requireStore(req, req.params.id);
     res.json({ rules: all(db, 'SELECT prefix, type, integer_digits, decimal_digits FROM barcode_rules WHERE store_id = ? ORDER BY prefix', req.params.id) });
@@ -344,12 +353,20 @@ export function posRoutes(db) {
       JSON.stringify({ ...s, status: 'completed' }), sessionClosed, approvalWarning(db, s.approved_by, s.store_id), priceWarning, nowIso());
       // Pièces déjà réservées par la précommande chez BreakLine : jamais décomptées une seconde fois.
       const reserved = pickup ? reservePickup(db, s) : new Map();
-      for (const l of s.lines) {
+      s.lines.forEach((l, index) => {
         const covered = Math.min(reserved.get(l.product_id) ?? 0, toMilli(l.quantity));
         if (covered) reserved.set(l.product_id, reserved.get(l.product_id) - covered);
         const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: covered - toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
-        if (left !== null && left < 0) stockWarning = true;
-      }
+        const negative = left !== null && left < 0;
+        if (negative) stockWarning = true;
+        // Vente hors stock (contrat 0.11, proposé) : jamais refusée, elle a eu lieu ; signalée pour être régularisée.
+        if (negative || l.sold_without_stock === true) {
+          run(db, `INSERT OR IGNORE INTO out_of_stock_lines (id, sale_id, line_index, product_id, store_id, quantity, stock_after,
+            flagged_by_pos, cashier_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `${s.id}:${index}`, s.id, index, l.product_id, s.store_id, toMilli(l.quantity), left, l.sold_without_stock === true ? 1 : 0,
+          s.cashier_id, s.created_at);
+        }
+      });
     });
     if (pickup) bridge.schedule(); // BreakLine termine la commande tout de suite (ou dès qu'il est joignable)
     return { status: 201, body: { id: s.id, status: 'created', stock_warning: stockWarning, session_closed: sessionClosed === 1 } };
@@ -388,6 +405,9 @@ export function posRoutes(db) {
       run(db, `UPDATE sales SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_approved_by = ?, doc = ? WHERE id = ?`,
         nowIso(), req.user.id, approvedBy, JSON.stringify({ ...sale, status: 'cancelled' }), row.id);
       for (const l of sale.lines) moveStock(db, { productId: l.product_id, storeId: row.store_id, delta: toMilli(l.quantity), kind: 'cancel', refId: row.id, userId: req.user.id });
+      // Vente annulée : ses lignes hors stock n'ont plus rien à régulariser (le stock est remis).
+      run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = 'Vente annulée'
+        WHERE sale_id = ? AND resolved_at IS NULL`, nowIso(), req.user.id, row.id);
     });
     res.json({ id: row.id, status: 'cancelled' });
   });

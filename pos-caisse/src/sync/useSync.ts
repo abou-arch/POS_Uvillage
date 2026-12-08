@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { syncApprovers } from '../db/approvers';
 import { syncBarcodeRules } from '../db/barcodeRules';
 import { syncCatalog } from '../db/catalog';
+import { syncStoreSettings } from '../db/storeSettings';
 import { db } from '../db/db';
 import { ensureMigrated } from '../db/migrate';
 import { dexieOutbox, isOutboxEntry } from '../db/outbox';
@@ -51,6 +52,8 @@ export function useSync(storeId: string) {
         await syncApprovers(storeId).catch(() => {});
         // Règles des codes-barres de la balance (§3) : en cas d'échec, les règles gardées restent valables.
         await syncBarcodeRules(storeId).catch(() => {});
+        // Réglages du magasin (vente hors stock, contrat 0.11) : en cas d'échec, ceux gardés sur la caisse restent valables.
+        await syncStoreSettings(storeId).catch(() => {});
       } catch {
         setConnection('offline'); // API injoignable pour le catalogue, ou base locale indisponible
         return 'offline';

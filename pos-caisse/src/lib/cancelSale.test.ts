@@ -14,7 +14,7 @@ const line = (product_id: string, quantity: number, unit_price_ttc: number): Car
 let counter = 0;
 function sale(payments: Payment[], sessionId = SESSION, lines = [line('p_1', 2, 1000)]): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines, customer: { id: 'c_1', name: 'Ahmed', phone: null, matricule: null } },
     storeId: 'st_2', registerId: 'reg_3', sessionId, cashierId: 'u_2', payments,
     amountReceived: payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0),

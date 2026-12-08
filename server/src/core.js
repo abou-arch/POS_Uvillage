@@ -27,6 +27,7 @@ export function publicStore(db, s) {
     closing_difference_threshold: s.closing_difference_threshold,
     cashier_max_discount_percent: s.cashier_max_discount_percent,
     cashier_max_discount: s.cashier_max_discount,
+    allow_out_of_stock: s.allow_out_of_stock === 1, // contrat 0.11 (proposé)
     registers: all(db, 'SELECT id, name FROM registers WHERE store_id = ? AND active = 1 ORDER BY name, id', s.id),
   };
 }

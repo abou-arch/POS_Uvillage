@@ -5,7 +5,7 @@ import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
 import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
-import { articleCount, canSendSms, isSpecialCustomer, orderCode, type CartAction, type CartState } from '../state/cart';
+import { articleCount, canSendSms, isSpecialCustomer, orderCode, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import type { BarcodeRule, Category, Payment, Product } from '../types';
@@ -188,8 +188,8 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                         <div className="item-meta">
                           {/* Sur écran étroit, le prix unitaire passe sous le nom au lieu d'avoir sa colonne. */}
                           <span className="meta-price">{unitPrice(l.unit_price_ttc, unit)} · </span>
-                          <span className={l.quantity > l.stock ? 'warn' : ''}>
-                            {l.quantity > l.stock ? 'Stock insuffisant' : 'Stock'} : {formatQuantity(l.stock, unit)}
+                          <span className={soldWithoutStock(l) ? 'warn' : ''}>
+                            {soldWithoutStock(l) ? 'Hors stock, vente signalée' : 'Stock'} : {formatQuantity(l.stock, unit)}
                           </span>
                           {overLimit?.lines.includes(l.product_id) && (
                             <span className="warn approval-needed"> · Remise au-delà du plafond : PIN responsable au paiement</span>

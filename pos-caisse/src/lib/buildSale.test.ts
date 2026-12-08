@@ -11,7 +11,7 @@ const LINE_IDS = ['5d2e8f1a-7b3c-4e9d-8a6f-1c2b3d4e5f60', 'a3c5e7f9-1b2d-4f6a-8c
 
 function input(cart: Partial<CartState>, payments: Payment[], amountReceived: number): SaleInput {
   return {
-    cart: { ...emptyCart, ...cart }, storeId: 'st_2', registerId: 'reg_3', sessionId: '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f', cashierId: 'u_2', payments, amountReceived,
+    cart: { ...emptyCart, ...cart }, storeId: 'st_2', registerId: 'reg_3', sessionId: '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f', cashierId: 'u_2', payments, amountReceived, allowOutOfStock: true,
     id: '0f8b7c2e-5c1d-4c6e-9a4b-2f1e3d4c5b6a', lineIds: (cart.lines ?? []).map((_, i) => LINE_IDS[i]), counter: 7, now: new Date('2026-10-05T14:32:10.123Z'),
   };
 }
@@ -94,5 +94,19 @@ describe('stock après la vente', () => {
     const after = decrementStock(products, [{ product_id: 'p_1', quantity: 2 }, { product_id: 'p_5', quantity: 0.3 }]);
     expect(after.map((p) => p.stock)).toEqual([58, 1.2, 20]);
     expect(after[2]).toBe(products[2]);
+  });
+});
+
+describe('vente hors stock (contrat 0.11, proposé)', () => {
+  const short: CartLine = { ...thon, quantity: 3, stock: 1 };
+  it('réglage activé : la ligne au-delà du stock est marquée sold_without_stock, les autres non', () => {
+    const sale = buildSale(input({ lines: [pain, short] }, [cash(3300)], 3300));
+    expect(sale.lines[0]).not.toHaveProperty('sold_without_stock');
+    expect(sale.lines[1].sold_without_stock).toBe(true);
+  });
+  it('réglage désactivé : vente refusée avant tout enregistrement (panier repris de la liste d’attente)', () => {
+    expect(() => buildSale({ ...input({ lines: [pain, short] }, [cash(3300)], 3300), allowOutOfStock: false }))
+      .toThrow('THON ISABEL TOMATE : Stock insuffisant : 1 restant.');
+    expect(buildSale({ ...input({ lines: [pain] }, [cash(300)], 300), allowOutOfStock: false }).lines).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 // État du panier (useReducer). Les règles de validation vivent ici, pas dans les composants.
-import { fitsUnit, lineUnit } from '../lib/units';
+import { fitsUnit, formatQuantity, lineUnit } from '../lib/units';
 import type { BreaklineOrder, CartLine, CartPickup, Customer, Product, Unit } from '../types';
 
 export interface CartState {
@@ -77,6 +77,57 @@ export function readQuantity(text: string, unit: Unit): { quantity: number; erro
     ? quantityError(unit, Number(t))
     : unit === 'kg' ? 'Poids invalide : en kg, par exemple 0,750.' : 'Quantité invalide.';
   return error ? { quantity: null, error } : { quantity: unit === 'kg' ? round3(Number(t)) : Number(t), error: null };
+}
+
+// --- Vente hors stock (contrat 0.11, proposé) -------------------------------------------------------------------
+// Réglage du magasin : désactivé, la caisse refuse une quantité au-delà du stock qu'elle connaît ; activé, la vente passe
+// et la ligne est marquée sold_without_stock pour être régularisée au back-office.
+
+/** Dépasse le stock connu (au gramme près pour un article au poids). */
+export const beyondStock = (quantity: number, stock: number) => round3(quantity) > round3(stock);
+
+/** Une ligne du panier vendue au-delà du stock connu de la caisse. */
+export const soldWithoutStock = (l: Pick<CartLine, 'quantity' | 'stock'>) => beyondStock(l.quantity, l.stock);
+
+/** « Stock insuffisant : 2 restants. » ; null si la quantité est dans le stock ou si la vente hors stock est autorisée. */
+export function stockError(unit: Unit, quantity: number, stock: number, allowOutOfStock: boolean): string | null {
+  if (allowOutOfStock || !beyondStock(quantity, stock)) return null;
+  const left = Math.max(0, round3(stock));
+  if (left === 0) return 'Stock insuffisant : aucun restant.';
+  return `Stock insuffisant : ${formatQuantity(left, unit)} restant${left >= 2 ? 's' : ''}.`;
+}
+
+/**
+ * Ce que l'action ferait dépasser le stock connu, avec le nom de l'article ; null si elle passe. Un retrait de
+ * précommande n'est jamais bloqué : ses pièces sont déjà réservées.
+ */
+export function actionStockError(state: CartState, action: CartAction, allowOutOfStock: boolean): string | null {
+  if (allowOutOfStock) return null;
+  if (action.type === 'add') {
+    const p = action.product;
+    const existing = state.lines.find((l) => l.product_id === p.id);
+    const quantity = round3((existing?.quantity ?? 0) + (action.quantity ?? 1));
+    // Le stock du catalogue est le plus récent ; une ligne de précommande y ajoute les pièces réservées.
+    const stock = existing ? Math.max(existing.stock, p.stock) : p.stock;
+    const error = stockError(p.unit === 'kg' ? 'kg' : 'unit', quantity, stock, false);
+    return error && `${p.name} : ${error}`;
+  }
+  if (action.type === 'setQuantity') {
+    const l = state.lines.find((x) => x.product_id === action.productId);
+    if (!l || action.quantity <= l.quantity) return null; // baisser une quantité est toujours possible
+    const error = stockError(lineUnit(l), action.quantity, l.stock, false);
+    return error && `${l.name} : ${error}`;
+  }
+  return null;
+}
+
+/** Première ligne du panier au-delà du stock connu (panier repris de la liste d'attente) ; null si tout passe. */
+export function cartStockError(lines: CartLine[], allowOutOfStock: boolean): string | null {
+  for (const l of lines) {
+    const error = stockError(lineUnit(l), l.quantity, l.stock, allowOutOfStock);
+    if (error) return `${l.name} : ${error}`;
+  }
+  return null;
 }
 
 /** Nombre d'articles du panier : les pièces, plus une par article au poids (0,750 kg d'olives = 1 article). */

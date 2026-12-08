@@ -125,6 +125,14 @@ app.get('/api/stores/:id/approvers', (req, res) => {
   res.json({ approvers });
 });
 
+// Réglages du magasin relus à chaque synchro (contrat 0.11, proposé).
+app.get('/api/stores/:id/settings', (req, res) => {
+  if (!req.user.store_ids.includes(req.params.id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const store = stores.find((s) => s.id === req.params.id);
+  if (!store) return err(res, 404, 'NOT_FOUND', 'Magasin introuvable');
+  res.json({ allow_out_of_stock: store.allow_out_of_stock === true });
+});
+
 // Règles des codes-barres de la balance du magasin (§3, contrat 0.7).
 app.get('/api/stores/:id/barcode-rules', (req, res) => {
   if (!req.user.store_ids.includes(req.params.id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');

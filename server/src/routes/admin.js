@@ -69,6 +69,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         session_closed: flags('sales', 'session_closed') + flags('refunds', 'session_closed'),
         expected_mismatch: get(db, `SELECT COUNT(*) AS n FROM cash_sessions WHERE store_id IN (${inList(storeIds)})
           AND expected_mismatch = 1 AND closed_at >= ? AND closed_at < ?`, ...storeIds, from, to).n,
+        // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11, proposé).
+        out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
+          AND resolved_at IS NULL`, ...storeIds).n,
       },
       customers_due: { count: debtors.length, total: debtors.reduce((n, c) => n + c.balance, 0), top: debtors.slice(0, 5) },
       overview: overview(db, { storeIds, from, to, timeZone: tz, year: req.query.year }),
@@ -555,6 +558,64 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Vente hors stock (contrat 0.11, proposé) : réglage du magasin, modifiable par l'administrateur et par les
+  // responsables de ce magasin. Les caisses le relisent à leur synchro suivante (GET /api/stores/{id}/settings).
+  r.put('/stores/:id/stock-policy', (req, res) => {
+    requireStore(req, req.params.id);
+    const allow = req.body?.allow_out_of_stock;
+    if (typeof allow !== 'boolean') fail(400, 'INVALID_DATA', 'allow_out_of_stock : vrai ou faux');
+    if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    run(db, 'UPDATE stores SET allow_out_of_stock = ? WHERE id = ?', allow ? 1 : 0, req.params.id);
+    res.json(storeList(db, [req.params.id], true)[0]);
+  });
+
+  // Ventes hors stock à régulariser (contrat 0.11, proposé). status=open (défaut) : toutes celles qui restent, sans
+  // limite de date ; resolved ou all : sur la période demandée.
+  r.get('/out-of-stock', (req, res) => {
+    const storeIds = storesOf(req);
+    const status = String(req.query.status ?? 'open');
+    if (!['open', 'resolved', 'all'].includes(status)) fail(400, 'INVALID_DATA', 'status : open, resolved ou all');
+    const where = [`o.store_id IN (${inList(storeIds)})`];
+    const params = [...storeIds];
+    if (status === 'open' && !req.query.from && !req.query.to) where.push('o.resolved_at IS NULL');
+    else {
+      const { from, to } = periodOf(req);
+      where.push('o.created_at >= ? AND o.created_at < ?');
+      params.push(from, to);
+      if (status === 'open') where.push('o.resolved_at IS NULL');
+      if (status === 'resolved') where.push('o.resolved_at IS NOT NULL');
+    }
+    const { limit, offset } = pageOf(req);
+    const sql = `FROM out_of_stock_lines o JOIN sales s ON s.id = o.sale_id LEFT JOIN products p ON p.id = o.product_id
+      LEFT JOIN stores st ON st.id = o.store_id LEFT JOIN users u ON u.id = o.cashier_id LEFT JOIN users ru ON ru.id = o.resolved_by
+      LEFT JOIN stock k ON k.product_id = o.product_id AND k.store_id = o.store_id WHERE ${where.join(' AND ')}`;
+    const total = get(db, `SELECT COUNT(*) AS n ${sql}`, ...params).n;
+    const rows = all(db, `SELECT o.*, s.number AS sale_number, p.code, p.name, p.unit, st.name AS store_name, u.name AS cashier_name,
+      ru.name AS resolved_by_name, k.quantity AS stock_now ${sql} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset);
+    res.json({
+      total,
+      rows: rows.map((o) => ({
+        id: o.id, sale_id: o.sale_id, sale_number: o.sale_number, line_index: o.line_index, product_id: o.product_id,
+        code: o.code ?? '', name: o.name ?? '', unit: o.unit ?? 'unit', store_id: o.store_id, store_name: o.store_name ?? o.store_id,
+        quantity: fromMilli(o.quantity), stock_after: o.stock_after === null ? null : fromMilli(o.stock_after),
+        stock_now: fromMilli(o.stock_now ?? 0), flagged_by_pos: o.flagged_by_pos === 1, cashier_id: o.cashier_id,
+        cashier_name: o.cashier_name ?? o.cashier_id, created_at: o.created_at, resolved_at: o.resolved_at,
+        resolved_by_name: o.resolved_by_name ?? null, resolved_note: o.resolved_note,
+      })),
+    });
+  });
+
+  // Ligne régularisée (stock recompté ou corrigé) : elle sort de la liste « à régulariser ». Idempotent.
+  r.post('/out-of-stock/:id/resolve', (req, res) => {
+    const row = get(db, 'SELECT * FROM out_of_stock_lines WHERE id = ?', req.params.id);
+    if (!row || !req.user.store_ids.includes(row.store_id)) fail(404, 'NOT_FOUND', 'Ligne introuvable');
+    const note = clean(req.body?.note ?? '', 200);
+    if (!row.resolved_at) {
+      run(db, 'UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ? WHERE id = ?', nowIso(), req.user.id, note || null, row.id);
+    }
+    res.json({ id: row.id, status: 'resolved' });
+  });
+
   r.post('/stores/:id/registers', (req, res) => {
     adminOnly(req);
     if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
@@ -652,6 +713,7 @@ function storeList(db, ids, withDetails = false) {
     closing_difference_threshold: s.closing_difference_threshold,
     cashier_max_discount_percent: s.cashier_max_discount_percent,
     cashier_max_discount: s.cashier_max_discount,
+    allow_out_of_stock: s.allow_out_of_stock === 1,
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)
       .map((x) => ({ ...x, active: x.active === 1 })),
     ...(withDetails ? { barcode_rules: all(db, 'SELECT prefix, type, integer_digits, decimal_digits FROM barcode_rules WHERE store_id = ? ORDER BY prefix', s.id) } : {}),

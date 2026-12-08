@@ -11,7 +11,7 @@ const ITEM = { id: randomUUID(), name: 'Msemen maison', price: '12.50', stock_qu
 
 /** Faux BreakLine : stock par article, mouvements comptés une fois par clé ; `down` simule le tunnel coupé, `loseNext` une réponse perdue. */
 function fakeBreakline() {
-  const state = { stock: new Map([[ITEM.id, ITEM.stock_quantity]]), keys: new Set(), down: false, loseNext: false, posted: 0 };
+  const state = { stock: new Map([[ITEM.id, ITEM.stock_quantity]]), keys: new Set(), down: false, loseNext: false, posted: 0, refuseNegative: false };
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
   const fetchImpl = async (url, { method = 'GET', body } = {}) => {
     if (state.down) return new Response('<html>offline</html>', { status: 404, headers: { 'ngrok-error-code': 'ERR_NGROK_3200' } });
@@ -23,6 +23,8 @@ function fakeBreakline() {
       state.posted += 1;
       const results = JSON.parse(body).movements.map((m) => {
         if (state.keys.has(m.key)) return { key: m.key, status: 'duplicate' };
+        // Règle encore inconnue de BreakLine : refuser un mouvement qui rendrait son stock négatif (simulée ici).
+        if (state.refuseNegative && state.stock.get(m.item_id) + m.delta < 0) return { key: m.key, status: 'rejected', detail: 'stock insuffisant' };
         state.keys.add(m.key);
         state.stock.set(m.item_id, state.stock.get(m.item_id) + m.delta);
         return { key: m.key, status: 'applied' };
@@ -45,7 +47,9 @@ describe('BreakLine : lecture des données', () => {
     assert.equal(priceToCents('1,50'), null);
     assert.equal(priceToCents('-3'), null);
     assert.equal(toProduct({ ...ITEM, price: '0' }, 0), null);
-    assert.equal(toProduct({ ...ITEM, stock_quantity: -1 }, 0), null);
+    assert.equal(toProduct({ ...ITEM, stock_quantity: -1 }, 0).stock, -1); // vente hors stock : négatif accepté
+    assert.equal(toProduct({ ...ITEM, stock_quantity: 1.5 }, 0), null);
+    assert.equal(toProduct({ ...ITEM, stock_quantity: -99_000_000 }, 0), null);
     assert.equal(toProduct({ ...ITEM, id: 'pas-un-uuid' }, 0), null);
     assert.equal(toProduct(ITEM, 0).code, 'MSM-01');
   });
@@ -123,6 +127,32 @@ describe('BreakLine : synchronisation', () => {
     assert.equal(bridge.status().pending, 0);
     assert.equal(fake.state.stock.get(ITEM.id), 4);
     assert.equal(stock(), 4);
+  });
+
+  // Vente hors stock (contrat 0.11, proposé) : le mouvement part comme les autres, même si le stock devient négatif.
+  test('vente hors stock d’un article BreakLine : le mouvement part, le stock négatif est gardé des deux côtés', async () => {
+    const before = stock();
+    await sell(before + 2);
+    await bridge.sync();
+    assert.equal(bridge.status().pending, 0);
+    assert.equal(fake.state.stock.get(ITEM.id), -2);
+    assert.equal(stock(), -2); // relu de BreakLine : négatif accepté, l'article n'est pas ignoré
+    // Retour à un stock positif pour la suite (réception de marchandise côté BreakLine).
+    fake.state.stock.set(ITEM.id, 4);
+    await bridge.sync();
+    assert.equal(stock(), 4);
+  });
+
+  test('BreakLine refuse un stock négatif : mouvement abandonné, la synchro remet le stock de BreakLine', async () => {
+    fake.state.refuseNegative = true;
+    await sell(6);
+    assert.equal(stock(), -2);
+    await bridge.sync();
+    assert.equal(bridge.status().dropped, 1);
+    assert.equal(fake.state.stock.get(ITEM.id), 4);
+    assert.equal(stock(), 4); // le manque n'est plus visible dans le stock : seule la ligne « à régulariser » le garde
+    assert.equal(get(srv.db, 'SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE product_id = ? AND resolved_at IS NULL', ITEM.id).n, 2);
+    fake.state.refuseNegative = false;
   });
 
   test('un article du POS (hors BreakLine) n’est jamais envoyé', async () => {

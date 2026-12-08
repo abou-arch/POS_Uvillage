@@ -50,7 +50,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Administration', items: [
     { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user', admin: true },
     { path: 'magasins', label: 'Magasins et caisses', icon: 'store', admin: true },
-    { path: 'reglages', label: 'Réglages', icon: 'settings', admin: true },
+    { path: 'reglages', label: 'Réglages', icon: 'settings' },
   ] },
 ]
 
@@ -188,7 +188,7 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
     case 'depenses': return <ExpensesPage />
     case 'utilisateurs': return isAdmin ? <UsersPage /> : <Forbidden />
     case 'magasins': return isAdmin ? <StoresPage /> : <Forbidden />
-    case 'reglages': return isAdmin ? <SettingsPage /> : <Forbidden />
+    case 'reglages': return <SettingsPage />
     default: return <div className="empty"><Icon name="info" />Page introuvable. <a href="#/tableau-de-bord">Tableau de bord</a></div>
   }
 }

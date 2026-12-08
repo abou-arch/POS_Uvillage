@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Auth, Session, Store } from '../types';
 import {
   autoSelection, clearSession, closingThreshold, discountLimits, hasOtherRegisters, initialStore, isAuth, isSession, leaveRegister, loadSession,
+  loginAllowsOutOfStock,
   onlyRegister, saveSession, selectRegister, SESSION_KEY,
 } from './session';
 
@@ -139,5 +140,15 @@ describe('plafond de remise d’un caissier (§2, contrat 0.6)', () => {
   it('magasin introuvable : aucune remise sans autorisation', () => {
     const session = { ...auth(centre), storeId: 'st_9', registerId: 'reg_1' };
     expect(discountLimits(session)).toEqual({ percent: 0, amount: 0 });
+  });
+});
+
+describe('vente hors stock (§2, contrat 0.11 proposé)', () => {
+  it('lue pour le magasin choisi ; absente (API plus ancienne) : refusée ; valeur aberrante : reconnexion', () => {
+    const on = selectRegister(auth(centre, { ...quartier, allow_out_of_stock: true }), 'st_2', 'reg_3');
+    expect(isSession(on) && loginAllowsOutOfStock(on)).toBe(true);
+    const old = selectRegister(auth(centre), 'st_1', 'reg_1');
+    expect(isSession(old) && loginAllowsOutOfStock(old)).toBe(false);
+    expect(isAuth(auth({ ...centre, allow_out_of_stock: 'oui' as unknown as boolean }))).toBe(false);
   });
 });

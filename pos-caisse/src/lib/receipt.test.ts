@@ -27,7 +27,7 @@ const client: Customer = { id: 'c_1', name: 'Fatima Zahra', phone: null, matricu
 // Pain à 0 % et thon à 20 % : le cas du critère de l'étape 5.
 function sale({ otherCharges = 0, globalDiscount = 0, payments, amountReceived, customer = null as Customer | null }:
   { otherCharges?: number; globalDiscount?: number; payments: Payment[]; amountReceived: number; customer?: Customer | null }) {
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: {
       ...emptyCart, customer, otherCharges, globalDiscount,
       lines: [line('p_1', 'PAIN NORMAL', 2, 150, 0), line('p_9', 'THON ISABEL TOMATE', 1, 1000, 20, 100)],
