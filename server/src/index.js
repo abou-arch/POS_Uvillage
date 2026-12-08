@@ -11,6 +11,7 @@ import { createApp } from './app.js';
 import { serveApps } from './apps.js';
 import { startBreakline } from './breakline.js';
 import { openDb } from './db.js';
+import { timezoneOf } from './reports.js';
 import { passwordProblem } from './security.js';
 import { isEmpty, seedAdmin, seedDemo } from './seed.js';
 
@@ -54,6 +55,11 @@ const server = app.listen(port, host, () => {
   console.log(`Serveur POS sur http://${host}:${port}/api (base : ${dbPath})`);
   for (const path of apps) console.log(`  ${path === '/caisse/' ? 'Caisse' : 'Back-office'} : http://${host}:${port}${path}`);
   if (!corsOrigins) console.log('CORS ouvert à toutes les origines : définissez CORS_ORIGINS en production.');
+  // Heure du magasin vue par ce Node (rapports : jours et heures). Elle vient des données de fuseau livrées avec Node :
+  // à comparer à l'heure légale réelle (docs/DEPLOIEMENT_VPS.md, « Fuseau horaire »).
+  const tz = timezoneOf(db);
+  const fmt = new Intl.DateTimeFormat('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit', timeZoneName: 'longOffset' });
+  console.log(`Fuseau ${tz} : ${fmt.format(new Date())} (données de fuseau ${process.versions.tz ?? 'inconnues'}, Node ${process.version}).`);
 });
 
 // Arrêt propre (systemctl stop / restart, mise à jour) : plus de nouvelle connexion, les requêtes en cours finissent.

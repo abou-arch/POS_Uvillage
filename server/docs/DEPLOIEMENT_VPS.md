@@ -42,6 +42,23 @@ ufw allow OpenSSH && ufw allow 80,443/tcp && ufw enable
 timedatectl set-timezone Africa/Casablanca
 ```
 
+### Fuseau horaire : vérifier que Node connaît l'heure légale du Maroc
+
+Le Maroc est revenu à **GMT (UTC+0)** le 20 septembre 2026 (décret 2.26.530), sans changement d'heure en été.
+Le POS ne contient aucun « +1 » : il prend l'heure du fuseau `Africa/Casablanca` dans les **données de fuseau livrées
+avec Node** (et, pour la caisse et le back-office, avec le navigateur). Un Node trop ancien (données `2025b`, comme
+Node 24.13) met encore le magasin à UTC+1 : les rapports couperaient les jours à 23 h et décaleraient les heures.
+
+```bash
+node -e "console.log(process.versions.tz, new Intl.DateTimeFormat('fr-FR',{timeZone:'Africa/Casablanca',timeStyle:'short',timeZoneName:'longOffset'}).format(new Date()))"
+# attendu : GMT (pas GMT+01:00) en dehors de toute nouvelle décision officielle
+```
+
+Si Node répond `GMT+01:00`, installer la dernière version de Node 24 (`apt install -y nodejs` après `apt update`) et
+refaire la vérification ; le serveur affiche aussi cette heure à chaque démarrage (`journalctl -u pos-server`). Les
+postes de caisse doivent garder Chrome (ou Edge) à jour pour la même raison. Ce point est à revérifier à chaque
+nouvelle annonce sur l'heure légale.
+
 Utilisateur système dédié, sans mot de passe ni shell de connexion utile :
 
 ```bash
@@ -180,6 +197,7 @@ information sur le magasin. Un service de surveillance gratuit (UptimeRobot, par
 ## 10. Vérifications avant d'ouvrir le magasin
 
 - [ ] `https://<DOMAINE>/api/health` → `{"status":"ok"}` ; `http://` renvoie vers `https://`
+- [ ] au démarrage, `journalctl -u pos-server` montre l'heure légale du Maroc (§ 2, « Fuseau horaire »)
 - [ ] `curl http://<IP_DU_VPS>:4100/api/health` **échoue** (port fermé, écoute locale)
 - [ ] connexion `admin/admin`, `caissier/caissier` **refusée** ; mot de passe de l'administrateur changé
 - [ ] `CORS_ORIGINS` rempli ; `.env` en droits 600

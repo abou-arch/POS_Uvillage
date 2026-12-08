@@ -24,7 +24,7 @@ export function ProductSalesPage() {
     JSON.stringify([storeId, range.from, range.to, category, selected]),
   )
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
-  const storeName = storeId ? me.stores.find((s) => s.id === storeId)?.name : 'Tous les magasins'
+  const storeName = storeId ? me.stores.find((s) => s.id === storeId)?.name : me.stores.length === 1 ? me.stores[0].name : 'Tous les magasins'
   const rows = data ? rankRows(data.rows, ranking) : []
   const chosen = selected ? data?.rows.find((r) => r.product_id === selected) ?? null : null
 
