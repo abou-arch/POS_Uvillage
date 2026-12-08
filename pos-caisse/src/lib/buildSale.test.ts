@@ -110,3 +110,17 @@ describe('vente hors stock (contrat 0.11, proposé)', () => {
     expect(buildSale({ ...input({ lines: [pain] }, [cash(300)], 300), allowOutOfStock: false }).lines).toHaveLength(1);
   });
 });
+
+describe('ligne au kg (beta)', () => {
+  const tomates: CartLine = { product_id: 'p_30', name: 'TOMATES', unit: 'kg', quantity: 0.333, unit_price_ttc: 799, discount: 0, tva_rate: 0, stock: 10 };
+  it('0,333 kg × 7,99 DH/kg = 2,66 DH (arrondi au centime) ; 1,250 kg × 8,00 DH/kg = 10,00 DH', () => {
+    const sale = buildSale(input({ lines: [tomates, { ...tomates, product_id: 'p_31', name: 'OIGNONS', quantity: 1.25, unit_price_ttc: 800 }] }, [cash(1266)], 1266));
+    expect(sale.lines.map((l) => [l.unit, l.quantity, l.total_ttc])).toEqual([['kg', 0.333, 266], ['kg', 1.25, 1000]]);
+    expect(sale.totals.ttc).toBe(1266);
+  });
+  it('stock décompté au gramme près', () => {
+    const p = { id: 'p_30', code: 'LEG1', barcode: null, name: 'TOMATES', name_ar: null, category_id: null, brand_id: null, price_ttc: 799,
+      tva_rate: 0, unit: 'kg' as const, image_url: null, stock: 10.5, stock_alert: 1, expiry_date: null, active: true, updated_at: '' };
+    expect(decrementStock([p], [{ product_id: 'p_30', quantity: 0.333 }, { product_id: 'p_30', quantity: 1.25 }])[0].stock).toBe(8.917);
+  });
+});

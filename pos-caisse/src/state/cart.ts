@@ -31,6 +31,9 @@ export function pickupError(state: CartState, order: BreaklineOrder): string | n
 }
 
 export const MAX_QUANTITY = 9999; // garde-fou contre les saisies aberrantes du POS actuel
+export const MAX_WEIGHT_KG = 50; // un article pesé à la caisse (légumes, fruits) : au-delà, c'est une erreur de saisie
+/** Frais au-delà desquels la caisse rappelle que fruits et légumes se vendent au kg (beta : plus de légumes en frais). */
+export const CHARGES_PRODUCE_HINT = 20_00;
 export const MAX_OTHER_CHARGES = 1000_00; // frais supplémentaires d'un ticket : 1 000 DH au plus
 
 /** Frais supplémentaires tapés (livraison, sachet…) : null s'ils conviennent (0 les retire). */
@@ -38,6 +41,16 @@ export function chargesError(cents: number | null): string | null {
   if (cents === null) return 'Montant invalide (ex. 5,00).';
   if (cents > MAX_OTHER_CHARGES) return '1 000,00 DH au plus : vérifiez la saisie.';
   return null;
+}
+
+/**
+ * Rappel (non bloquant) pour des frais élevés : les frais servent au sachet ou à la livraison ; fruits et légumes sont des
+ * articles au kg, avec un stock et des statistiques. null s'il n'y a rien à rappeler.
+ */
+export function chargesHint(cents: number | null): string | null {
+  return cents !== null && cents > CHARGES_PRODUCE_HINT
+    ? 'Plus de 20 DH de frais : si ce sont des fruits ou des légumes, vendez plutôt l’article au kg (stock et statistiques justes).'
+    : null;
 }
 
 export type CartAction =
@@ -63,6 +76,7 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  */
 export function quantityError(unit: Unit, quantity: number): string | null {
   if (!Number.isFinite(quantity) || quantity <= 0) return unit === 'kg' ? 'Poids invalide.' : 'Quantité invalide.';
+  if (unit === 'kg' && quantity > MAX_WEIGHT_KG) return `Poids aberrant : ${MAX_WEIGHT_KG} kg au plus, vérifiez la balance.`;
   if (quantity > MAX_QUANTITY) return `${MAX_QUANTITY.toLocaleString('fr-FR')} au plus.`;
   if (!fitsUnit(unit, quantity)) {
     return unit === 'unit' ? 'Article vendu à la pièce : quantité entière (pas de 1,5).' : 'Poids : 3 décimales au plus (au gramme près).';

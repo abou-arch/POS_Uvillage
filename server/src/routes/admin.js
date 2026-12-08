@@ -136,6 +136,10 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       if (managed.length) fail(409, 'BREAKLINE_MANAGED', 'Cet article se modifie dans BreakLine (nom, prix, catégorie, photo)', { fields: managed });
     }
     const fields = productFields(db, { ...current, active: current.active === 1, ...req.body }, current.id);
+    if (fields.unit === 'kg' && current.unit === 'unit') {
+      const problem = toKgProblem(db, current);
+      if (problem) fail(422, 'UNIT_CHANGE_REFUSED', problem);
+    }
     if (fields.unit === 'unit' && current.unit === 'kg') {
       const odd = get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity % 1000 <> 0', current.id);
       if (odd) fail(422, 'UNIT_CHANGE_REFUSED', 'Le stock de cet article n’est pas en pièces entières : corrigez-le avant de changer l’unité');
@@ -148,7 +152,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });
 
-  // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif. Tout ou rien.
+  // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif, passage au kg. Tout ou rien.
   r.post('/products/bulk', (req, res) => {
     const b = req.body ?? {};
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids)] : [];
@@ -178,6 +182,19 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         if (free > 0) fail(422, 'PRICE_REQUIRED', `${free} article(s) choisi(s) à 0 DH : donnez-leur un prix avant de les activer`);
       }
       changes.push(['active', set.active ? 1 : 0]);
+    }
+    if ('unit' in set) {
+      // Contrat 0.11 (proposé) : passage groupé à la vente au kg (légumes, fruits…). Le retour à la pièce se fait article
+      // par article (stock en pièces entières vérifié).
+      if (set.unit !== 'kg') fail(400, 'INVALID_UNIT', 'Action groupée : passage au kg seulement');
+      const refused = all(db, `SELECT * FROM products WHERE unit = 'unit' AND id IN (${inList(ids)}) ORDER BY code`, ...ids)
+        .map((p) => ({ id: p.id, code: p.code, name: p.name, reason: toKgProblem(db, p) }))
+        .filter((p) => p.reason);
+      if (refused.length) {
+        const names = refused.slice(0, 3).map((p) => `${p.name} (${p.reason})`).join(' ; ');
+        fail(422, 'UNIT_CHANGE_REFUSED', `${refused.length} article(s) ne peuvent pas passer au kg : ${names}${refused.length > 3 ? '…' : ''}`, { refused });
+      }
+      changes.push(['unit', 'kg']);
     }
     if (changes.length === 0) fail(400, 'INVALID_DATA', 'Rien à modifier');
     const found = get(db, `SELECT COUNT(*) AS n FROM products WHERE id IN (${inList(ids)})`, ...ids).n;
@@ -701,6 +718,23 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
 }
 
 // --- Formes renvoyées et contrôles ---------------------------------------------------------------------------------
+
+/**
+ * Pourquoi un article vendu à la pièce ne peut pas passer au kg (contrat 0.11, proposé) ; null s'il le peut.
+ * - déjà vendu : ses ventes, retours et statistiques passées sont en pièces, elles deviendraient des kg ;
+ * - stock non nul : 5 pièces deviendraient 5 kg ;
+ * - relié à BreakLine : BreakLine compte en pièces et ne reçoit jamais un article au poids.
+ */
+export function toKgProblem(db, p) {
+  if (p.source) return 'article relié à BreakLine, qui compte en pièces : créez un nouvel article au kg';
+  if (get(db, "SELECT 1 AS x FROM stock_moves WHERE product_id = ? AND kind = 'sale' LIMIT 1", p.id)) {
+    return 'déjà vendu à la pièce : créez un nouvel article au kg et désactivez celui-ci (les ventes passées restent justes)';
+  }
+  if (get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity <> 0 LIMIT 1', p.id)) {
+    return 'stock en pièces non nul : recomptez-le à 0 (Stock → Recompter), passez au kg, puis recomptez en kg';
+  }
+  return null;
+}
 
 function storeList(db, ids, withDetails = false) {
   if (!ids.length) return [];

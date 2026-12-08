@@ -6,7 +6,7 @@ import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
 import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
-import { articleCount, canSendSms, isSpecialCustomer, orderCode, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
+import { articleCount, canSendSms, isSpecialCustomer, orderCode, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import type { BarcodeRule, Category, Payment, Product } from '../types';
@@ -115,9 +115,11 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       onOrderCode(code);
       return;
     }
-    if (found.kind === 'weighed') dispatch({ type: 'add', product: found.product, quantity: found.quantity });
+    // Étiquette de balance au poids aberrant (plus de 50 kg) : refusée avec la raison, rien n'entre au panier.
+    const weighedError = found.kind === 'weighed' ? quantityError('kg', found.quantity) : null;
+    if (found.kind === 'weighed' && !weighedError) dispatch({ type: 'add', product: found.product, quantity: found.quantity });
     else if (found.kind === 'product') onPick(found.product);
-    setScanError(found.kind === 'error' ? found.message : null);
+    setScanError(found.kind === 'error' ? found.message : weighedError);
     setUnknownCode(found.kind === 'error' ? scannedCode(text) : null);
     if (scanRef.current) scanRef.current.value = '';
   }

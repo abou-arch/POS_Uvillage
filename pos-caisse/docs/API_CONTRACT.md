@@ -11,6 +11,9 @@ Changements par version :
     vente pour une raison de stock ; il garde ces lignes, et celles qui rendent le stock négatif, « à régulariser ».
   - §12 : `PUT /api/admin/stores/{id}/stock-policy` (responsables du magasin), `GET /api/admin/out-of-stock`,
     `POST /api/admin/out-of-stock/{id}/resolve`, et `out_of_stock` dans les signalements du tableau de bord.
+  - §12 : passage d'un article à la vente au kg, seul (`PUT /api/admin/products/{id}`) ou par lot
+    (`POST /api/admin/products/bulk`, `set.unit = "kg"`), refusé (`422 UNIT_CHANGE_REFUSED`) pour un article déjà vendu
+    à la pièce, avec du stock ou relié à BreakLine.
 
 - **0.9 (proposition)** : demandes du propriétaire de la supérette.
   - §5 et §9 : nouveau moyen de paiement `qr` (le client scanne le QR code du magasin et paie). Compté à la clôture comme `card` et `mobile` ; une clôture sans comptage `qr` (caisse pas encore à jour) reste acceptée.
@@ -834,7 +837,8 @@ Les ventes annulées sont comptées à part. Le montant d'un article vendu est s
 |---|---|
 | `GET /api/admin/products?search&status&category_id` | Articles avec `cost_price` (prix d'achat, centimes, ou `null`) et `stock_by_store`. |
 | `GET /api/admin/products/{id}` | Article et ses 100 derniers mouvements de stock. |
-| `POST /api/admin/products` · `PUT /api/admin/products/{id}` | Code unique (`409 CODE_TAKEN`), code-barres unique (`409 BARCODE_TAKEN`), taux de TVA des réglages, unité `unit` ou `kg`. Un article n'est jamais supprimé : il est désactivé (`active: false`), et les caisses le retirent à leur synchronisation (§3). |
+| `POST /api/admin/products` · `PUT /api/admin/products/{id}` | Code unique (`409 CODE_TAKEN`), code-barres unique (`409 BARCODE_TAKEN`), taux de TVA des réglages, unité `unit` ou `kg`. Passage de `unit` à `kg` (0.11, proposé) refusé (`422 UNIT_CHANGE_REFUSED`, le message dit quoi faire) si l'article a déjà été vendu (ses ventes passées sont en pièces : créer un nouvel article au kg et désactiver l'ancien), s'il a du stock (5 pièces deviendraient 5 kg : le recompter à 0 d'abord) ou s'il est relié à BreakLine (qui compte en pièces). De `kg` à `unit` : stock en pièces entières. Un article n'est jamais supprimé : il est désactivé (`active: false`), et les caisses le retirent à leur synchronisation (§3). |
+| `POST /api/admin/products/bulk` | `{ ids, set }` : `category_id`, `brand_id`, `tva_rate`, `active` et (0.11, proposé) `unit: "kg"`, passage groupé à la vente au kg (fruits, légumes) ; tout ou rien : un seul article refusé → `422 UNIT_CHANGE_REFUSED` avec `details.refused` (`id`, `code`, `name`, `reason`). Réponse `{ updated }`. |
 | `GET/POST /api/admin/categories` · `PUT/DELETE …/{id}` | Idem pour les marques (`/brands`). Suppression refusée si des articles l'utilisent (`409 IN_USE`). |
 | `GET /api/admin/stock-moves?store_id&product_id&kind&from&to` | Mouvements : `sale`, `refund`, `cancel` (automatiques) et `receipt`, `adjustment`, `inventory`. |
 | `POST /api/admin/stock-moves` | `{ store_id, kind, note, lines: [{ product_id, quantity, unit_cost? }] }`, tout ou rien. `receipt` : quantité reçue (> 0), `unit_cost` met à jour le prix d'achat. `adjustment` : quantité ± avec motif obligatoire (`400 NOTE_REQUIRED`). `inventory` : quantité comptée, le stock y est mis. Quantité entière à la pièce, 3 décimales au kg. |

@@ -295,6 +295,13 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .bills button { height:var(--control); background:var(--surface); border:1px solid var(--field); border-radius:var(--r-sm); font-weight:600; transition:border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .bills button:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
 .bills button:active { background:var(--accent-line); }
+/* Pavé numérique tactile (poids) : touches de 56 px. */
+.keypad { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+.keypad button { min-height:56px; background:var(--surface-2); border:1px solid var(--field); border-radius:var(--r-md); font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; display:grid; place-items:center; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.keypad button:hover { border-color:var(--accent); } .keypad button:active { background:var(--accent-line); }
+.keypad .keypad-clear { grid-column:1 / -1; min-height:44px; font-size:14px; font-weight:600; color:var(--muted); }
+.modal input.weight-input { height:56px; font-size:26px; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; }
+.notice-inline { margin:0; padding:8px 12px; background:var(--warn-soft); border-radius:var(--r-sm); color:var(--warn); font-size:13px; font-weight:600; }
 .bills .wide { grid-column:span 2; }
 .change { display:flex; align-items:baseline; justify-content:space-between; padding:12px 14px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-md); color:var(--muted); transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .change strong { font-size:28px; font-weight:750; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }

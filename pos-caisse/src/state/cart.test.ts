@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Product } from '../types';
 import {
-  actionStockError, articleCount, canSendSms, cartReducer, cartStockError, chargesError, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
+  actionStockError, articleCount, canSendSms, cartReducer, cartStockError, chargesError, chargesHint, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
   soldWithoutStock, stockError, type CartAction, type CartState,
 } from './cart';
 
@@ -181,5 +181,29 @@ describe('vente hors stock (contrat 0.11, proposé)', () => {
     expect(cartStockError(cart.lines, false)).toBe('P1 : Stock insuffisant : 2 restants.');
     expect(soldWithoutStock(cart.lines[0])).toBe(true);
     expect(soldWithoutStock({ quantity: 2, stock: 2 })).toBe(false);
+  });
+});
+
+describe('fruits et légumes au kg (beta)', () => {
+  it('poids aberrants refusés : 0, au-delà de 50 kg, plus de 3 décimales ; virgule et point acceptés', () => {
+    expect(readQuantity('1,250', 'kg')).toEqual({ quantity: 1.25, error: null });
+    expect(readQuantity('1.250', 'kg')).toEqual({ quantity: 1.25, error: null });
+    expect(readQuantity('50', 'kg')).toEqual({ quantity: 50, error: null });
+    expect(readQuantity('50,001', 'kg').error).toBe('Poids aberrant : 50 kg au plus, vérifiez la balance.');
+    expect(readQuantity('0', 'kg').error).toBe('Poids invalide.');
+    expect(readQuantity('0,000', 'kg').error).toBe('Poids invalide.');
+    expect(readQuantity('1,2345', 'kg').error).toBe('Poids : 3 décimales au plus (au gramme près).');
+    expect(quantityError('unit', 60)).toBeNull(); // le plafond de 50 vise le poids, pas les pièces
+  });
+  it('un poids refusé n’entre pas au panier', () => {
+    const tomates = { ...product('tomates', 800), unit: 'kg' as const };
+    expect(run({ type: 'add', product: tomates, quantity: 75 }).lines).toEqual([]);
+    expect(run({ type: 'add', product: tomates, quantity: 1.25 }).lines[0]).toMatchObject({ unit: 'kg', quantity: 1.25, unit_price_ttc: 800 });
+  });
+  it('frais de plus de 20 DH : rappel de vendre fruits et légumes au kg (non bloquant)', () => {
+    expect(chargesHint(2000)).toBeNull();
+    expect(chargesHint(2001)).toMatch(/au kg/);
+    expect(chargesError(2001)).toBeNull();
+    expect(chargesHint(null)).toBeNull();
   });
 });
