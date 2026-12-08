@@ -111,4 +111,9 @@ describe('CSV', () => {
     expect(csvMad(1250)).toBe('12,50')
     expect(csvMad(-5)).toBe('-0,05')
   })
+
+  test('nombre négatif gardé, formule qui commence par « - » neutralisée', () => {
+    expect(toCsv(['a', 'b', 'c'], [[csvMad(-1500), "-2+3+cmd|' /C calc'!A0", '-x']]))
+      .toBe("a;b;c\r\n-15,00;'-2+3+cmd|' /C calc'!A0;'-x")
+  })
 })

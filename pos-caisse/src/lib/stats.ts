@@ -364,12 +364,13 @@ export const csvMad = (cents: number) => `${cents < 0 ? '-' : ''}${(Math.abs(cen
 
 /**
  * CSV au format d'Excel en français : séparateur « ; », guillemets autour des cellules qui en ont besoin,
- * fins de ligne CRLF. Une cellule qui commence par = + - @ est préfixée d'une apostrophe (injection de formule).
+ * fins de ligne CRLF. Une cellule qui commence par = + - @ est préfixée d'une apostrophe (injection de formule),
+ * sauf un simple nombre négatif (« -15,00 ») : « -2+3+cmd|… » est une formule, il est neutralisé.
  */
 export function toCsv(rows: (string | number)[][]): string {
   const cell = (v: string | number) => {
     let s = String(v);
-    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-\d/.test(s)) s = `'${s}`;
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-\d+([.,]\d+)?$/.test(s)) s = `'${s}`;
     return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return rows.map((r) => r.map(cell).join(';')).join('\r\n');

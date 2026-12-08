@@ -232,4 +232,8 @@ describe('stock et export', () => {
     expect(toCsv([['Ticket', 'Client', 'Total'], ['ST1-1', 'Dupont; "Ali"', csvMad(-1500)], ['=SOMME(A1)', '@x', 3]]))
       .toBe('Ticket;Client;Total\r\nST1-1;"Dupont; ""Ali""";-15,00\r\n\'=SOMME(A1);\'@x;3');
   });
+
+  it('neutralise une formule qui commence par un nombre négatif, garde les nombres négatifs', () => {
+    expect(toCsv([["-2+3+cmd|' /C calc'!A0", '-15,00', '-7']])).toBe("'-2+3+cmd|' /C calc'!A0;-15,00;-7");
+  });
 });

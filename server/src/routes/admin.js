@@ -466,8 +466,10 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       sales: all(db, `SELECT s.*, st.name AS store_name, u.name AS cashier_name,
         (SELECT COALESCE(SUM(total_ttc), 0) FROM refunds rf WHERE rf.original_sale_id = s.id) AS refunded_ttc
         FROM sales s LEFT JOIN stores st ON st.id = s.store_id LEFT JOIN users u ON u.id = s.cashier_id
-        WHERE s.customer_id = ? ORDER BY s.created_at DESC LIMIT 200`, c.id).map(saleRow),
-      refunds: all(db, 'SELECT id, number, created_at, total_ttc, credit, original_sale_id FROM refunds WHERE customer_id = ? ORDER BY created_at DESC', c.id),
+        WHERE s.customer_id = ? AND s.store_id IN (${inList(req.user.store_ids)}) ORDER BY s.created_at DESC LIMIT 200`,
+      c.id, ...req.user.store_ids).map(saleRow),
+      refunds: all(db, `SELECT id, number, created_at, total_ttc, credit, original_sale_id FROM refunds
+        WHERE customer_id = ? AND store_id IN (${inList(req.user.store_ids)}) ORDER BY created_at DESC`, c.id, ...req.user.store_ids),
       payments: all(db, `SELECT p.*, u.name AS user_name, st.name AS store_name FROM customer_payments p LEFT JOIN users u ON u.id = p.user_id
         LEFT JOIN stores st ON st.id = p.store_id WHERE p.customer_id = ? ORDER BY p.created_at DESC`, c.id),
     });
