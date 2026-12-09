@@ -146,9 +146,10 @@ export function posRoutes(db) {
     const lines = [];
     const missing = [];
     for (const l of Array.isArray(order?.lines) ? order.lines : []) {
+      // Échange B2B (0.12) : l'item_id est l'id de l'article au POS (pos_ref chez BreakLine), quelle que soit son origine.
       const local = typeof l?.item_id === 'string' ? get(db, `SELECT p.*, s.quantity AS stock FROM products p
         LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
-        WHERE p.id = ? AND p.source IN ('breakline', 'linked')`, storeId, l.item_id) : null;
+        WHERE p.id = ? AND (? = 1 OR p.source IN ('breakline', 'linked'))`, storeId, l.item_id, bridge.mode === 'mirror' ? 1 : 0) : null;
       const price = priceToCents(l?.unit_price);
       if (!local || price === null || !Number.isInteger(l.quantity) || l.quantity < 1) {
         missing.push(text(l?.name, 120) ?? '?');
@@ -161,15 +162,26 @@ export function posRoutes(db) {
       fail(409, 'ORDER_ITEMS_NOT_SYNCED', `Articles pas encore reçus de BreakLine (${missing.join(', ')}) : réessayez dans quelques secondes`,
         { missing });
     }
+    // Livraison en chambre (0.12) : frais ajoutés aux frais du ticket ; la caisse encaisse sur le compte du livreur,
+    // réglé quand il revient avec l'argent (paiement de compte client).
+    const deliveryFee = order.fulfillment === 'delivery' ? (priceToCents(order.delivery_fee) ?? 0) : 0;
+    const d = order.delivery && typeof order.delivery === 'object' ? order.delivery : null;
+    const notes = [];
+    if (order.status === 'cancelled') notes.push('Commande annulée ou expirée sur BreakLine : elle sera quand même terminée et son stock repris.');
+    if (order.fulfillment === 'delivery') {
+      const where = [text(d?.building, 60), d?.room ? `ch. ${text(d.room, 20)}` : null].filter(Boolean).join(', ');
+      const courier = text(d?.courier, 120);
+      notes.push(`Livraison${where ? ` ${where}` : ''}${courier ? ` par ${courier}` : ''} : frais ${(deliveryFee / 100).toFixed(2)} DH inclus.`
+        + ' Encaissez sur le compte client du livreur (il règle au retour).');
+    }
     res.json({
       code,
       status: order.status,
       customer: text(order.customer, 120),
       slot: order.slot ?? null,
       total_ttc: priceToCents(order.total),
-      warning: order.status === 'cancelled'
-        ? 'Commande annulée ou expirée sur BreakLine : elle sera quand même terminée et son stock repris.'
-        : null,
+      warning: notes.length ? notes.join(' ') : null,
+      delivery_fee_ttc: deliveryFee,
       lines,
     });
   });
@@ -354,7 +366,7 @@ export function posRoutes(db) {
       // Ancien mode : pièces déjà réservées par la précommande chez BreakLine, jamais décomptées une seconde fois.
       // Miroir (0.12) : le stock du POS est celui de l'étagère, les articles retirés en sortent comme toute vente
       // (BreakLine retire la commande de ses réservations au « collect »).
-      const reservedByOrder = pickup ? reservePickup(db, s) : new Map();
+      const reservedByOrder = pickup ? reservePickup(db, s, { mirror: bridge?.mode === 'mirror' }) : new Map();
       const reserved = bridge?.mode === 'mirror' ? new Map() : reservedByOrder;
       s.lines.forEach((l, index) => {
         const covered = Math.min(reserved.get(l.product_id) ?? 0, toMilli(l.quantity));

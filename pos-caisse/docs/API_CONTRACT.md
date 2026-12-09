@@ -899,6 +899,20 @@ Inventaire terminé (validé ou annulé) : `409 INVENTORY_CLOSED` sur toute modi
   `outside_scope` : article hors du rayon de l'inventaire (compté quand même) ; `breakline_note` : le code n'est
   enregistré qu'au POS pour un article relié à BreakLine (BreakLine n'a pas de route pour changer un code).
 
+### Précommande livrée en chambre (proposé, 0.12)
+
+`GET /api/breakline/orders/:code` renvoie en plus :
+
+- `delivery_fee_ttc` (centimes) : frais de livraison de la commande, 0 pour un retrait au magasin ;
+- `warning` : pour une livraison, le bâtiment, la chambre, le livreur et la consigne d'encaissement.
+
+La caisse ajoute `delivery_fee_ttc` aux frais supplémentaires du ticket (`other_charges`) quand la commande entre au
+panier, et les retire si le retrait est annulé. Les frais n'ont pas de stock. Le ticket se met sur le compte client du
+livreur (paiement `credit`) ; le livreur le règle au retour par un paiement de compte client.
+
+En échange B2B (`BREAKLINE_MODE=mirror`), l'`item_id` d'une ligne est l'id de l'article au POS quelle que soit son
+origine, et un article au kg pesé compte comme pris même s'il pèse un peu moins que commandé.
+
 ### Ventes hors stock (0.11)
 
 | Route | Rôle |

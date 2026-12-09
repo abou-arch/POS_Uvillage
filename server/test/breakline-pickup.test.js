@@ -145,6 +145,18 @@ describe('Retrait d’une précommande BreakLine à la caisse', () => {
     assert.equal((await fetchOrder('DXNE22')).body.error.code, 'ORDER_COMPLETED');
   });
 
+  test('livraison en chambre (0.12) : frais de la commande et consigne du compte livreur', async () => {
+    fake.order('DMVRY2', [{ item_id: water.id, quantity: 1 }]);
+    Object.assign(fake.state.orders.get('DMVRY2'), {
+      fulfillment: 'delivery', delivery_fee: '5.00', delivery: { building: 'Bâtiment A', room: '214', courier: 'Yassine' },
+    });
+    await bridge.sync();
+    const res = await fetchOrder('DMVRY2');
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.delivery_fee_ttc, 500);
+    assert.match(res.body.warning, /Bâtiment A, ch. 214 par Yassine.*5.00 DH.*compte client du livreur/);
+  });
+
   test('retrait partiel : ce que le client ne prend pas revient en vente des deux côtés', async () => {
     fake.order('PART22', [{ item_id: water.id, quantity: 2 }]);
     await bridge.sync();

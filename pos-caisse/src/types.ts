@@ -157,6 +157,8 @@ export interface BreaklineOrder {
   slot: { date: string; start: string; end: string } | null;
   total_ttc: number | null;
   warning: string | null;
+  /** Livraison en chambre (contrat 0.12) : frais en centimes, ajoutés aux frais supplémentaires du ticket. 0 : retrait. */
+  delivery_fee_ttc?: number;
   lines: { product: Product; quantity: number; unit_price_ttc: number }[];
 }
 
@@ -165,6 +167,7 @@ export interface CartPickup extends PickupOrderRef {
   customer: string | null;
   slot: BreaklineOrder['slot'];
   warning: string | null;
+  delivery_fee_ttc?: number;
 }
 
 // Session de caisse (§9) : ouverte avec un fond de caisse, clôturée en comptant chaque moyen de paiement.

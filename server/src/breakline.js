@@ -205,7 +205,7 @@ export const ORDER_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
  * commande n'est PAS décomptée une seconde fois. Elle part dans la file des retraits : BreakLine termine la commande et
  * remet en vente ce que le client n'a pas pris. Renvoie Map(id article → millièmes réservés, à ne pas décompter).
  */
-export function reservePickup(db, sale) {
+export function reservePickup(db, sale, { mirror = false } = {}) {
   const reserved = new Map();
   const order = sale?.breakline_order;
   if (!order || !ORDER_CODE.test(order.code ?? "")) return reserved;
@@ -216,8 +216,11 @@ export function reservePickup(db, sale) {
   const lines = [];
   for (const [productId, quantity] of ordered) {
     const p = get(db, "SELECT source, unit FROM products WHERE id = ?", productId);
-    if (!p || (p.source !== "breakline" && p.source !== "linked") || p.unit !== "unit") continue;
-    const kept = Math.min(quantity, Math.floor(sold.get(productId) ?? 0));
+    if (!p) continue;
+    // Ancien mode : seuls les articles venus de BreakLine, à la pièce. Échange B2B (0.12) : tout article (son id est le
+    // pos_ref chez BreakLine) ; un article au kg pesé, même un peu moins que commandé, compte comme pris.
+    if (!mirror && ((p.source !== "breakline" && p.source !== "linked") || p.unit !== "unit")) continue;
+    const kept = Math.min(quantity, p.unit === "kg" ? Math.ceil(sold.get(productId) ?? 0) : Math.floor(sold.get(productId) ?? 0));
     if (kept > 0) reserved.set(productId, kept * 1000);
     // L'id local est celui que BreakLine reconnaît (id BreakLine, ou pos_ref d'un article né à la caisse).
     lines.push({ item_id: productId, quantity: kept });

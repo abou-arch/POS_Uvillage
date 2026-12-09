@@ -246,10 +246,13 @@ function apply(state: CartState, action: CartAction): CartState {
           : [...lines, { product_id: p.id, name: p.name, unit: 'unit', quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
             discount: 0, tva_rate: p.tva_rate, stock: p.stock + l.quantity }];
       }
+      // Frais de livraison de la commande : dans les frais supplémentaires du ticket (aucun stock, TVA du ticket).
+      const fee = Math.max(0, Math.round(order.delivery_fee_ttc ?? 0));
       return {
         ...state, lines,
+        otherCharges: clamp(state.otherCharges + fee, 0, MAX_OTHER_CHARGES),
         pickup: {
-          code: order.code, customer: order.customer, slot: order.slot, warning: order.warning,
+          code: order.code, customer: order.customer, slot: order.slot, warning: order.warning, delivery_fee_ttc: fee,
           lines: order.lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity, unit_price_ttc: l.unit_price_ttc })),
         },
       };
@@ -261,7 +264,8 @@ function apply(state: CartState, action: CartAction): CartState {
       const lines = state.lines
         .map((l) => (ordered.has(l.product_id) ? { ...l, quantity: l.quantity - (ordered.get(l.product_id) ?? 0) } : l))
         .filter((l) => l.quantity > 0);
-      return { ...state, lines, pickup: null };
+      const otherCharges = Math.max(0, state.otherCharges - (state.pickup.delivery_fee_ttc ?? 0));
+      return { ...state, lines, otherCharges, pickup: null };
     }
     case 'clear':
       return emptyCart;

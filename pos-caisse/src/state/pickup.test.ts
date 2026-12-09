@@ -73,3 +73,14 @@ describe('stock affiché après un retrait', () => {
     expect(soldOutOfStock(sale(run({ type: 'add', product: water })))).toEqual([{ product_id: 'eau', quantity: 1 }]);
   });
 });
+
+describe('livraison en chambre (0.12)', () => {
+  it('les frais de livraison entrent dans les frais du ticket et en sortent si le retrait est annulé', () => {
+    const delivered = { ...order(), delivery_fee_ttc: 500 };
+    const cart = run({ type: 'pickup', order: delivered });
+    expect(cart.otherCharges).toBe(500);
+    expect(cart.pickup?.delivery_fee_ttc).toBe(500);
+    expect(cartReducer(cart, { type: 'cancelPickup' }).otherCharges).toBe(0);
+    expect(run({ type: 'pickup', order: order() }).otherCharges).toBe(0);
+  });
+});
