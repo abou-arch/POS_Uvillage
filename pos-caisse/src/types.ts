@@ -152,7 +152,7 @@ export interface PickupOrderRef {
 /** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */
 export interface BreaklineOrder {
   code: string;
-  status: 'pending' | 'confirmed' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'ready' | 'cancelled';
   customer: string | null;
   slot: { date: string; start: string; end: string } | null;
   total_ttc: number | null;
