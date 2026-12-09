@@ -1,0 +1,34 @@
+# Serveur POS (API + caisse /caisse/ + back-office /admin/), lancé et relancé par systemd.
+# Copier dans /etc/systemd/system/pos-server.service, puis : systemctl daemon-reload && systemctl enable --now pos-server
+# Valeurs À REMPLACER : <DOSSIER_APP> (ex. /opt/pos/POS_Uvillage), <NODE> (sortie de « command -v node », ex. /usr/bin/node).
+[Unit]
+Description=Serveur POS Uvillage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pos
+Group=pos
+WorkingDirectory=<DOSSIER_APP>/server
+# Mêmes options que « npm start » ; réglages dans server/.env (droits 600, propriétaire pos).
+ExecStart=<NODE> --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/index.js
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+# Arrêt propre : les requêtes en cours finissent (src/index.js), 10 s au plus.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+# Durcissement : le service n'écrit que dans data/ (base, sauvegardes).
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=<DOSSIER_APP>/server/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

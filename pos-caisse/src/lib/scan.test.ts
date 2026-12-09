@@ -32,6 +32,11 @@ describe('champ de scan', () => {
     });
   });
 
+  it('QR code ou code maison avec des lettres : trouvé quelle que soit la casse', () => {
+    const cafe = product('p_cafe', 'IT0200', 'UV-Cafe-001', 'CAFE MAISON', 'unit');
+    expect(lookupScan('UV-CAFE-001', [...CATALOG, cafe], RULES)).toEqual({ kind: 'product', product: cafe });
+  });
+
   it('nom, puis rien', () => {
     expect(lookupScan('olives', CATALOG, RULES)).toEqual({ kind: 'product', product: olives });
     expect(lookupScan('  cafe ', CATALOG, RULES)).toEqual({ kind: 'error', message: 'Aucun article pour « cafe »' });

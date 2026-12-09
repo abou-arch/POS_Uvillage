@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { storeInfo } from '../../config/store';
-import { buildReceipt, receiptDate, type ReceiptData } from '../../lib/receipt';
+import { buildReceipt, localDateTime, receiptDate, type ReceiptData } from '../../lib/receipt';
 import { csvMad, filterSales, inPeriod, periodRange, PERIOD_LABELS, SALE_FILTER_LABELS, type PeriodKey, type SaleFilter } from '../../lib/stats';
 import { formatMad } from '../../lib/totals.js';
 import { lineUnit, quantityDetail } from '../../lib/units';
@@ -15,7 +15,7 @@ import { downloadCsv, TZ, useNow, type PageProps, type SaleRequest } from './sha
 
 type When = PeriodKey | 'all';
 const WHEN: When[] = ['today', 'yesterday', 'week', 'month', 'all'];
-const FILTERS: SaleFilter[] = ['all', 'cash', 'card', 'mobile', 'credit', 'refunded', 'cancelled'];
+const FILTERS: SaleFilter[] = ['all', 'cash', 'card', 'mobile', 'qr', 'credit', 'refunded', 'cancelled'];
 const PAGE = 100;
 
 const methodsOf = (r: ReceiptData) => [...new Set(r.sale.payments.map((p) => METHOD_LABELS[p.method]))].join(' + ');
@@ -45,9 +45,10 @@ export function SalesPage({ session, data, print, openSessionId, onSaleAction }:
 
   function exportCsv() {
     downloadCsv(`ventes-${session.registerId}-${when}.csv`, [
-      ['Ticket', 'Date', 'Client', 'Caissier', 'Paiement', 'Total HT', 'TVA', 'Total TTC', 'Rendu (retours)', 'Statut', 'Envoi'],
+      ['Ticket', 'Date', 'Heure', 'Client', 'Caissier', 'Paiement', 'Total HT', 'TVA', 'Total TTC', 'Rendu (retours)', 'Statut', 'Envoi'],
       ...rows.map(({ data: r, status, refunded }) => [
-        r.sale.number, receiptDate(r.sale.created_at, TZ), r.customer ?? 'Client de passage', r.cashier, methodsOf(r),
+        r.sale.number, localDateTime(r.sale.created_at, TZ).date, localDateTime(r.sale.created_at, TZ).time,
+        r.customer ?? 'Client de passage', r.cashier, methodsOf(r),
         csvMad(r.sale.totals.ht), csvMad(r.sale.totals.tva), csvMad(r.sale.totals.ttc), csvMad(refunded),
         r.sale.status === 'cancelled' ? 'Annulée' : 'Encaissée', SEND_LABELS[status.kind],
       ]),

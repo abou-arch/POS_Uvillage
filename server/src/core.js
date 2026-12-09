@@ -27,78 +27,38 @@ export function publicStore(db, s) {
     closing_difference_threshold: s.closing_difference_threshold,
     cashier_max_discount_percent: s.cashier_max_discount_percent,
     cashier_max_discount: s.cashier_max_discount,
+    allow_out_of_stock: s.allow_out_of_stock === 1, // contrat 0.11
     registers: all(db, 'SELECT id, name FROM registers WHERE store_id = ? AND active = 1 ORDER BY name, id', s.id),
   };
 }
 
-/**
- * Mouvement de stock : la quantité du magasin change de `delta` millièmes, le mouvement est tracé, et l'article est
- * marqué modifié (la caisse reçoit le nouveau stock à sa prochaine synchro, `updated_since`). Renvoie le nouveau stock.
- */
 let stockHook = null;
 /** Fonction appelée dans la foulée de chaque mouvement de stock (même transaction) : sert à la connexion BreakLine. */
-export const setStockHook = (fn) => {
-  stockHook = fn;
-};
+export const setStockHook = (fn) => { stockHook = fn; };
+
+let productHook = null;
+/** Fonction appelée après la création d'un article (caisse ou back-office) : sert à l'envoyer à BreakLine. */
+export const setProductHook = (fn) => { productHook = fn; };
+/** À appeler juste après l'INSERT d'un article. `online` : proposé en précommande sur BreakLine. */
+export const productCreated = (db, productId, { online = true } = {}) => productHook?.(db, productId, { online });
 
 /**
  * Mouvement de stock : la quantité du magasin change de `delta` millièmes, le mouvement est tracé, et l'article est
  * marqué modifié (la caisse reçoit le nouveau stock à sa prochaine synchro, `updated_since`). Renvoie le nouveau stock.
  * `external` : le mouvement vient d'une synchro (BreakLine), il ne doit pas être renvoyé à son origine.
  */
-export function moveStock(
-  db,
-  {
-    productId,
-    storeId,
-    delta,
-    kind,
-    refId = null,
-    note = null,
-    userId = null,
-    at = nowIso(),
-    external = false,
-  },
-) {
+export function moveStock(db, { productId, storeId, delta, kind, refId = null, note = null, userId = null, at = nowIso(), external = false }) {
   if (delta === 0) return null;
-  const product = get(db, "SELECT id FROM products WHERE id = ?", productId);
+  const product = get(db, 'SELECT id FROM products WHERE id = ?', productId);
   if (!product) return null; // article inconnu (supprimé depuis une vente hors ligne) : rien à bouger
   const moveId = randomUUID();
-  run(
-    db,
-    `INSERT INTO stock (product_id, store_id, quantity) VALUES (?, ?, ?)
-    ON CONFLICT(product_id, store_id) DO UPDATE SET quantity = quantity + excluded.quantity`,
-    productId,
-    storeId,
-    delta,
-  );
-  run(
-    db,
-    `INSERT INTO stock_moves (id, product_id, store_id, delta, kind, ref_id, note, user_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    moveId,
-    productId,
-    storeId,
-    delta,
-    kind,
-    refId,
-    note,
-    userId,
-    at,
-  );
-  run(
-    db,
-    "UPDATE products SET updated_at = ? WHERE id = ?",
-    stampNow(),
-    productId,
-  );
+  run(db, `INSERT INTO stock (product_id, store_id, quantity) VALUES (?, ?, ?)
+    ON CONFLICT(product_id, store_id) DO UPDATE SET quantity = quantity + excluded.quantity`, productId, storeId, delta);
+  run(db, `INSERT INTO stock_moves (id, product_id, store_id, delta, kind, ref_id, note, user_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, moveId, productId, storeId, delta, kind, refId, note, userId, at);
+  run(db, 'UPDATE products SET updated_at = ? WHERE id = ?', stampNow(), productId);
   if (!external) stockHook?.(db, { moveId, productId, storeId, delta, kind });
-  return get(
-    db,
-    "SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?",
-    productId,
-    storeId,
-  ).quantity;
+  return get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', productId, storeId).quantity;
 }
 
 /** Article tel que la caisse le reçoit (§3), avec le stock du magasin demandé. */

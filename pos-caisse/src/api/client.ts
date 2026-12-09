@@ -1,8 +1,9 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, Brand, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer, CustomerPayment, Product,
-  Refund, Sale, SaleLookup,
+  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer,
+  CustomerPayment, Product, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
+import type { NewProduct } from '../state/newProduct';
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api';
 const TIMEOUT_MS = 10_000; // la caisse ne doit pas rester bloquée quand le réseau ne répond plus
@@ -12,11 +13,12 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 /**
  * En production, mot de passe et token ne circulent qu'en HTTPS : sur le Wi-Fi d'un magasin, du HTTP se lit
  * en clair. Seule exception : une API sur le poste lui-même (essais avec la fausse API). Renvoie le problème, ou null.
+ * Une adresse commençant par « / » (ex. /api) vise le serveur qui sert la page : elle est jugée avec l'origine de la page.
  */
-export function apiUrlProblem(base: string, production: boolean): string | null {
+export function apiUrlProblem(base: string, production: boolean, pageOrigin = globalThis.location?.origin): string | null {
   let url: URL;
   try {
-    url = new URL(base);
+    url = base.startsWith('/') ? new URL(base, pageOrigin ?? 'http://localhost') : new URL(base);
   } catch {
     return `Adresse de l’API invalide (VITE_API_URL = « ${base} »).`;
   }
@@ -76,6 +78,21 @@ export const api = {
   brands: () => request<Brand[]>('/brands'),
   products: (storeId: string, updatedSince?: string) =>
     request<Product[]>(`/products?store_id=${encodeURIComponent(storeId)}${updatedSince ? `&updated_since=${encodeURIComponent(updatedSince)}` : ''}`),
+  /** Nouvel article créé à la caisse (contrat 0.9) : l'API donne le code IT suivant ; stock 0. */
+  createProduct: (p: NewProduct) => request<Product>('/products', { method: 'POST', body: JSON.stringify(p) }),
+  /** Code scanné absent du catalogue de la caisse : article du serveur, article BreakLine ou fiche proposée. */
+  lookupBarcode: (storeId: string, code: string, signal?: AbortSignal) =>
+    request<BarcodeLookup>(`/products/lookup?store_id=${encodeURIComponent(storeId)}&barcode=${encodeURIComponent(code)}`, { signal }),
+  /** Associe un code scanné à un article qui n'en a pas encore (articles repris de Falcon). */
+  setBarcode: (productId: string, storeId: string, barcode: string) =>
+    request<Product>(`/products/${encodeURIComponent(productId)}/barcode`, {
+      method: 'PUT', body: JSON.stringify({ store_id: storeId, barcode }),
+    }),
+  /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
+  breaklineOrder: (storeId: string, code: string) =>
+    request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
+  /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
+  storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>
     request<Customer>('/customers', { method: 'POST', body: JSON.stringify(c) }),

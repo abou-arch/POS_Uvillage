@@ -19,7 +19,7 @@ const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
 let counter = 0;
 function sale(quantity = 1, productId = 'p_1'): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines: [{ product_id: productId, name: 'PAIN', unit: Number.isInteger(quantity) ? 'unit' : 'kg', quantity, unit_price_ttc: 150, discount: 0, tva_rate: 0, stock: 99 }] },
     storeId: 'st_2', registerId: 'reg_3', sessionId: '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f', cashierId: 'u_2',
     payments: [{ method: 'cash', amount: Math.round(quantity * 150) }], amountReceived: Math.round(quantity * 150),
@@ -77,7 +77,7 @@ function paymentOp(amount = 2000): OutboxItem & { kind: 'customer_payment' } {
 }
 function closeOp(sessionId = SESSION): OutboxItem & { closing: CashSessionClosing } {
   const closing = buildClosing({
-    counted: { cash: 56000, card: 8000, mobile: 0 }, expected: { cash: 57000, card: 8000, mobile: 0 }, cashCount: null,
+    counted: { cash: 56000, card: 8000, mobile: 0, qr: 0 }, expected: { cash: 57000, card: 8000, mobile: 0, qr: 0 }, cashCount: null,
     note: 'Erreur de rendu', role: 'cashier', threshold: 2000, closedBy: 'u_2', now,
   });
   return { kind: 'session_close', id: closeKey(sessionId), session_id: sessionId, closing, error: null };

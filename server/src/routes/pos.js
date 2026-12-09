@@ -3,16 +3,62 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/totals.js';
+import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
+import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
 import {
-  approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, publicProduct, requireStore,
+  approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
-import { all, get, nowIso, run, toMilli, tx } from '../db.js';
+import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
+import { nextProductCode, productFields } from './admin.js';
+import { newId } from './common.js';
 import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
   round3, sumOf,
 } from '../validate.js';
 
-const COUNTED_METHODS = ['cash', 'card', 'mobile']; // le crédit n'est pas de l'argent reçu (§9)
+const LOOKUP_TIMEOUT_MS = 6_000;
+const LOOKUP_TTL_MS = 3_600_000;
+const LOOKUP_CACHE_SIZE = 500;
+const lookupCache = new Map(); // code → { at, value } : un même code n'est demandé à BreakLine qu'une fois par heure
+
+const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const httpsUrl = (v) => (typeof v === 'string' && v.length <= 500 && /^https:\/\/\S+$/.test(v) ? v : null);
+
+/** Ce que BreakLine sait d'un code : { breakline_item, suggestion }, valeurs nettoyées. null partout si pas de réponse. */
+async function remoteLookup(bridge, code) {
+  const cached = lookupCache.get(code);
+  if (cached && Date.now() - cached.at < LOOKUP_TTL_MS) return cached.value;
+  let data;
+  try {
+    data = await Promise.race([
+      bridge.lookup(code),
+      new Promise((_, reject) => { setTimeout(() => reject(new Error('délai dépassé')), LOOKUP_TIMEOUT_MS).unref?.(); }),
+    ]);
+  } catch {
+    return { breakline_item: null, suggestion: null }; // BreakLine lent ou injoignable : pas de suggestion, c'est tout
+  }
+  const item = data?.item;
+  const s = data?.suggestion;
+  const value = {
+    breakline_item: item && text(item.name, 255) ? { name: text(item.name, 255), price: text(String(item.price ?? ''), 20) } : null,
+    suggestion: s && text(s.name, 255) ? {
+      name: text(s.name, 120), // longueur d'un nom d'article du POS
+      brand: text(s.brand, 100),
+      quantity: text(s.quantity, 50),
+      image_url: httpsUrl(s.image_url),
+      category_hint: text(s.category_hint, 100),
+      source: text(s.source, 40),
+    } : null,
+  };
+  if (value.breakline_item) bridge.sync(); // l'article BreakLine arrive à la caisse sans attendre la synchro suivante
+  lookupCache.set(code, { at: Date.now(), value });
+  if (lookupCache.size > LOOKUP_CACHE_SIZE) lookupCache.delete(lookupCache.keys().next().value);
+  return value;
+}
+
+const COUNTED_METHODS = ['cash', 'card', 'mobile', 'qr'];
+// Une caisse pas encore mise à jour (ou une clôture en attente hors ligne) n'envoie pas de comptage QR.
+const REQUIRED_COUNTS = ['cash', 'card', 'mobile']; // le crédit n'est pas de l'argent reçu (§9)
 
 export function posRoutes(db) {
   const r = Router();
@@ -35,6 +81,137 @@ export function posRoutes(db) {
     res.json(rows.map(publicProduct));
   });
 
+  // Nouvel article créé à la caisse (caissier compris) : même contrôle que le back-office, code IT suivant si absent.
+  r.post('/products', (req, res) => {
+    const b = req.body ?? {};
+    const storeId = String(b.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const fields = productFields(db, { ...b, code: b.code || nextProductCode(db) });
+    if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
+    const id = newId('p');
+    tx(db, () => {
+      run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
+        stock_alert, expiry_date, active, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, stampNow(), nowIso());
+      productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
+    });
+    res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
+  });
+
+  // Code scanné inconnu de la caisse (contrat 0.10) : l'article actif qui le porte (catalogue de la caisse en retard),
+  // sinon ce que BreakLine en sait (article BreakLine pas encore reçu, fiche proposée : nom, photo, catégorie).
+  // BreakLine lent ou injoignable : réponse sans suggestion, jamais d'erreur ni d'attente de plus de 6 s.
+  r.get('/products/lookup', async (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const scanned = normalizeBarcode(req.query.barcode);
+    if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
+    if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
+    const code = scanned.code;
+    const local = get(db, `SELECT p.*, s.quantity AS stock FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+      WHERE lower(p.barcode) = lower(?) AND p.active = 1`, storeId, code);
+    const bridge = currentBreakline();
+    const body = { code, item: local ? publicProduct(local) : null, breakline_item: null, suggestion: null, breakline_enabled: Boolean(bridge) };
+    if (local || !bridge) return res.json(body);
+    const remote = await remoteLookup(bridge, code);
+    res.json({ ...body, ...remote });
+  });
+
+  // Retrait d'une précommande BreakLine : le caissier saisit (ou scanne) le code du client, la commande arrive prête à
+  // encaisser, au prix payé par le client. À l'encaissement, le stock réservé n'est pas décompté une seconde fois et
+  // BreakLine termine la commande (voir reservePickup dans breakline.js).
+  r.get('/breakline/orders/:code', async (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const code = String(req.params.code ?? '').trim().toUpperCase().replace(/^#/, '');
+    if (!ORDER_CODE.test(code)) fail(400, 'INVALID_ORDER_CODE', 'Code de commande invalide (6 caractères)');
+    const bridge = currentBreakline();
+    if (!bridge) fail(503, 'BREAKLINE_DISABLED', 'Ce serveur n’est pas relié à BreakLine');
+    if (storeId !== bridge.storeId) fail(422, 'BREAKLINE_OTHER_STORE', 'Les précommandes BreakLine se retirent au magasin relié');
+    const already = pickupSale(db, code);
+    if (already) fail(409, 'ORDER_ALREADY_COLLECTED', `Commande ${code} déjà encaissée (ticket ${already})`, { sale_number: already });
+    let order;
+    try {
+      order = await bridge.order(code);
+    } catch (e) {
+      if (e?.status === 404) fail(404, 'ORDER_NOT_FOUND', `Aucune commande ${code} sur BreakLine`);
+      fail(503, 'BREAKLINE_UNREACHABLE', 'BreakLine ne répond pas : réessayez dans un instant');
+    }
+    if (order?.status === 'completed') fail(409, 'ORDER_COMPLETED', `Commande ${code} déjà retirée (terminée sur BreakLine)`);
+    const lines = [];
+    const missing = [];
+    for (const l of Array.isArray(order?.lines) ? order.lines : []) {
+      // Échange B2B (0.12) : l'item_id est l'id de l'article au POS (pos_ref chez BreakLine), quelle que soit son origine.
+      const local = typeof l?.item_id === 'string' ? get(db, `SELECT p.*, s.quantity AS stock FROM products p
+        LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+        WHERE p.id = ? AND (? = 1 OR p.source IN ('breakline', 'linked'))`, storeId, l.item_id, bridge.mode === 'mirror' ? 1 : 0) : null;
+      const price = priceToCents(l?.unit_price);
+      if (!local || price === null || !Number.isInteger(l.quantity) || l.quantity < 1) {
+        missing.push(text(l?.name, 120) ?? '?');
+        continue;
+      }
+      lines.push({ product: publicProduct(local), quantity: l.quantity, unit_price_ttc: price });
+    }
+    if (missing.length || lines.length === 0) {
+      bridge.sync(); // l'article vient d'être créé sur BreakLine : il arrive à la caisse sans attendre la synchro suivante
+      fail(409, 'ORDER_ITEMS_NOT_SYNCED', `Articles pas encore reçus de BreakLine (${missing.join(', ')}) : réessayez dans quelques secondes`,
+        { missing });
+    }
+    // Livraison en chambre (0.12) : frais ajoutés aux frais du ticket ; la caisse encaisse sur le compte du livreur,
+    // réglé quand il revient avec l'argent (paiement de compte client).
+    const deliveryFee = order.fulfillment === 'delivery' ? (priceToCents(order.delivery_fee) ?? 0) : 0;
+    const d = order.delivery && typeof order.delivery === 'object' ? order.delivery : null;
+    const notes = [];
+    if (order.status === 'cancelled') notes.push('Commande annulée ou expirée sur BreakLine : elle sera quand même terminée et son stock repris.');
+    if (order.fulfillment === 'delivery') {
+      const where = [text(d?.building, 60), d?.room ? `ch. ${text(d.room, 20)}` : null].filter(Boolean).join(', ');
+      const courier = text(d?.courier, 120);
+      notes.push(`Livraison${where ? ` ${where}` : ''}${courier ? ` par ${courier}` : ''} : frais ${(deliveryFee / 100).toFixed(2)} DH inclus.`
+        + ' Encaissez sur le compte client du livreur (il règle au retour).');
+    }
+    res.json({
+      code,
+      status: order.status,
+      customer: text(order.customer, 120),
+      slot: order.slot ?? null,
+      total_ttc: priceToCents(order.total),
+      warning: notes.length ? notes.join(' ') : null,
+      delivery_fee_ttc: deliveryFee,
+      lines,
+    });
+  });
+
+  // Associer un code scanné à un article qui n'en a pas encore (articles repris de Falcon : importés sans code-barres).
+  // Un caissier ne remplace jamais un code existant : cela se fait au back-office.
+  r.put('/products/:id/barcode', (req, res) => {
+    const b = req.body ?? {};
+    const storeId = String(b.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const scanned = normalizeBarcode(b.barcode);
+    if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
+    if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
+    const p = get(db, 'SELECT * FROM products WHERE id = ? AND active = 1', req.params.id);
+    if (!p) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (p.barcode) fail(409, 'BARCODE_ALREADY_SET', 'Cet article a déjà un code-barres : modifiez-le au back-office');
+    const other = get(db, 'SELECT name FROM products WHERE lower(barcode) = lower(?) AND id <> ? AND active = 1', scanned.code, p.id);
+    if (other) fail(409, 'BARCODE_TAKEN', `Code-barres déjà utilisé par « ${other.name} »`);
+    run(db, 'UPDATE products SET barcode = ?, updated_at = ? WHERE id = ?', scanned.code, stampNow(), p.id);
+    console.info(`Code-barres ${scanned.code} associé à ${p.code} (${p.name}) par ${req.user.username}.`);
+    const row = get(db, `SELECT p.*, s.quantity AS stock FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, p.id);
+    res.json({
+      ...publicProduct(row),
+      // BreakLine n'a pas de route pour changer le code d'un article existant : il le garde de son côté (voir README).
+      ...(p.source ? { breakline_note: 'Code enregistré à la caisse seulement : ajoutez-le aussi dans BreakLine.' } : {}),
+    });
+  });
+
   r.get('/stores/:id/approvers', (req, res) => {
     requireStore(req, req.params.id);
     const rows = all(db, `SELECT u.id, u.name, u.role, u.pin_hash FROM users u
@@ -42,6 +219,15 @@ export function posRoutes(db) {
       AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_stores us WHERE us.user_id = u.id AND us.store_id = ?))
       ORDER BY u.name`, req.params.id);
     res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash) })) });
+  });
+
+  // Réglages du magasin relus à chaque synchro (contrat 0.11) : un changement fait au back-office arrive à la
+  // caisse sans reconnexion.
+  r.get('/stores/:id/settings', (req, res) => {
+    requireStore(req, req.params.id);
+    const store = get(db, 'SELECT allow_out_of_stock FROM stores WHERE id = ?', req.params.id);
+    if (!store) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1 });
   });
 
   r.get('/stores/:id/barcode-rules', (req, res) => {
@@ -58,7 +244,7 @@ export function posRoutes(db) {
     const like = `%${q.replace(/[%_]/g, '')}%`;
     const digits = q.replace(/\D/g, '');
     const local = /^0[5-7]/.test(digits) ? `212${digits.slice(1)}` : digits; // 06… retrouve +2126…
-    const rows = all(db, `SELECT id, name, phone, matricule FROM customers
+    const rows = all(db, `SELECT id, name, phone, matricule, discount_percent FROM customers
       WHERE lower(name) LIKE ? OR (? <> '' AND (replace(phone, '+', '') LIKE ? OR replace(phone, '+', '') LIKE ? OR matricule LIKE ?))
       ORDER BY name LIMIT 20`, like, digits, `%${digits}%`, `%${local}%`, `%${digits}%`);
     res.json(rows.map((c) => ({ ...c, balance: customerBalance(db, c.id) }))); // 0.8 : reste dû (§4)
@@ -67,13 +253,15 @@ export function posRoutes(db) {
   r.post('/customers', (req, res) => {
     const b = req.body ?? {};
     if (b.id !== undefined && !isUuid(b.id)) fail(400, 'INVALID_DATA', 'id invalide');
-    const known = b.id ? get(db, 'SELECT id, name, phone, matricule FROM customers WHERE id = ?', b.id) : null;
+    const known = b.id ? get(db, 'SELECT id, name, phone, matricule, discount_percent FROM customers WHERE id = ?', b.id) : null;
     if (known) return res.status(200).json({ ...known, balance: customerBalance(db, known.id) });
     const customer = customerFields(b);
+    // Client spécial : seul un responsable (le propriétaire) fixe une remise.
+    if (customer.discount_percent !== null && !isResponsible(req.user.role)) fail(403, 'FORBIDDEN', 'Seul un responsable crée un client spécial');
     const id = b.id ?? randomUUID();
     const now = nowIso();
-    run(db, 'INSERT INTO customers (id, name, phone, matricule, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      id, customer.name, customer.phone, customer.matricule, now, now);
+    run(db, 'INSERT INTO customers (id, name, phone, matricule, discount_percent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id, customer.name, customer.phone, customer.matricule, customer.discount_percent, now, now);
     res.status(201).json({ id, ...customer, balance: 0 });
   });
 
@@ -128,8 +316,14 @@ export function posRoutes(db) {
       && s.totals && ['ht', 'tva', 'ttc'].every((k) => isInt(s.totals[k], 0))
       && Array.isArray(s.payments) && s.payments.every((p) => p && METHODS.includes(p.method) && isInt(p.amount, 1))
       && isInt(s.amount_received, 0) && isInt(s.change_given, 0) && typeof s.send_sms === 'boolean'
-      && (s.status === undefined || s.status === 'completed');
+      && (s.status === undefined || s.status === 'completed')
+      && (s.breakline_order === undefined || s.breakline_order === null || validPickup(s.breakline_order));
   }
+
+  /** Retrait d'une précommande BreakLine encaissé par cette vente : le code et les lignes de la commande. */
+  const validPickup = (o) => typeof o === 'object' && ORDER_CODE.test(o.code ?? '')
+    && Array.isArray(o.lines) && o.lines.length <= 500
+    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9));
 
   /** Une vente (création idempotente). Renvoie { status, body } au format du contrat. */
   function createSale(req, s) {
@@ -151,11 +345,15 @@ export function posRoutes(db) {
     if (paid > s.totals.ttc || (credit && !s.customer_id)) return body(422, 'PAYMENTS_MISMATCH', 'Paiements incohérents', { paid });
     // Prix contrôlés (proposition 2) : un prix différent du catalogue est accepté (prix changé pendant une coupure,
     // vente en attente) mais signalé au back-office.
+    // Retrait d'une précommande : le prix payé est celui de la commande (figé chez BreakLine), pas un écart.
+    const orderPrice = new Map((s.breakline_order?.lines ?? []).map((l) => [l.product_id, l.unit_price_ttc]));
     const priceWarning = s.lines.some((l) => {
       const p = get(db, 'SELECT price_ttc FROM products WHERE id = ?', l.product_id);
-      return !p || p.price_ttc !== l.unit_price_ttc;
+      return !p || (p.price_ttc !== l.unit_price_ttc && orderPrice.get(l.product_id) !== l.unit_price_ttc);
     }) ? 1 : 0;
     const sessionClosed = session.status === 'closed' ? 1 : 0;
+    const bridge = currentBreakline();
+    const pickup = Boolean(s.breakline_order && bridge && s.store_id === bridge.storeId);
     let stockWarning = false;
     tx(db, () => {
       // Le reste dû du client = paiements à crédit + ce qui n'est pas payé.
@@ -165,11 +363,27 @@ export function posRoutes(db) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`,
       s.id, s.number, s.store_id, s.register_id, s.session_id, s.cashier_id, s.customer_id, s.created_at, s.totals.ttc, due,
       JSON.stringify({ ...s, status: 'completed' }), sessionClosed, approvalWarning(db, s.approved_by, s.store_id), priceWarning, nowIso());
-      for (const l of s.lines) {
-        const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: -toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
-        if (left !== null && left < 0) stockWarning = true;
-      }
+      // Ancien mode : pièces déjà réservées par la précommande chez BreakLine, jamais décomptées une seconde fois.
+      // Miroir (0.12) : le stock du POS est celui de l'étagère, les articles retirés en sortent comme toute vente
+      // (BreakLine retire la commande de ses réservations au « collect »).
+      const reservedByOrder = pickup ? reservePickup(db, s, { mirror: bridge?.mode === 'mirror' }) : new Map();
+      const reserved = bridge?.mode === 'mirror' ? new Map() : reservedByOrder;
+      s.lines.forEach((l, index) => {
+        const covered = Math.min(reserved.get(l.product_id) ?? 0, toMilli(l.quantity));
+        if (covered) reserved.set(l.product_id, reserved.get(l.product_id) - covered);
+        const left = moveStock(db, { productId: l.product_id, storeId: s.store_id, delta: covered - toMilli(l.quantity), kind: 'sale', refId: s.id, userId: s.cashier_id });
+        const negative = left !== null && left < 0;
+        if (negative) stockWarning = true;
+        // Vente hors stock (contrat 0.11) : jamais refusée, elle a eu lieu ; signalée pour être régularisée.
+        if (negative || l.sold_without_stock === true) {
+          run(db, `INSERT OR IGNORE INTO out_of_stock_lines (id, sale_id, line_index, product_id, store_id, quantity, stock_after,
+            flagged_by_pos, cashier_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `${s.id}:${index}`, s.id, index, l.product_id, s.store_id, toMilli(l.quantity), left, l.sold_without_stock === true ? 1 : 0,
+          s.cashier_id, s.created_at);
+        }
+      });
     });
+    if (pickup) bridge.schedule(); // BreakLine termine la commande tout de suite (ou dès qu'il est joignable)
     return { status: 201, body: { id: s.id, status: 'created', stock_warning: stockWarning, session_closed: sessionClosed === 1 } };
   }
 
@@ -206,6 +420,9 @@ export function posRoutes(db) {
       run(db, `UPDATE sales SET status = 'cancelled', cancelled_at = ?, cancelled_by = ?, cancel_approved_by = ?, doc = ? WHERE id = ?`,
         nowIso(), req.user.id, approvedBy, JSON.stringify({ ...sale, status: 'cancelled' }), row.id);
       for (const l of sale.lines) moveStock(db, { productId: l.product_id, storeId: row.store_id, delta: toMilli(l.quantity), kind: 'cancel', refId: row.id, userId: req.user.id });
+      // Vente annulée : ses lignes hors stock n'ont plus rien à régulariser (le stock est remis).
+      run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = 'Vente annulée'
+        WHERE sale_id = ? AND resolved_at IS NULL`, nowIso(), req.user.id, row.id);
     });
     res.json({ id: row.id, status: 'cancelled' });
   });
@@ -333,10 +550,10 @@ export function posRoutes(db) {
   });
 
   const isAmount = (method, v) => (method === 'cash' ? isInt(v, 0) : Number.isSafeInteger(v));
-  const validCounts = (counts) => Array.isArray(counts) && counts.length === COUNTED_METHODS.length
+  const validCounts = (counts) => Array.isArray(counts) && new Set(counts.map((c) => c?.method)).size === counts.length
     && counts.every((c) => c && COUNTED_METHODS.includes(c.method) && isAmount(c.method, c.expected) && isAmount(c.method, c.counted)
       && Number.isInteger(c.difference))
-    && COUNTED_METHODS.every((m) => counts.some((c) => c.method === m));
+    && REQUIRED_COUNTS.every((m) => counts.some((c) => c.method === m));
   const validCashCount = (lines) => lines === null || lines === undefined || (Array.isArray(lines)
     && lines.every((l) => l && isInt(l.value, 1) && isInt(l.quantity, 0)) && new Set(lines.map((l) => l.value)).size === lines.length);
 
@@ -375,7 +592,10 @@ export function customerFields(b) {
   if (phone !== null && !/^\+?\d{6,15}$/.test(phone)) fail(400, 'INVALID_DATA', 'Téléphone invalide');
   const matricule = b.matricule === null || b.matricule === undefined || b.matricule === '' ? null : String(b.matricule).trim();
   if (matricule !== null && !/^\d{1,15}$/.test(matricule)) fail(400, 'INVALID_DATA', 'Matricule invalide : chiffres seulement, 15 au plus');
-  return { name, phone, matricule };
+  const d = b.discount_percent;
+  const discount_percent = d === null || d === undefined || d === '' || d === 0 ? null : d;
+  if (discount_percent !== null && !isInt(discount_percent, 1, 100)) fail(400, 'INVALID_DATA', 'Remise du client : 1 à 100 %');
+  return { name, phone, matricule, discount_percent };
 }
 
 const SESSION_FIELDS = ['id', 'store_id', 'register_id', 'status', 'opened_by', 'opened_at', 'opening_cash', 'opening_note',
@@ -391,7 +611,7 @@ export function publicSession(s) {
  * + règlements de dettes + entrées − sorties ; carte et mobile de même, sans les mouvements.
  */
 export function expectedByMethod(db, session) {
-  const expected = { cash: session.opening_cash, card: 0, mobile: 0 };
+  const expected = { cash: session.opening_cash, card: 0, mobile: 0, qr: 0 };
   for (const row of all(db, `SELECT doc FROM sales WHERE session_id = ? AND status = 'completed'`, session.id)) {
     for (const p of parseDoc(row).payments) if (p.method in expected) expected[p.method] += p.amount;
   }

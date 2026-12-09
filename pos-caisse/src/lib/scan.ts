@@ -15,7 +15,8 @@ export function lookupScan(typed: string, products: Product[], rules: BarcodeRul
   const text = typed.trim();
   const value = text.toLowerCase();
   if (!value) return null;
-  const exact = products.find((p) => p.barcode === value || p.code.toLowerCase() === value);
+  // Sans tenir compte de la casse : un QR code ou un code maison peut contenir des lettres.
+  const exact = products.find((p) => p.barcode?.toLowerCase() === value || p.code.toLowerCase() === value);
   if (exact) return { kind: 'product', product: exact };
   const scale = readScaleBarcode(value, rules, products);
   if (scale) return 'error' in scale ? { kind: 'error', message: scale.error } : { kind: 'weighed', ...scale };

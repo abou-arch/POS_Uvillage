@@ -33,7 +33,7 @@ describe('accès', () => {
 describe('catalogue', () => {
   let created;
   test('création d’un article : code unique, TVA de la liste, prix en centimes', async () => {
-    const body = { code: 'IT0500', barcode: '6119999999991', name: 'Jus d’orange 1L', category_id: 'cat_1', price_ttc: 1200, cost_price: 800,
+    const body = { code: 'IT0500', barcode: '6119999999999', name: 'Jus d’orange 1L', category_id: 'cat_1', price_ttc: 1200, cost_price: 800,
       tva_rate: 20, unit: 'unit', stock_alert: 6 };
     const res = await manager.post('/admin/products', body);
     assert.equal(res.status, 201);

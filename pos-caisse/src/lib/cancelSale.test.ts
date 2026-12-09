@@ -14,7 +14,7 @@ const line = (product_id: string, quantity: number, unit_price_ttc: number): Car
 let counter = 0;
 function sale(payments: Payment[], sessionId = SESSION, lines = [line('p_1', 2, 1000)]): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines, customer: { id: 'c_1', name: 'Ahmed', phone: null, matricule: null } },
     storeId: 'st_2', registerId: 'reg_3', sessionId, cashierId: 'u_2', payments,
     amountReceived: payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0),
@@ -68,7 +68,7 @@ describe('annulation d’une vente à la caisse (§5, contrat 0.8)', () => {
   it('une vente annulée ne compte ni dans les attendus ni dans le rapport : elle est seulement dénombrée', () => {
     const kept = sale([{ method: 'cash', amount: 2000 }]);
     const cancelled = { ...sale([{ method: 'card', amount: 2000 }]), status: 'cancelled' as const };
-    expect(expectedByMethod(10000, [kept, cancelled], [])).toEqual({ cash: 12000, card: 0, mobile: 0 });
+    expect(expectedByMethod(10000, [kept, cancelled], [])).toEqual({ cash: 12000, card: 0, mobile: 0, qr: 0 });
     const report = sessionReport({ opening_cash: 10000, counts: null }, [kept, cancelled], []);
     expect(report.salesCount).toBe(1);
     expect(report.totals.ttc).toBe(2000);

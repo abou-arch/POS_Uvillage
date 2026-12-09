@@ -3,10 +3,13 @@
 
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:4100/api'
 
-/** Adresse de l'API refusée : https obligatoire hors du poste de développement. */
-export function apiUrlProblem(url = API_URL): string | null {
+/**
+ * Adresse de l'API refusée : https obligatoire hors du poste de développement.
+ * Une adresse commençant par « / » (ex. /api) vise le serveur qui sert la page : jugée avec l'origine de la page.
+ */
+export function apiUrlProblem(url = API_URL, pageOrigin = globalThis.location?.origin): string | null {
   try {
-    const u = new URL(url)
+    const u = url.startsWith('/') ? new URL(url, pageOrigin ?? 'http://localhost') : new URL(url)
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
     if (u.protocol !== 'https:' && !local) return 'L’adresse de l’API doit être en https.'
     return null

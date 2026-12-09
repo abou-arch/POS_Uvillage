@@ -2,7 +2,7 @@
 
 export type Role = 'admin' | 'manager' | 'cashier'
 export type Unit = 'unit' | 'kg'
-export type Method = 'cash' | 'card' | 'mobile' | 'credit'
+export type Method = 'cash' | 'card' | 'mobile' | 'qr' | 'credit'
 
 export interface User { id: string; name: string; role: Role; username?: string }
 
@@ -11,8 +11,19 @@ export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer
 export interface Store {
   id: string; name: string; address: string; ice: string; active: boolean
   closing_difference_threshold: number; cashier_max_discount_percent: number | null; cashier_max_discount: number | null
+  /** Vente d'un article hors stock autorisée à la caisse (contrat 0.11). */
+  allow_out_of_stock: boolean
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
+
+/** Ligne vendue au-delà du stock, à régulariser (GET /api/admin/out-of-stock, contrat 0.11). Quantités en kg ou pièces. */
+export interface OutOfStockRow {
+  id: string; sale_id: string; sale_number: string; line_index: number; product_id: string; code: string; name: string; unit: Unit
+  store_id: string; store_name: string; quantity: number; stock_after: number | null; stock_now: number; flagged_by_pos: boolean
+  cashier_id: string; cashier_name: string; created_at: string; resolved_at: string | null; resolved_by_name: string | null
+  resolved_note: string | null
+}
+export interface OutOfStockList { total: number; rows: OutOfStockRow[] }
 export interface Settings { tva_rates: number[]; timezone: string }
 export interface Me { user: User; stores: Store[]; settings: Settings }
 
@@ -22,6 +33,18 @@ export interface Product {
   price_ttc: number; cost_price: number | null; tva_rate: number; unit: Unit; image_url: string | null
   stock_alert: number; expiry_date: string | null; active: boolean; updated_at: string
   stock_by_store: Record<string, number>; stock_total: number
+  /** BreakLine : 'breakline' (venu de BreakLine), 'linked' (créé au POS et relié), null (caisse seulement). */
+  source?: 'breakline' | 'linked' | null; breakline_id?: string | null
+}
+
+/** GET /admin/breakline/status : enabled false quand le serveur n'est pas relié à BreakLine (pas de BREAKLINE_URL). */
+export interface BreaklineStatus {
+  enabled: boolean; auth?: 'api_key' | 'account'; pending?: number; dropped?: number; products_pending?: number
+  products_dropped?: number; problem?: string | null; last_sync_at?: string | null
+}
+export interface BreaklineDropped {
+  products: { product_id: string; code: string | null; name: string | null; last_error: string | null; created_at: string }[]
+  movements: { key: string; item_id: string; name: string | null; delta: number; kind: string; last_error: string | null; created_at: string }[]
 }
 export interface Category { id: string; name: string; name_ar?: string | null; product_count: number }
 
@@ -67,13 +90,13 @@ export interface RefundRow {
   payments: Payment[]; approval_warning: boolean
 }
 
-export interface Count { method: 'cash' | 'card' | 'mobile'; expected: number; counted: number; difference: number }
+export interface Count { method: 'cash' | 'card' | 'mobile' | 'qr'; expected: number; counted: number; difference: number }
 export interface Session {
   id: string; store_id: string; register_id: string; status: 'open' | 'closed'; opened_by: string; opened_at: string
   opening_cash: number; opening_note: string | null; closed_by: string | null; closed_at: string | null
   counts: Count[] | null; closing_note: string | null; store_name: string | null; register_name: string | null
   opened_by_name: string | null; closed_by_name: string | null; forced: boolean; expected_mismatch: boolean
-  approval_warning: boolean; api_expected: Record<'cash' | 'card' | 'mobile', number> | null; difference: number | null
+  approval_warning: boolean; api_expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> | null; difference: number | null
 }
 export interface CashMovement {
   id: string; type: 'in' | 'out'; amount: number; reason: string; created_by_name: string | null; created_at: string
@@ -85,10 +108,11 @@ export interface SessionDetail extends Session {
 
 export interface Customer {
   id: string; name: string; phone: string | null; matricule: string | null; created_at: string
+  discount_percent: number | null // client spécial : remise en % sur tous ses tickets
   balance: number; sales_count: number; sales_ttc: number; last_sale_at: string | null
 }
 export interface CustomerPayment {
-  id: string; method: 'cash' | 'card' | 'mobile'; amount: number; note: string | null; user_name: string | null
+  id: string; method: 'cash' | 'card' | 'mobile' | 'qr'; amount: number; note: string | null; user_name: string | null
   store_name: string | null; created_at: string
 }
 export interface CustomerDetail {
@@ -110,11 +134,29 @@ export interface Report {
   by_day: { day: string; sales_count: number; sales_ttc: number; refunds_ttc: number }[]
   by_hour: { hour: number; sales_count: number; sales_ttc: number }[]
   by_method: { method: Method; sales: number; refunds: number; net: number }[]
-  by_product: { product_id: string; code: string; name: string; category_id: string | null; quantity: number; ttc: number; cost: number; margin: number }[]
-  by_category: { category_id: string | null; name: string; quantity: number; ttc: number }[]
+  by_product: { product_id: string; code: string; name: string; category_id: string | null; unit: Unit; quantity: number; ttc: number; cost: number; margin: number }[]
+  /** Pièces et kg comptés à part, jamais additionnés (0.11). */
+  by_category: { category_id: string | null; name: string; quantity_unit: number; quantity_kg: number; ttc: number }[]
   by_cashier: { user_id: string; name: string; sales_count: number; sales_ttc: number }[]
   by_store: { store_id: string; name: string; sales_count: number; sales_ttc: number; refunds_ttc: number }[]
   vat: { rate: number; ht: number; tva: number; ttc: number }[]
+}
+/** Ventes par article (GET /api/admin/reports/products, contrat 0.11). Quantités nettes des retours. */
+export interface ProductSalesTotals { ttc: number; quantity_unit: number; quantity_kg: number; tickets: number; products: number }
+export interface ProductSalesRow {
+  product_id: string; code: string; name: string; category_id: string | null; category_name: string | null; unit: Unit
+  quantity: number; sold_quantity: number; refunded_quantity: number; ttc: number; tickets: number
+  /** Part du CA de la période, pour mille. */
+  share: number
+  previous_quantity: number; previous_ttc: number
+}
+export interface ProductSales {
+  period: { from: string; to: string }
+  previous: { from: string; to: string; totals: ProductSalesTotals }
+  totals: ProductSalesTotals
+  rows: ProductSalesRow[]
+  /** Série par jour local de l'article choisi (product_id), sinon null. */
+  daily: { day: string; quantity: number; ttc: number }[] | null
 }
 export interface StockAlert {
   product_id: string; code: string; name: string; unit: Unit; stock_alert: number; store_id: string; store_name: string; stock: number
@@ -122,13 +164,13 @@ export interface StockAlert {
 export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
-  open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number }
+  open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number }
   customers_due: { count: number; total: number; top: Customer[] }
   overview: Overview
 }
 
-export const METHOD_LABELS: Record<Method, string> = { cash: 'Espèces', card: 'Carte', mobile: 'Mobile', credit: 'Crédit' }
+export const METHOD_LABELS: Record<Method, string> = { cash: 'Espèces', card: 'Carte', mobile: 'Mobile', qr: 'QR code', credit: 'Crédit' }
 export const ROLE_LABELS: Record<Role, string> = { admin: 'Administrateur', manager: 'Responsable', cashier: 'Caissier' }
 export const REASON_LABELS: Record<string, string> = {
   defective: 'Défectueux', cashier_error: 'Erreur de caisse', changed_mind: 'Changement d’avis', other: 'Autre',
@@ -182,3 +224,22 @@ export interface Overview {
   period: { purchases: number; expenses: number; expenses_by_category: { category: ExpenseCategory; amount: number; count: number }[] }
   recent_products: { id: string; code: string; name: string; price_ttc: number; unit: Unit; added_at: string }[]
 }
+
+// --- Inventaire (feuille de comptage) ------------------------------------------------------------------------------
+
+export type InventoryStatus = 'open' | 'validated' | 'cancelled'
+export interface Inventory {
+  id: string; store_id: string; store_name: string; name: string; category_id: string | null; category_name: string | null
+  status: InventoryStatus; zero_uncounted: boolean; created_by_name: string | null; created_at: string
+  closed_by_name: string | null; closed_at: string | null
+  /** Articles comptés, écarts, valeur des écarts au prix d'achat (centimes), écarts sans prix d'achat. */
+  counted: number; gaps: number; gap_value: number; missing_cost: number
+}
+export interface InventoryRow {
+  product_id: string; code: string; name: string; name_ar: string | null; unit: Unit; cost_price: number | null
+  /** Code-barres (null : article sans code, à associer pendant l'inventaire) ; breakline : article relié à BreakLine. */
+  barcode: string | null; breakline: boolean
+  category_name: string | null; active: boolean; stock: number
+  counted: number | null; expected: number | null; delta: number | null; counted_at: string | null; counted_by_name: string | null
+}
+export const INVENTORY_STATUS: Record<InventoryStatus, string> = { open: 'En cours', validated: 'Validé', cancelled: 'Annulé' }

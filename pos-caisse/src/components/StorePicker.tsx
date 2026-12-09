@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { TIME_ZONE } from '../config/store';
+import { hasLocalOpenSession, unknownServerSession } from '../db/cashSessions';
+import { receiptDate } from '../lib/receipt';
+import { registerStatuses, type RegisterStatus } from '../lib/registers';
 import { initialStore, onlyRegister } from '../state/session';
 import type { Auth, Store } from '../types';
 import { Avatar, Icon } from './ui';
@@ -11,6 +15,16 @@ export function StorePicker({ auth, onSelect, onLogout }: {
 }) {
   const [store, setStore] = useState<Store | null>(() => initialStore(auth.stores));
   const firstOpen = auth.stores.find((s) => s.registers.length > 0);
+  // Caisses ouvertes sur un autre poste : signalées et non proposées (§9), pour ne pas tomber sur un écran bloqué.
+  const [statuses, setStatuses] = useState<Record<string, RegisterStatus>>({});
+  useEffect(() => {
+    if (!store) return;
+    let cancelled = false;
+    void registerStatuses(store.registers.map((r) => r.id), unknownServerSession, hasLocalOpenSession).then((s) => { if (!cancelled) setStatuses(s); });
+    return () => { cancelled = true; };
+  }, [store]);
+  const busy = (id: string) => (statuses[id]?.kind === 'busy' ? statuses[id] as Extract<RegisterStatus, { kind: 'busy' }> : null);
+  const firstFree = store?.registers.find((r) => !busy(r.id));
 
   function pickStore(s: Store) {
     const register = onlyRegister(s);
@@ -36,14 +50,23 @@ export function StorePicker({ auth, onSelect, onLogout }: {
             </div>
             {store.registers.length === 0 && <p className="alert">Aucune caisse dans ce magasin.</p>}
             <div className="choices" key={store.id}>
-              {store.registers.map((r, i) => (
-                <button key={r.id} className="choice" autoFocus={i === 0} onClick={() => onSelect(store.id, r.id)}>
-                  <span className="choice-icon"><Icon name="register" /></span>
-                  <span className="choice-text"><strong>{r.name}</strong></span>
-                  <Icon name="chevronRight" />
-                </button>
-              ))}
+              {store.registers.map((r) => {
+                const taken = busy(r.id);
+                return (
+                  <button key={r.id} className="choice" autoFocus={r === firstFree} disabled={!!taken} onClick={() => onSelect(store.id, r.id)}>
+                    <span className="choice-icon"><Icon name="register" /></span>
+                    <span className="choice-text"><strong>{r.name}</strong>
+                      {taken && <span className="muted">Occupée : session ouverte sur un autre poste le {receiptDate(taken.openedAt, TIME_ZONE)}</span>}
+                    </span>
+                    <Icon name="chevronRight" />
+                  </button>
+                );
+              })}
             </div>
+            {store.registers.some((r) => busy(r.id)) && (
+              <p className="muted small">Une caisse occupée se libère quand sa session est clôturée : sur le poste qui l’a ouverte,
+                ou par un responsable dans le back-office (Sessions de caisse › Clôturer).</p>
+            )}
             {auth.stores.length > 1 && (
               <button className="link back" onClick={() => setStore(null)}><Icon name="chevronLeft" size={16} />Changer de magasin</button>
             )}

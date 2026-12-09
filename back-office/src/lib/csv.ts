@@ -1,12 +1,13 @@
 // Export CSV pour Excel (séparateur « ; », BOM UTF-8). Une cellule qui commence par = + - @ est neutralisée :
-// ouverte dans un tableur, elle ne doit pas s'exécuter comme une formule.
+// ouverte dans un tableur, elle ne doit pas s'exécuter comme une formule. Un simple nombre négatif (« -15,00 », un
+// retour) reste un nombre.
 
 export type Cell = string | number | null | undefined
 
 function cell(v: Cell): string {
   if (v === null || v === undefined) return ''
   let s = String(v)
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-\d+([.,]\d+)?$/.test(s)) s = `'${s}`
   return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

@@ -3,28 +3,79 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError, qs } from '../api/client'
 import { MOVE_LABELS, type Category, type Product, type StockMove, type Unit } from '../api/types'
+import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 
-type Status = 'all' | 'active' | 'inactive' | 'low'
+type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice'
+
+/** Code-barres accepté (EAN, QR code, code maison) ; la clé de contrôle d'un EAN est vérifiée par le serveur. */
+const barcodeShape = (v: string) => /^[\x21-\x7E]{3,128}$/.test(v.replace(/\s+/g, ''))
+
+/** Origine de l'article par rapport à BreakLine (site de précommande). */
+function SourceBadge({ p }: { p: Product }) {
+  if (p.source === 'breakline') return <Badge tone="blue">BreakLine</Badge>
+  if (p.source === 'linked') return <Badge tone="blue">Relié</Badge>
+  return <Badge>Caisse seulement</Badge>
+}
+
+/** Corps complet attendu par PUT /admin/products/:id, à partir d'un article déjà chargé. */
+const productBody = (p: Product, set: Partial<Product> = {}) => {
+  const x = { ...p, ...set }
+  return {
+    code: x.code, barcode: x.barcode, name: x.name, name_ar: x.name_ar, category_id: x.category_id, brand_id: x.brand_id, price_ttc: x.price_ttc,
+    cost_price: x.cost_price, tva_rate: x.tva_rate, unit: x.unit, stock_alert: x.stock_alert, expiry_date: x.expiry_date, image_url: x.image_url, active: x.active,
+  }
+}
 
 export function ProductsPage() {
-  const { storeId, me } = useApp()
+  const { storeId, me, notify } = useApp()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<Status>('active')
   const [category, setCategory] = useState('')
   const [creating, setCreating] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState(false)
+  const [prices, setPrices] = useState<Record<string, string>>({})
   const q = useDebounced(search)
+  const apiStatus = status === 'low' ? 'active' : status === 'noprice' ? 'all' : status
   const { data, error, loading, reload } = useLoad(
-    () => api.get<Product[]>(`/admin/products${qs({ search: q, status: status === 'low' ? 'active' : status, category_id: category })}`),
-    JSON.stringify([q, status, category]),
+    () => api.get<Product[]>(`/admin/products${qs({ search: q, status: apiStatus, category_id: category })}`),
+    JSON.stringify([q, apiStatus, category]),
   )
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
   const stockOf = (p: Product) => (storeId ? p.stock_by_store[storeId] ?? 0 : p.stock_total)
   const alertOf = (p: Product) => (storeId ? p.stock_alert : p.stock_alert * me.stores.length)
-  const rows = (data ?? []).filter((p) => status !== 'low' || stockOf(p) <= alertOf(p))
+  const rows = (data ?? []).filter((p) => (status !== 'low' || stockOf(p) <= alertOf(p)) && (status !== 'noprice' || p.price_ttc === 0))
+  const page = rows.slice(offset, offset + PAGE_SIZE)
+  const allOnPage = page.length > 0 && page.every((p) => selected.has(p.id))
+  const filterBy = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setOffset(0); setSelected(new Set()) }
+
+  function toggle(id: string) {
+    setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  }
+  function togglePage() {
+    setSelected((s) => { const n = new Set(s); page.forEach((p) => (allOnPage ? n.delete(p.id) : n.add(p.id))); return n })
+  }
+
+  // « Sans prix » : on saisit le prix dans la liste ; Entrée enregistre et rend l'article actif (proposé aux caisses).
+  async function savePrice(p: Product) {
+    const text = prices[p.id]?.trim()
+    if (!text) return
+    const price = parseMad(text)
+    if (price === null || price <= 0) { notify('Prix invalide : un montant en DH, 2 décimales au plus.', 'error'); return }
+    try {
+      await api.put<Product>(`/admin/products/${p.id}`, productBody(p, { price_ttc: price, active: true }))
+      setPrices((x) => { const { [p.id]: _done, ...rest } = x; return rest })
+      notify(`${p.code} : ${formatMad(price)}, article actif.`)
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Prix non enregistré.', 'error')
+    }
+  }
 
   function exportCsv() {
     downloadCsv('articles.csv', toCsv(
@@ -43,31 +94,48 @@ export function ProductsPage() {
           <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvel article</Button>
         </>} />
       <div className="toolbar">
-        <SearchInput value={search} onChange={setSearch} placeholder="Code, nom ou code-barres" />
-        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Catégorie">
+        <SearchInput value={search} onChange={filterBy(setSearch)} placeholder="Code, nom ou code-barres" />
+        <select value={category} onChange={(e) => filterBy(setCategory)(e.target.value)} aria-label="Catégorie">
           <option value="">Toutes les catégories</option>
           {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <div className="chips">
-          {([['active', 'Actifs'], ['low', 'Stock bas'], ['inactive', 'Inactifs'], ['all', 'Tous']] as const).map(([s, label]) => (
-            <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => setStatus(s)}>{label}</button>
+          {([['active', 'Actifs'], ['low', 'Stock bas'], ['noprice', 'Sans prix (0 DH)'], ['inactive', 'Inactifs'], ['all', 'Tous']] as const).map(([s, label]) => (
+            <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => filterBy(setStatus)(s)}>{label}</button>
           ))}
         </div>
       </div>
+      {status === 'noprice' && rows.length > 0 && <p className="notice"><Icon name="info" />Articles repris sans prix de vente : tapez le prix TTC puis Entrée.
+        L’article devient actif et part vers les caisses.</p>}
+      {selected.size > 0 && (
+        <div className="bulk-bar">
+          <strong>{plural(selected.size, 'article')} sélectionné{selected.size > 1 ? 's' : ''}</strong>
+          <Button small icon="edit" variant="primary" onClick={() => setBulk(true)}>Modifier la sélection</Button>
+          {/* Une catégorie entière (ex. « Légumes ») : filtrer la liste, puis tout sélectionner. */}
+          {selected.size < rows.length && (
+            <Button small onClick={() => setSelected(new Set(rows.map((p) => p.id)))}>Sélectionner les {rows.length} articles de la liste</Button>
+          )}
+          <Button small onClick={() => setSelected(new Set())}>Désélectionner</Button>
+        </div>
+      )}
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <Panel>
-        {!data ? loading && <Loading /> : rows.length === 0 ? <Empty>Aucun article trouvé.</Empty> : (
+        {!data ? loading && <Loading /> : rows.length === 0 ? <Empty>{status === 'noprice' ? 'Tous les articles ont un prix.' : 'Aucun article trouvé.'}</Empty> : (
           <div className="table-wrap">
             <table>
               <thead><tr>
+                <th className="pick"><input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Sélectionner la page" /></th>
                 <th>Code</th><th>Nom</th><th>Catégorie</th><th>Unité</th><th className="num">Stock</th><th className="num">Prix d’achat</th>
                 <th className="num">Prix de vente</th><th className="num">TVA</th><th>Statut</th>
               </tr></thead>
               <tbody>
-                {rows.map((p) => {
+                {page.map((p) => {
                   const stock = stockOf(p)
                   return (
                     <tr key={p.id} className={`clickable${p.active ? '' : ' inactive'}`} onClick={() => go(`/articles/${p.id}`)}>
+                      <td className="pick" onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Sélectionner ${p.code}`} />
+                      </td>
                       <td className="nowrap"><a href={`#/articles/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.code}</a><span className="sub">{p.barcode}</span></td>
                       <td>{p.name}{p.name_ar && <span className="sub" dir="rtl">{p.name_ar}</span>}</td>
                       <td>{p.category_name ?? <span className="muted">—</span>}</td>
@@ -75,9 +143,15 @@ export function ProductsPage() {
                       <td className="num">{stock <= 0 ? <Badge tone="red">{formatQuantity(stock, p.unit)}</Badge>
                         : stock <= alertOf(p) ? <Badge tone="amber">{formatQuantity(stock, p.unit)}</Badge> : formatQuantity(stock, p.unit)}</td>
                       <td className="num">{p.cost_price === null ? <span className="muted">—</span> : formatMad(p.cost_price)}</td>
-                      <td className="num">{formatMad(p.price_ttc)}{p.unit === 'kg' && <span className="sub">le kg</span>}</td>
+                      <td className="num" onClick={status === 'noprice' ? (e) => e.stopPropagation() : undefined}>
+                        {status === 'noprice' ? (
+                          <input className="price-input" value={prices[p.id] ?? ''} inputMode="decimal" placeholder="DH TTC" aria-label={`Prix de vente : ${p.name}`}
+                            onChange={(e) => setPrices((x) => ({ ...x, [p.id]: e.target.value }))}
+                            onKeyDown={(e) => { if (e.key === 'Enter') void savePrice(p) }} onBlur={() => void savePrice(p)} />
+                        ) : <>{formatMad(p.price_ttc)}{p.unit === 'kg' && <span className="sub">le kg</span>}</>}
+                      </td>
                       <td className="num">{p.tva_rate} %</td>
-                      <td>{p.active ? <Badge tone="green">Actif</Badge> : <Badge>Inactif</Badge>}</td>
+                      <td className="nowrap">{p.active ? <Badge tone="green">Actif</Badge> : <Badge>Inactif</Badge>} <SourceBadge p={p} /></td>
                     </tr>
                   )
                 })}
@@ -85,28 +159,117 @@ export function ProductsPage() {
             </table>
           </div>
         )}
+        <Pager offset={offset} total={rows.length} onChange={setOffset} />
       </Panel>
       {creating && <ProductForm onClose={() => setCreating(false)} onSaved={(p) => { setCreating(false); go(`/articles/${p.id}`) }} />}
+      {bulk && <BulkEdit ids={[...selected]} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSelected(new Set()); reload() }} />}
     </>
   )
 }
 
+const KEEP = '__keep'
+
+/** Modification groupée : seuls les champs changés (« ne pas changer » sinon) sont envoyés à POST /admin/products/bulk. */
+function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { me, notify } = useApp()
+  const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
+  const brands = useLoad(() => api.get<Category[]>('/admin/brands'), 'brands')
+  const [f, setF] = useState({ category_id: KEEP, brand_id: KEEP, tva_rate: KEEP, active: KEEP, unit: KEEP })
+  const [kgConfirmed, setKgConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const set: Record<string, unknown> = {}
+  if (f.category_id !== KEEP) set.category_id = f.category_id || null
+  if (f.brand_id !== KEEP) set.brand_id = f.brand_id || null
+  if (f.tva_rate !== KEEP) set.tva_rate = Number(f.tva_rate)
+  if (f.active !== KEEP) set.active = f.active === 'yes'
+  if (f.unit === 'kg') set.unit = 'kg'
+  const field = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) })
+
+  async function submit() {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api.post<{ updated: number }>('/admin/products/bulk', { ids, set })
+      notify(`${plural(res.updated, 'article')} modifié${res.updated > 1 ? 's' : ''}. Les caisses les recevront à leur prochaine synchronisation.`)
+      onDone()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Modification impossible.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={`Modifier ${plural(ids.length, 'article')}`} onClose={onClose} footer={<>
+      <Button onClick={onClose}>Annuler</Button>
+      <Button variant="primary" icon="check" busy={busy} disabled={Object.keys(set).length === 0 || (f.unit === 'kg' && !kgConfirmed)} onClick={submit}>Appliquer</Button>
+    </>}>
+      <div className="form">
+        <Field label="Catégorie">
+          <select {...field('category_id')}><option value={KEEP}>Ne pas changer</option><option value="">Aucune</option>
+            {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </Field>
+        <Field label="Marque">
+          <select {...field('brand_id')}><option value={KEEP}>Ne pas changer</option><option value="">Aucune</option>
+            {brands.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </Field>
+        <Field label="TVA">
+          <select {...field('tva_rate')}><option value={KEEP}>Ne pas changer</option>
+            {me.settings.tva_rates.map((r) => <option key={r} value={r}>{r} %</option>)}</select>
+        </Field>
+        <Field label="Statut" hint="Un article à 0 DH ne peut pas être activé : donnez-lui d’abord un prix.">
+          <select {...field('active')}><option value={KEEP}>Ne pas changer</option><option value="yes">Actif (proposé aux caisses)</option>
+            <option value="no">Inactif</option></select>
+        </Field>
+        <Field label="Vente" hint="Fruits, légumes, olives… : prix au kg, poids saisi à la caisse. Jamais envoyés à BreakLine (qui compte en pièces).">
+          <select {...field('unit')}><option value={KEEP}>Ne pas changer</option><option value="kg">Passer en vente au kg</option></select>
+        </Field>
+        {f.unit === 'kg' && (
+          <label className="check form-field wide">
+            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
+            Je confirme : le prix devient un prix au kg et le stock se compte en kg. Refusé pour un article déjà vendu à la pièce,
+            avec du stock ou relié à BreakLine (la raison s’affiche).
+          </label>
+        )}
+        {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
+      </div>
+    </Modal>
+  )
+}
+
 export function ProductPage({ id }: { id: string }) {
-  const { me, timeZone } = useApp()
+  const { me, timeZone, notify } = useApp()
+  const [sending, setSending] = useState(false)
   const { data, error, loading, reload } = useLoad(() => api.get<{ product: Product; moves: StockMove[] }>(`/admin/products/${encodeURIComponent(id)}`), id)
   const [editing, setEditing] = useState(false)
   if (error) return <><PageHeader title="Article" back="#/articles" /><ErrorBox error={error} onRetry={reload} /></>
   if (!data) return loading ? <Loading /> : null
   const p = data.product
+  // Article du POS, à la pièce : il peut partir vers BreakLine (proposé en précommande).
+  const sendable = !p.source && p.unit === 'unit' && p.active
+  async function sendToBreakline() {
+    setSending(true)
+    try {
+      await api.post(`/admin/products/${encodeURIComponent(p.id)}/breakline`, { is_online: true })
+      notify('Article en file : il apparaîtra dans BreakLine à la prochaine synchronisation.')
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Envoi impossible.', 'error')
+    } finally {
+      setSending(false)
+    }
+  }
   const margin = p.cost_price === null ? null : p.price_ttc - p.cost_price
   return (
     <>
       <PageHeader title={p.name} back="#/articles" subtitle={<>{p.code}{p.barcode && ` · ${p.barcode}`}{p.name_ar && <span dir="rtl"> · {p.name_ar}</span>}</>}
         actions={<>
+          {sendable && <Button icon="merge" busy={sending} onClick={sendToBreakline}>Envoyer vers BreakLine</Button>}
           <a className="btn" href={`#/stock`}><Icon name="box" />Mouvement de stock</a>
           <Button icon="edit" variant="primary" onClick={() => setEditing(true)}>Modifier</Button>
         </>} />
       {!p.active && <p className="notice"><Icon name="info" />Article inactif : les caisses ne le proposent plus.</p>}
+      {p.source && <p className="notice"><Icon name="info" />Article {p.source === 'linked' ? 'relié à' : 'venu de'} BreakLine : nom, prix,
+        catégorie et photo se modifient dans BreakLine (la synchronisation écraserait une modification faite ici).</p>}
       <div className="grid">
         <Panel title="Fiche">
           <dl className="kv">
@@ -118,6 +281,7 @@ export function ProductPage({ id }: { id: string }) {
             <dt>Unité</dt><dd>{p.unit === 'kg' ? 'Au poids (kg)' : 'À la pièce'}</dd>
             <dt>Seuil d’alerte</dt><dd>{formatQuantity(p.stock_alert, p.unit)}</dd>
             <dt>Péremption</dt><dd>{p.expiry_date ? p.expiry_date.split('-').reverse().join('/') : '—'}</dd>
+            <dt>BreakLine</dt><dd><SourceBadge p={p} /></dd>
             <dt>Modifié</dt><dd>{formatDateTime(p.updated_at, timeZone)}</dd>
           </dl>
         </Panel>
@@ -175,12 +339,17 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Article existant vendu à la pièce qui passe au kg : confirmation demandée (le serveur vérifie ventes et stock).
+  const [kgConfirmed, setKgConfirmed] = useState(false)
+  const toKg = product?.unit === 'unit' && f.unit === 'kg'
   const set = (k: keyof typeof f) => (v: string | boolean) => setF((x) => ({ ...x, [k]: v }))
+  const managed = !!product?.source // nom, prix, catégorie et photo viennent de BreakLine
+  const managedHint = managed ? 'Modifiable dans BreakLine.' : undefined
   const price = parseMad(f.price)
   const cost = f.cost.trim() ? parseMad(f.cost) : null
   const alert = /^\d{1,7}$/.test(f.stock_alert) ? Number(f.stock_alert) : null
   const invalid = !f.code.trim() || !f.name.trim() || price === null || (f.cost.trim() !== '' && cost === null) || alert === null
-    || (f.barcode.trim() !== '' && !/^\d{4,20}$/.test(f.barcode.trim()))
+    || (f.barcode.trim() !== '' && !barcodeShape(f.barcode)) || (toKg && !kgConfirmed)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -210,14 +379,14 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
     </>}>
       <form id="product-form" className="form" onSubmit={submit}>
         <Field label="Code article"><input value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" /></Field>
-        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN, 4 à 20 chiffres.'}
-          error={f.barcode.trim() && !/^\d{4,20}$/.test(f.barcode.trim()) ? '4 à 20 chiffres' : null}>
-          <input value={f.barcode} inputMode="numeric" maxLength={20} onChange={(e) => set('barcode')(e.target.value)} />
+        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN (clé de contrôle vérifiée) ou QR code.'}
+          error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide (3 à 128 caractères, sans accent)' : null}>
+          <input value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />
         </Field>
-        <Field label="Nom (français)" wide><input value={f.name} maxLength={120} required onChange={(e) => set('name')(e.target.value)} /></Field>
+        <Field label="Nom (français)" hint={managedHint} wide><input value={f.name} maxLength={120} required disabled={managed} onChange={(e) => set('name')(e.target.value)} /></Field>
         <Field label="Nom (arabe, facultatif)" wide><input dir="rtl" value={f.name_ar} maxLength={120} onChange={(e) => set('name_ar')(e.target.value)} /></Field>
-        <Field label="Catégorie">
-          <select value={f.category_id} onChange={(e) => set('category_id')(e.target.value)}>
+        <Field label="Catégorie" hint={managedHint}>
+          <select value={f.category_id} disabled={managed} onChange={(e) => set('category_id')(e.target.value)}>
             <option value="">—</option>{categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
@@ -231,8 +400,15 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
             <option value="unit">À la pièce</option><option value="kg">Au poids (kg)</option>
           </select>
         </Field>
-        <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
-          <input value={f.price} inputMode="decimal" required onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
+        {toKg && (
+          <label className="check form-field wide">
+            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
+            Je confirme le passage au kg : le prix devient un prix au kg et le stock se compte en kg. Possible seulement si
+            l’article n’a jamais été vendu à la pièce et n’a pas de stock ; sinon, créez un nouvel article au kg et désactivez celui-ci.
+          </label>
+        )}
+        <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
+          <input value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
         </Field>
         <Field label="Prix d’achat (DH, facultatif)" hint="Sert au calcul de la marge." error={f.cost.trim() && cost === null ? 'Montant invalide' : null}>
           <input value={f.cost} inputMode="decimal" onChange={(e) => set('cost')(e.target.value)} placeholder="0,00" />
@@ -246,7 +422,7 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
           <input value={f.stock_alert} inputMode="numeric" onChange={(e) => set('stock_alert')(e.target.value)} />
         </Field>
         <Field label="Date de péremption"><input type="date" value={f.expiry_date} onChange={(e) => set('expiry_date')(e.target.value)} /></Field>
-        <Field label="Photo (adresse https, facultatif)" wide><input type="url" value={f.image_url} maxLength={500} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
+        <Field label="Photo (adresse https, facultatif)" hint={managedHint} wide><input type="url" value={f.image_url} maxLength={500} disabled={managed} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
         <label className="check form-field wide"><span className="check"><input type="checkbox" checked={f.active} onChange={(e) => set('active')(e.target.checked)} />
           Actif (proposé aux caisses)</span></label>
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}

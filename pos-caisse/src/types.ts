@@ -15,8 +15,13 @@ export interface Store {
   closing_difference_threshold: number;
   cashier_max_discount_percent: number | null;
   cashier_max_discount: number | null;
+  /** Vente d'un article hors stock autorisée dans ce magasin (contrat 0.11) ; absent d'une API plus ancienne : non. */
+  allow_out_of_stock?: boolean;
   registers: Register[];
 }
+
+/** Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11). */
+export interface StoreSettings { allow_out_of_stock: boolean }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }
@@ -44,6 +49,24 @@ export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer
 export interface Category { id: string; name: string; name_ar: string | null }
 export interface Brand { id: string; name: string }
 
+/** Fiche proposée pour un code inconnu (Open Food Facts, via BreakLine) : tout est facultatif sauf le nom. */
+export interface BarcodeSuggestion {
+  name: string; image_url: string | null; category_hint: string | null; brand: string | null; quantity: string | null;
+}
+
+/**
+ * GET /api/products/lookup : ce que le serveur sait d'un code absent du catalogue de la caisse. item : l'article existe
+ * (catalogue de la caisse en retard) ; breakline_item : article BreakLine qui arrive à la prochaine synchro ;
+ * suggestion : fiche proposée pour le créer ; breakline_enabled : le serveur est relié à BreakLine.
+ */
+export interface BarcodeLookup {
+  code: string;
+  item: Product | null;
+  breakline_item: { name: string; price: string } | null;
+  suggestion: BarcodeSuggestion | null;
+  breakline_enabled: boolean;
+}
+
 export interface Product {
   id: string;
   code: string;
@@ -65,7 +88,10 @@ export interface Product {
 
 // matricule : identifiant universitaire du client (chiffres seulement).
 /** balance (contrat 0.8, §4) : reste dû d'après l'API, en centimes ; absent d'une API d'avant 0.8 et hors ligne. */
-export interface Customer { id: string; name: string; phone: string | null; matricule: string | null; balance?: number }
+/** discount_percent (contrat 0.9) : client spécial, remise en % sur tous ses tickets, fixée par un responsable ; null sinon. */
+export interface Customer {
+  id: string; name: string; phone: string | null; matricule: string | null; balance?: number; discount_percent?: number | null;
+}
 
 export interface CartLine {
   product_id: string;
@@ -78,7 +104,7 @@ export interface CartLine {
   stock: number;
 }
 
-export type PaymentMethod = 'cash' | 'card' | 'mobile' | 'credit';
+export type PaymentMethod = 'cash' | 'card' | 'mobile' | 'qr' | 'credit';
 export interface Payment { method: PaymentMethod; amount: number }
 
 export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
@@ -86,6 +112,8 @@ export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
   id?: string;
   /** Unité de l'article au moment de la vente (contrat 0.7). Absente des ventes plus anciennes. */
   unit?: Unit;
+  /** Vendue au-delà du stock connu de la caisse (contrat 0.11) : le back-office la signale à régulariser. */
+  sold_without_stock?: boolean;
   total_ht: number;
   total_tva: number;
   total_ttc: number;
@@ -111,6 +139,35 @@ export interface Sale {
   change_given: number;
   send_sms: boolean;
   status: 'completed' | 'cancelled';
+  /** Retrait d'une précommande BreakLine encaissé par cette vente : son stock était déjà réservé chez BreakLine. */
+  breakline_order?: PickupOrderRef | null;
+}
+
+/** Ce que la vente garde d'une précommande retirée : le code et les lignes commandées (prix payé par le client). */
+export interface PickupOrderRef {
+  code: string;
+  lines: { product_id: string; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */
+export interface BreaklineOrder {
+  code: string;
+  status: 'pending' | 'confirmed' | 'ready' | 'cancelled';
+  customer: string | null;
+  slot: { date: string; start: string; end: string } | null;
+  total_ttc: number | null;
+  warning: string | null;
+  /** Livraison en chambre (contrat 0.12) : frais en centimes, ajoutés aux frais supplémentaires du ticket. 0 : retrait. */
+  delivery_fee_ttc?: number;
+  lines: { product: Product; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Retrait en cours dans le panier. */
+export interface CartPickup extends PickupOrderRef {
+  customer: string | null;
+  slot: BreaklineOrder['slot'];
+  warning: string | null;
+  delivery_fee_ttc?: number;
 }
 
 // Session de caisse (§9) : ouverte avec un fond de caisse, clôturée en comptant chaque moyen de paiement.
@@ -141,7 +198,7 @@ export interface CashSessionClosing {
   /** Responsable qui a autorisé la clôture d'un caissier au-delà du seuil (§11). Absent avant le contrat 0.6. */
   approved_by?: string | null;
   closed_at: string;
-  counts: MethodCount[]; // cash, card, mobile : une fois chacun
+  counts: MethodCount[]; // cash, card, mobile, qr : une fois chacun (qr absent des clôtures faites avant le paiement QR)
   cash_count: CashCountLine[] | null; // null : total des espèces saisi directement
   closing_note: string | null;
 }

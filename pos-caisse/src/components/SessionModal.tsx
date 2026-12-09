@@ -35,7 +35,7 @@ export function SessionModal({
           <div><dt>Ventes</dt><dd>{salesCount} · {formatMad(salesTotal)}</dd></div>
           <div><dt>Retours</dt><dd>{refundsCount} · {signedMad(-refundsTotal)}</dd></div>
           {paymentsCount > 0 && <div><dt>Règlements clients</dt><dd>{paymentsCount} · {signedMad(paymentsTotal)}</dd></div>}
-          <div><dt>Carte · mobile attendus</dt><dd>{formatMad(expected.card)} · {formatMad(expected.mobile)}</dd></div>
+          <div><dt>Carte · mobile · QR attendus</dt><dd>{formatMad(expected.card)} · {formatMad(expected.mobile)} · {formatMad(expected.qr)}</dd></div>
           <div className="strong"><dt>Espèces attendues</dt><dd>{formatMad(expected.cash)}</dd></div>
         </dl>
         {sorted.length > 0 && (
@@ -75,8 +75,8 @@ export function SessionModal({
           <button type="button" className="choice danger" onClick={onCloseSession}>
             <span className="choice-icon"><Icon name="lock" /></span>
             <span className="choice-text">
-              <strong>Clôturer la caisse</strong>
-              <span className="muted">Compter les espèces et fermer la session.</span>
+              <strong>Fermer la caisse</strong>
+              <span className="muted">Compter l’argent du tiroir et fermer la caisse.</span>
             </span>
             <Icon name="chevronRight" />
           </button>

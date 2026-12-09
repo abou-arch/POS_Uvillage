@@ -2,6 +2,7 @@
 // du contrat ({ error: { code, message, details } }).
 import cors from 'cors';
 import express from 'express';
+import { ensureSchema } from './breakline.js';
 import { publicStore, storeIdsOf } from './core.js';
 import { all, get, nowIso, run } from './db.js';
 import { adminRoutes } from './routes/admin.js';
@@ -13,6 +14,23 @@ import { fail, HttpError } from './validate.js';
 const MAX_FAILURES = 5;
 const LOCK_MINUTES = 15;
 const BAD_CREDENTIALS = 'Identifiants incorrects';
+// Par adresse IP : au-delà de 30 échecs en 15 minutes, la connexion est refusée (429) AVANT de calculer le hachage.
+// Le blocage par compte ne suffit pas : on peut essayer tous les identifiants, et chaque essai coûte du calcul (scrypt).
+const IP_FAILURES = 30;
+const IP_WINDOW_MS = 15 * 60_000;
+const IP_TRACKED_MAX = 10_000;
+
+/** En-têtes de sécurité de toutes les réponses : le serveur peut être exposé sans Caddy (tunnel de test). */
+function securityHeaders(req, res, next) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  // Données du magasin (clients, ventes, tokens) : jamais gardées par un navigateur ou un proxy.
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+}
 
 /**
  * @param {object} options
@@ -20,25 +38,67 @@ const BAD_CREDENTIALS = 'Identifiants incorrects';
  * @param {number} [options.tokenTtlHours] durée de vie d'un token (7 jours par défaut : la caisse travaille hors ligne)
  * @param {string[]|null} [options.corsOrigins] origines autorisées ; null = toutes (développement)
  * @param {number} [options.pinIterations] itérations PBKDF2 des PIN (600 000 ; moins dans les tests)
+ * @param {number} [options.ipFailures] échecs de connexion permis par IP en 15 minutes (30)
  */
-export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations }) {
+export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES }) {
+  ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
+  // Derrière Caddy, Nginx ou cloudflared (sur le même poste) : l'IP du client est dans X-Forwarded-For. Un en-tête
+  // venu d'ailleurs n'est jamais cru (sinon chacun choisirait son IP et contournerait la limite de connexion).
+  app.set('trust proxy', 'loopback');
+  app.use(securityHeaders);
+  const ipFails = new Map(); // ip → { count, until }
+  const ipBlocked = (ip) => {
+    const f = ipFails.get(ip);
+    if (f && f.until <= Date.now()) ipFails.delete(ip);
+    return (ipFails.get(ip)?.count ?? 0) >= ipFailures;
+  };
+  const ipFailed = (ip) => {
+    const f = ipFails.get(ip);
+    if (f && f.until > Date.now()) f.count += 1;
+    else {
+      if (ipFails.size >= IP_TRACKED_MAX) for (const [k, v] of ipFails) if (v.until <= Date.now()) ipFails.delete(k);
+      if (ipFails.size >= IP_TRACKED_MAX) ipFails.delete(ipFails.keys().next().value);
+      ipFails.set(ip, { count: 1, until: Date.now() + IP_WINDOW_MS });
+    }
+  };
   app.use(cors({ origin: corsOrigins ?? true }));
   app.use(express.json({ limit: '5mb' })); // un lot de 200 ventes hors ligne
 
+  // Surveillance (reverse proxy, supervision, contrat 0.11) : sans connexion, sans aucune donnée du magasin.
+  // 503 si la base ne répond plus.
+  app.get('/api/health', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      get(db, 'SELECT 1 AS ok');
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
+
   app.post('/api/auth/login', (req, res) => {
+    if (ipBlocked(req.ip)) {
+      res.setHeader('Retry-After', String(Math.ceil(IP_WINDOW_MS / 1000)));
+      fail(429, 'TOO_MANY_ATTEMPTS', 'Trop de connexions refusées depuis ce poste : réessayez dans 15 minutes');
+    }
     const { username, password } = req.body ?? {};
-    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || username.length > 100) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || username.length > 100 || password.length > 200) {
+      ipFailed(req.ip);
       fail(401, 'BAD_CREDENTIALS', BAD_CREDENTIALS);
     }
     const name = username.trim();
     const lock = get(db, 'SELECT failures, locked_until FROM login_failures WHERE username = ?', name);
-    if (lock?.locked_until && lock.locked_until > nowIso()) fail(401, 'BAD_CREDENTIALS', BAD_CREDENTIALS);
+    if (lock?.locked_until && lock.locked_until > nowIso()) {
+      ipFailed(req.ip);
+      fail(401, 'BAD_CREDENTIALS', BAD_CREDENTIALS);
+    }
     const user = get(db, 'SELECT * FROM users WHERE username = ? AND active = 1', name);
     // Mot de passe vérifié même pour un compte inconnu : même durée de réponse, on ne devine pas les comptes.
     const ok = verifyPassword(password, user?.password_hash ?? DUMMY_HASH) && Boolean(user);
     if (!ok) {
+      ipFailed(req.ip);
       const failures = (lock && !lock.locked_until ? lock.failures : 0) + 1;
       const lockedUntil = failures >= MAX_FAILURES ? nowIso(new Date(Date.now() + LOCK_MINUTES * 60_000)) : null;
       run(db, `INSERT INTO login_failures (username, failures, locked_until) VALUES (?, ?, ?)

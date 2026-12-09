@@ -23,7 +23,9 @@ function readHash(): { page: string | null } | null {
 // est relue sur le poste : après un F5 ou une coupure, la caisse reprend la session en cours.
 // La synchro tourne sur les deux écrans : la clôture part aussi depuis l'écran d'ouverture.
 // L'espace Gestion s'ouvre par-dessus (bouton de l'en-tête) : l'écran de caisse reste monté, le panier est gardé.
-export function CashRegister({ session, onLogout }: { session: Session; onLogout: () => void }) {
+export function CashRegister({ session, onLogout, onChangeRegister }: {
+  session: Session; onLogout: () => void; onChangeRegister: (() => void) | null;
+}) {
   const sync = useSync(session.storeId);
   const cash = useCashSessions(session.registerId);
   const [closedNow, setClosedNow] = useState<string | null>(null);
@@ -58,7 +60,8 @@ export function CashRegister({ session, onLogout }: { session: Session; onLogout
           request={saleRequest} onClosed={setClosedNow} onLogout={onLogout} />
       ) : (
         <OpeningScreen session={session} sync={sync} lastClosed={cash.lastClosed} closedNow={closedNow}
-          unreadable={sync.outboxUnreadable + cash.unreadable} storageError={cash.storageError || sync.storageError} onLogout={onLogout} />
+          unreadable={sync.outboxUnreadable + cash.unreadable} storageError={cash.storageError || sync.storageError} onLogout={onLogout}
+          onChangeRegister={onChangeRegister} />
       )}
       {managing && (
         <ManagementScreen session={session} sync={sync} page={allowedPage(session.user.role, managing.page)}

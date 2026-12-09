@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS customers (
   name TEXT NOT NULL,
   phone TEXT,
   matricule TEXT,
+  discount_percent INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS customer_payments (
   id TEXT PRIMARY KEY,
   customer_id TEXT NOT NULL REFERENCES customers(id),
   store_id TEXT NOT NULL,
-  method TEXT NOT NULL CHECK (method IN ('cash', 'card', 'mobile')),
+  method TEXT NOT NULL CHECK (method IN ('cash', 'card', 'mobile', 'qr')),
   amount INTEGER NOT NULL CHECK (amount > 0),
   note TEXT,
   user_id TEXT NOT NULL,
@@ -262,6 +263,32 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- Inventaire : une feuille de comptage par magasin, remplie au fil du comptage, appliquée au stock à la validation.
+CREATE TABLE IF NOT EXISTS inventories (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES stores(id),
+  name TEXT NOT NULL,
+  category_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('open', 'validated', 'cancelled')),
+  zero_uncounted INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  closed_by TEXT,
+  closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS inventories_store ON inventories(store_id, status);
+-- counted et expected en millièmes ; expected = stock au moment du comptage (les ventes faites ensuite sont gardées) ;
+-- delta = ce qui a été appliqué au stock à la validation.
+CREATE TABLE IF NOT EXISTS inventory_counts (
+  inventory_id TEXT NOT NULL REFERENCES inventories(id),
+  product_id TEXT NOT NULL REFERENCES products(id),
+  counted INTEGER NOT NULL CHECK (counted >= 0),
+  expected INTEGER NOT NULL,
+  delta INTEGER,
+  counted_by TEXT NOT NULL,
+  counted_at TEXT NOT NULL,
+  PRIMARY KEY (inventory_id, product_id)
+);
 `;
 
 /** Ouvre (ou crée) la base. ':memory:' pour les tests. */
@@ -283,8 +310,42 @@ function migrate(db) {
   add('customer_payments', 'session_closed', 'INTEGER NOT NULL DEFAULT 0');
   add('customer_payments', 'balance_exceeded', 'INTEGER NOT NULL DEFAULT 0');
   db.exec('CREATE INDEX IF NOT EXISTS customer_payments_session ON customer_payments(session_id)');
+  // Client spécial : remise en % appliquée à tous ses tickets, fixée par un responsable.
+  add('customers', 'discount_percent', 'INTEGER');
+  // Paiement par QR code : la contrainte CHECK de customer_payments doit accepter 'qr' (table recréée).
+  const cp = get(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'customer_payments'");
+  if (cp && !cp.sql.includes("'qr'")) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    tx(db, () => {
+      db.exec(cp.sql.replace('CREATE TABLE customer_payments', 'CREATE TABLE customer_payments_new').replace("'mobile')", "'mobile', 'qr')"));
+      db.exec('INSERT INTO customer_payments_new SELECT * FROM customer_payments; DROP TABLE customer_payments; ALTER TABLE customer_payments_new RENAME TO customer_payments');
+      db.exec('CREATE INDEX IF NOT EXISTS customer_payments_session ON customer_payments(session_id)');
+    });
+    db.exec('PRAGMA foreign_keys = ON');
+  }
   // Contrat 0.8 : annulation demandée par un caissier, autorisée par un responsable (§5, §11).
   add('sales', 'cancel_approved_by', 'TEXT');
+  // Contrat 0.11 : vente d'un article hors stock, autorisée ou non par magasin (désactivée par défaut).
+  add('stores', 'allow_out_of_stock', 'INTEGER NOT NULL DEFAULT 0');
+  // Lignes vendues sans stock suffisant, à régulariser au back-office : marquées par la caisse (sold_without_stock)
+  // ou constatées par le serveur (stock du magasin négatif après la vente). Quantité et stock en millièmes.
+  db.exec(`CREATE TABLE IF NOT EXISTS out_of_stock_lines (
+    id TEXT PRIMARY KEY,
+    sale_id TEXT NOT NULL,
+    line_index INTEGER NOT NULL,
+    product_id TEXT NOT NULL,
+    store_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    stock_after INTEGER,
+    flagged_by_pos INTEGER NOT NULL DEFAULT 0,
+    cashier_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT,
+    resolved_note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS out_of_stock_open ON out_of_stock_lines(store_id, resolved_at, created_at);
+  CREATE INDEX IF NOT EXISTS out_of_stock_sale ON out_of_stock_lines(sale_id);`);
   // Back-office : date de création d'un article (« articles ajoutés récemment » du tableau de bord).
   if (!columns('products').has('created_at')) {
     add('products', 'created_at', 'TEXT');

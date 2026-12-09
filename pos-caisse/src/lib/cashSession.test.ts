@@ -8,6 +8,7 @@ import {
   denominationLabel, expectedByMethod, expectedCash, isClosing, isLocalMovement, isLocalSession, MAX_COUNTED, MAX_MOVEMENT, MAX_OPENING_CASH,
   MAX_PIECES, methodCounts, movementAmountError, movementError, openedSession, openingError, parseCashCount, sessionReport,
   sessionsToPrune, thresholdError, type Counted, type LocalCashSession,
+  closingNote, closingSteps, gapText, GAP_REASONS, methodsToCheck,
 } from './cashSession';
 
 const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
@@ -20,7 +21,7 @@ const line = (product_id: string, quantity: number, unit_price_ttc: number, tva_
 let counter = 0;
 function sale(lines: CartLine[], payments: Payment[], amountReceived: number, extra: { globalDiscount?: number; otherCharges?: number } = {}): Sale {
   counter += 1;
-  return buildSale({
+  return buildSale({ allowOutOfStock: true,
     cart: { ...emptyCart, lines, customer: ahmed, globalDiscount: extra.globalDiscount ?? 0, otherCharges: extra.otherCharges ?? 0 },
     storeId: 'st_2', registerId: 'reg_3', sessionId: SESSION, cashierId: 'u_2', payments, amountReceived,
     id: `00000000-0000-4000-8000-${String(counter).padStart(12, '0')}`, counter, now,
@@ -36,8 +37,8 @@ const cardSale = sale([line('p_1', 40, 200, 0)], [card(8000)], 0);
 const out50 = { type: 'out' as const, amount: 5000 };
 
 // Clôture du critère : attendu 570 DH en espèces, 80 DH par carte, rien en mobile.
-const EXPECTED = { cash: 57000, card: 8000, mobile: 0 };
-const counted = (cash: number | null, card: number | null = 8000, mobile: number | null = 0): Counted => ({ cash, card, mobile });
+const EXPECTED = { cash: 57000, card: 8000, mobile: 0, qr: 0 };
+const counted = (cash: number | null, card: number | null = 8000, mobile: number | null = 0): Counted => ({ cash, card, mobile, qr: 0 });
 type ClosingInput = Parameters<typeof buildClosing>[0];
 const closingInput = (over: Partial<ClosingInput> = {}): ClosingInput => ({
   counted: counted(56000), expected: EXPECTED, cashCount: null, note: 'Erreur de rendu', role: 'cashier', threshold: 2000,
@@ -74,7 +75,7 @@ describe('montants attendus par moyen de paiement (§9)', () => {
 
   it('paiement mixte : chaque part va à son moyen ; le crédit n’est compté nulle part', () => {
     const mixed = sale([line('p_9', 4, 1000, 20)], [cash(1000), card(1500), { method: 'mobile', amount: 1000 }, { method: 'credit', amount: 500 }], 1000);
-    expect(expectedByMethod(0, [mixed], [])).toEqual({ cash: 1000, card: 1500, mobile: 1000 });
+    expect(expectedByMethod(0, [mixed], [])).toEqual({ cash: 1000, card: 1500, mobile: 1000, qr: 0 });
   });
 });
 
@@ -89,22 +90,22 @@ describe('retours dans les montants attendus (§9, contrat 0.5)', () => {
   it('chaque remboursement est déduit de son moyen ; le crédit n’est compté nulle part', () => {
     expect(expectedCash(50000, [cashSale, cardSale], [out50], refunds)).toBe(55000);
     // Carte : 80 DH de ventes − 90 DH remboursés = −10 DH (total du terminal négatif).
-    expect(expectedByMethod(50000, [cashSale, cardSale], [out50], refunds)).toEqual({ cash: 55000, card: -1000, mobile: 0 });
+    expect(expectedByMethod(50000, [cashSale, cardSale], [out50], refunds)).toEqual({ cash: 55000, card: -1000, mobile: 0, qr: 0 });
   });
   it('carte et mobile : un compté négatif est accepté ; pas pour les espèces', () => {
     expect(countedError(-1000, 'card')).toBeNull();
     expect(countedError(-1000, 'mobile')).toBeNull();
     expect(countedError(-1000)).toMatch(/Espèces : montant compté invalide/);
     expect(countedError(-MAX_COUNTED - 1, 'card')).toMatch(/vérifiez/);
-    const expected = { cash: 55000, card: -1000, mobile: 0 };
+    const expected = { cash: 55000, card: -1000, mobile: 0, qr: 0 };
     const closing = buildClosing({
-      counted: { cash: 55000, card: -1000, mobile: 0 }, expected, cashCount: null, note: '', role: 'cashier', threshold: 2000,
+      counted: { cash: 55000, card: -1000, mobile: 0, qr: 0 }, expected, cashCount: null, note: '', role: 'cashier', threshold: 2000,
       closedBy: 'u_2', now,
     });
     expect(closing.counts).toEqual([
       { method: 'cash', expected: 55000, counted: 55000, difference: 0 },
       { method: 'card', expected: -1000, counted: -1000, difference: 0 },
-      { method: 'mobile', expected: 0, counted: 0, difference: 0 },
+      { method: 'mobile', expected: 0, counted: 0, difference: 0 }, { method: 'qr', expected: 0, counted: 0, difference: 0 },
     ]);
     expect(isClosing(closing)).toBe(true);
     expect(isClosing({ ...closing, counts: closing.counts.map((c) => (c.method === 'cash' ? { ...c, expected: -1, counted: -1 } : c)) }))
@@ -114,10 +115,10 @@ describe('retours dans les montants attendus (§9, contrat 0.5)', () => {
     const report = sessionReport({ opening_cash: 50000, counts: null }, [cashSale, cardSale], [out50], refunds);
     expect(report).toMatchObject({
       refundsCount: 3, refundTotals: { ht: 9667, tva: 1833, ttc: 11500 }, cashRefunds: 2000,
-      expected: { cash: 55000, card: -1000, mobile: 0 },
+      expected: { cash: 55000, card: -1000, mobile: 0, qr: 0 },
     });
     expect(report.refundsByMethod).toEqual([
-      { method: 'cash', amount: 2000 }, { method: 'card', amount: 9000 }, { method: 'mobile', amount: 0 }, { method: 'credit', amount: 500 },
+      { method: 'cash', amount: 2000 }, { method: 'card', amount: 9000 }, { method: 'mobile', amount: 0 }, { method: 'qr', amount: 0 }, { method: 'credit', amount: 500 },
     ]);
   });
 });
@@ -208,7 +209,7 @@ describe('saisies du caissier', () => {
     expect(methodCounts(EXPECTED, counted(56000))).toEqual([
       { method: 'cash', expected: 57000, counted: 56000, difference: -1000 },
       { method: 'card', expected: 8000, counted: 8000, difference: 0 },
-      { method: 'mobile', expected: 0, counted: 0, difference: 0 },
+      { method: 'mobile', expected: 0, counted: 0, difference: 0 }, { method: 'qr', expected: 0, counted: 0, difference: 0 },
     ]);
     expect(methodCounts(EXPECTED, counted(56000, null))).toBeNull();
   });
@@ -288,7 +289,7 @@ describe('ce qui est envoyé à l’API (§9)', () => {
       counts: [
         { method: 'cash', expected: 57000, counted: 56000, difference: -1000 },
         { method: 'card', expected: 8000, counted: 8000, difference: 0 },
-        { method: 'mobile', expected: 0, counted: 0, difference: 0 },
+        { method: 'mobile', expected: 0, counted: 0, difference: 0 }, { method: 'qr', expected: 0, counted: 0, difference: 0 },
       ],
       cash_count: cashCount,
       closing_note: 'Erreur de rendu',
@@ -349,7 +350,7 @@ describe('rapport de session (X / Z)', () => {
       openingCash: 50000, expected: EXPECTED, counts,
     });
     expect(report.byMethod).toEqual([
-      { method: 'cash', amount: 12000 }, { method: 'card', amount: 8000 }, { method: 'mobile', amount: 0 }, { method: 'credit', amount: 0 },
+      { method: 'cash', amount: 12000 }, { method: 'card', amount: 8000 }, { method: 'mobile', amount: 0 }, { method: 'qr', amount: 0 }, { method: 'credit', amount: 0 },
     ]);
   });
 
@@ -371,7 +372,7 @@ describe('rapport de session (X / Z)', () => {
   it('rapport X (session ouverte) : ni compté ni écart ; session sans vente', () => {
     const report = sessionReport({ opening_cash: 50000, counts: null }, [], [{ type: 'in', amount: 1000 }]);
     expect(report).toMatchObject({
-      salesCount: 0, totals: { ht: 0, tva: 0, ttc: 0 }, vat: [], cashIn: 1000, expected: { cash: 51000, card: 0, mobile: 0 }, counts: null,
+      salesCount: 0, totals: { ht: 0, tva: 0, ttc: 0 }, vat: [], cashIn: 1000, expected: { cash: 51000, card: 0, mobile: 0, qr: 0 }, counts: null,
     });
   });
 });
@@ -379,7 +380,7 @@ describe('rapport de session (X / Z)', () => {
 describe('ménage de la base locale', () => {
   const opening = buildOpening({ id: SESSION, storeId: 'st_2', registerId: 'reg_3', openedBy: 'u_2', openingCash: 0, note: '', now });
   const closedOn = (id: string, closed_at: string): LocalCashSession =>
-    ({ ...closedSession(openedSession({ ...opening, id }, 'C'), buildClosing(closingInput({ counted: counted(0, 0, 0), expected: { cash: 0, card: 0, mobile: 0 }, note: '' })), 'C'), closed_at });
+    ({ ...closedSession(openedSession({ ...opening, id }, 'C'), buildClosing(closingInput({ counted: counted(0, 0, 0), expected: { cash: 0, card: 0, mobile: 0, qr: 0 }, note: '' })), 'C'), closed_at });
 
   it('seules les sessions clôturées depuis plus de 31 jours, sans rien à envoyer, quittent le poste', () => {
     const old = closedOn('old', '2026-10-01T20:00:00Z');
@@ -387,5 +388,37 @@ describe('ménage de la base locale', () => {
     const oldPending = closedOn('old-pending', '2026-09-01T20:00:00Z');
     const open = openedSession({ ...opening, id: 'open', opened_at: '2026-01-01T08:00:00Z' }, 'C');
     expect(sessionsToPrune([old, recent, oldPending, open], new Date('2026-11-12T08:00:00Z'), new Set(['old-pending']))).toEqual(['old']);
+  });
+});
+
+describe('fermeture guidée', () => {
+  const none = { cash: 54000, card: 0, mobile: 0, qr: 0 };
+
+  it('ne demande carte, mobile ou QR que s’ils ont servi pendant la session', () => {
+    expect(methodsToCheck(none)).toEqual([]);
+    expect(closingSteps(none)).toEqual(['cash', 'result']);
+    expect(methodsToCheck({ ...none, card: 35000, qr: -1200 })).toEqual(['card', 'qr']); // QR négatif : retours
+    expect(closingSteps({ ...none, mobile: 500 })).toEqual(['cash', 'others', 'result']);
+  });
+
+  it('dit l’écart en mots simples', () => {
+    expect(gapText(0)).toBe('Juste');
+    expect(gapText(-2000)).toBe('Il manque 20,00 DH');
+    expect(gapText(550)).toBe('5,50 DH en trop');
+  });
+
+  it('écrit la note à partir de la raison choisie et du texte libre', () => {
+    expect(GAP_REASONS).toContain('Je ne sais pas');
+    expect(closingNote('Billet ou pièce perdu', '')).toBe('Billet ou pièce perdu');
+    expect(closingNote('Erreur de monnaie rendue', '  client du matin  ')).toBe('Erreur de monnaie rendue : client du matin');
+    expect(closingNote(null, 'Pièce tombée')).toBe('Pièce tombée');
+    expect(closingNote(null, '   ')).toBe('');
+  });
+
+  it('une raison choisie suffit pour fermer avec un écart', () => {
+    const counted: Counted = { cash: 52000, card: 0, mobile: 0, qr: 0 };
+    const input = { counted, expected: none, cashCount: null };
+    expect(closingError({ ...input, note: closingNote(null, '') })).toMatch(/expliquez/);
+    expect(closingError({ ...input, note: closingNote('Je ne sais pas', '') })).toBeNull();
   });
 });

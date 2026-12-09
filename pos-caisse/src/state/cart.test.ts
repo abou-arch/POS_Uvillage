@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Product } from '../types';
-import { articleCount, canSendSms, cartReducer, emptyCart, quantityError, readQuantity, type CartAction, type CartState } from './cart';
+import {
+  actionStockError, articleCount, canSendSms, cartReducer, cartStockError, chargesError, chargesHint, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
+  soldWithoutStock, stockError, type CartAction, type CartState,
+} from './cart';
 
 const product = (id: string, price_ttc: number): Product => ({
   id, code: id, barcode: null, name: id.toUpperCase(), name_ar: null, category_id: null, brand_id: null,
@@ -104,5 +107,103 @@ describe('quantités à la pièce et au poids (§1, contrat 0.7)', () => {
     const cart = run({ type: 'add', product: product('p1', 1000) }, { type: 'add', product: product('p1', 1000) },
       { type: 'add', product: olives, quantity: 0.375 });
     expect(articleCount(cart.lines)).toBe(3);
+  });
+});
+
+describe('client spécial (contrat 0.9)', () => {
+  const fidele: Customer = { id: 'c_9', name: 'Fidèle', phone: null, matricule: null, discount_percent: 10 };
+  it('applique son pourcentage aux articles, recalculé à chaque changement, hors frais', () => {
+    const cart = run(
+      { type: 'add', product: product('p1', 1000) },
+      { type: 'setCustomer', customer: fidele },
+      { type: 'add', product: product('p2', 555) },
+      { type: 'setOtherCharges', amount: 500 },
+    );
+    expect(cart.globalDiscount).toBe(156); // 10 % de 15,55 DH, arrondi au centime ; les 5 DH de frais n'y sont pas
+  });
+  it('compte les remises de ligne avant le pourcentage et ignore une remise globale tapée', () => {
+    const cart = run(
+      { type: 'setCustomer', customer: fidele },
+      { type: 'add', product: product('p1', 2000) },
+      { type: 'setDiscount', productId: 'p1', discount: 500 },
+      { type: 'setGlobalDiscount', amount: 1000 },
+    );
+    expect(cart.globalDiscount).toBe(150);
+  });
+  it('retirer le client spécial retire sa remise', () => {
+    const cart = run({ type: 'add', product: product('p1', 1000) }, { type: 'setCustomer', customer: fidele }, { type: 'setCustomer', customer: null });
+    expect(cart.globalDiscount).toBe(0);
+  });
+  it('un client ordinaire garde la remise globale tapée', () => {
+    const cart = run({ type: 'add', product: product('p1', 1000) }, { type: 'setGlobalDiscount', amount: 100 }, { type: 'setCustomer', customer: ahmed });
+    expect(cart.globalDiscount).toBe(100);
+  });
+});
+
+describe('frais supplémentaires', () => {
+  it('s’ajoutent au total ; aberrants refusés et plafonnés', () => {
+    expect(chargesError(500)).toBeNull();
+    expect(chargesError(0)).toBeNull(); // 0 retire les frais
+    expect(chargesError(null)).toMatch(/invalide/);
+    expect(chargesError(MAX_OTHER_CHARGES + 1)).toMatch(/au plus/);
+    expect(run({ type: 'setOtherCharges', amount: 5_000_000 }).otherCharges).toBe(MAX_OTHER_CHARGES);
+  });
+});
+
+describe('vente hors stock (contrat 0.11)', () => {
+  const twoLeft = { ...product('p1', 1000), stock: 2 };
+  const olives = { ...product('p20', 2500), unit: 'kg' as const, stock: 1.25 };
+
+  it('réglage désactivé : une quantité au-delà du stock est refusée avec le stock restant', () => {
+    expect(stockError('unit', 3, 2, false)).toBe('Stock insuffisant : 2 restants.');
+    expect(stockError('unit', 2, 1, false)).toBe('Stock insuffisant : 1 restant.');
+    expect(stockError('unit', 1, 0, false)).toBe('Stock insuffisant : aucun restant.');
+    expect(stockError('unit', 1, -3, false)).toBe('Stock insuffisant : aucun restant.');
+    expect(stockError('kg', 1.251, 1.25, false)).toBe('Stock insuffisant : 1,250 kg restant.');
+    expect(stockError('unit', 2, 2, false)).toBeNull();
+    expect(stockError('kg', 0.1 + 0.2, 0.3, false)).toBeNull(); // arrondi au gramme : pas de faux refus
+  });
+
+  it('réglage désactivé : ajout et hausse de quantité refusés, baisse toujours possible', () => {
+    const cart = run({ type: 'add', product: twoLeft }, { type: 'setQuantity', productId: 'p1', quantity: 2 });
+    expect(actionStockError(cart, { type: 'add', product: twoLeft }, false)).toBe('P1 : Stock insuffisant : 2 restants.');
+    expect(actionStockError(cart, { type: 'setQuantity', productId: 'p1', quantity: 3 }, false)).toMatch(/2 restants/);
+    expect(actionStockError(cart, { type: 'setQuantity', productId: 'p1', quantity: 1 }, false)).toBeNull();
+    expect(actionStockError(emptyCart, { type: 'add', product: olives, quantity: 1.3 }, false)).toBe('P20 : Stock insuffisant : 1,250 kg restant.');
+    expect(actionStockError(emptyCart, { type: 'add', product: olives, quantity: 1.25 }, false)).toBeNull();
+    expect(actionStockError(cart, { type: 'remove', productId: 'p1' }, false)).toBeNull();
+  });
+
+  it('réglage activé : tout passe, et la ligne au-delà du stock est repérée', () => {
+    const cart = run({ type: 'add', product: twoLeft }, { type: 'setQuantity', productId: 'p1', quantity: 5 });
+    expect(actionStockError(cart, { type: 'add', product: twoLeft }, true)).toBeNull();
+    expect(cartStockError(cart.lines, true)).toBeNull();
+    expect(cartStockError(cart.lines, false)).toBe('P1 : Stock insuffisant : 2 restants.');
+    expect(soldWithoutStock(cart.lines[0])).toBe(true);
+    expect(soldWithoutStock({ quantity: 2, stock: 2 })).toBe(false);
+  });
+});
+
+describe('fruits et légumes au kg (beta)', () => {
+  it('poids aberrants refusés : 0, au-delà de 50 kg, plus de 3 décimales ; virgule et point acceptés', () => {
+    expect(readQuantity('1,250', 'kg')).toEqual({ quantity: 1.25, error: null });
+    expect(readQuantity('1.250', 'kg')).toEqual({ quantity: 1.25, error: null });
+    expect(readQuantity('50', 'kg')).toEqual({ quantity: 50, error: null });
+    expect(readQuantity('50,001', 'kg').error).toBe('Poids aberrant : 50 kg au plus, vérifiez la balance.');
+    expect(readQuantity('0', 'kg').error).toBe('Poids invalide.');
+    expect(readQuantity('0,000', 'kg').error).toBe('Poids invalide.');
+    expect(readQuantity('1,2345', 'kg').error).toBe('Poids : 3 décimales au plus (au gramme près).');
+    expect(quantityError('unit', 60)).toBeNull(); // le plafond de 50 vise le poids, pas les pièces
+  });
+  it('un poids refusé n’entre pas au panier', () => {
+    const tomates = { ...product('tomates', 800), unit: 'kg' as const };
+    expect(run({ type: 'add', product: tomates, quantity: 75 }).lines).toEqual([]);
+    expect(run({ type: 'add', product: tomates, quantity: 1.25 }).lines[0]).toMatchObject({ unit: 'kg', quantity: 1.25, unit_price_ttc: 800 });
+  });
+  it('frais de plus de 20 DH : rappel de vendre fruits et légumes au kg (non bloquant)', () => {
+    expect(chargesHint(2000)).toBeNull();
+    expect(chargesHint(2001)).toMatch(/au kg/);
+    expect(chargesError(2001)).toBeNull();
+    expect(chargesHint(null)).toBeNull();
   });
 });

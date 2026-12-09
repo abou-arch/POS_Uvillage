@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { TIME_ZONE } from '../config/store';
 import { sessionReceipts } from '../db/cashSessions';
 import { useLiveQuery } from '../db/useLiveQuery';
-import type { ReceiptData } from '../lib/receipt';
+import { receiptDate, type ReceiptData } from '../lib/receipt';
 import { formatMad } from '../lib/totals.js';
-import { searchTickets, SEND_LABELS, ticketRows, ticketTime } from '../state/tickets';
+import { searchTickets, SEND_LABELS, ticketRows } from '../state/tickets';
 import type { OutboxItem } from '../sync/sync';
 import type { Refund } from '../types';
 import { Modal } from './Modal';
@@ -47,7 +47,7 @@ export function TicketsModal({ sessionId, outbox, refunds, onReprint, onRefund, 
               <li key={data.sale.id}>
                 <div className="ticket-info">
                   <strong>{data.sale.number}</strong>
-                  <span className="muted">{ticketTime(data.sale.created_at, TIME_ZONE)} · {data.customer ?? 'Client de passage'}</span>
+                  <span className="muted">{receiptDate(data.sale.created_at, TIME_ZONE)} · {data.customer ?? 'Client de passage'}</span>
                   <span className={`send-status ${status.kind}`}>
                     {SEND_LABELS[status.kind]}{status.kind === 'rejected' ? ` : ${status.error}` : ''}
                     {data.sale.status === 'cancelled' ? ' · Annulée' : ''}

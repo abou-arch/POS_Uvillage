@@ -1,0 +1,12 @@
+# Sauvegarde chaque nuit à 3 h 30, heure du Maroc (magasin fermé). Persistent : rattrapée au démarrage si le VPS
+# était éteint à l'heure prévue. Activer : systemctl enable --now pos-backup.timer
+[Unit]
+Description=Sauvegarde quotidienne de la base du POS
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Africa/Casablanca
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

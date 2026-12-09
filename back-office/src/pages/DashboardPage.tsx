@@ -65,7 +65,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   const o = d.overview
   const s = d.report.summary
   const p = d.previous.summary
-  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch
+  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch + (d.warnings.out_of_stock ?? 0)
   const months = o.monthly.months
   const monthLabels = months.map((m) => monthLabel(m.month))
   const monthTitles = months.map((m) => monthLabel(m.month, true))
@@ -188,7 +188,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             slices={o.period.expenses_by_category.map((c) => ({ key: c.category, label: EXPENSE_LABELS[c.category], value: c.amount }))} />
         </Panel>
         <Panel title="Meilleurs articles" actions={<a href="#/rapports" className="link">Rapports</a>}>
-          <HBars data={d.report.by_product.slice(0, 8).map((x) => ({ key: x.product_id, label: x.name, sub: formatQuantity(x.quantity), value: x.ttc }))}
+          <HBars data={d.report.by_product.slice(0, 8).map((x) => ({ key: x.product_id, label: x.name, sub: formatQuantity(x.quantity, x.unit), value: x.ttc }))}
             empty="Aucun article vendu." />
         </Panel>
         {multiStore ? (
@@ -235,6 +235,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             <Warning n={d.warnings.approval} label="Autorisations par un non-responsable" href="#/ventes" />
             <Warning n={d.warnings.session_closed} label="Opérations reçues après la clôture" href="#/ventes" />
             <Warning n={d.warnings.expected_mismatch} label="Clôtures aux attendus différents" href="#/sessions" />
+            <Warning n={d.warnings.out_of_stock ?? 0} label="Ventes hors stock à régulariser" href="#/stock" />
           </ul>
         </Panel>
       </div>

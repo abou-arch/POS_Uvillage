@@ -48,7 +48,3 @@ export function searchTickets(rows: TicketRow[], query: string): TicketRow[] {
   if (/^\d+$/.test(q)) return rows.filter((r) => ticketCounter(r.data.sale.number) === Number(q));
   return rows.filter((r) => fold(r.data.sale.number).includes(q) || fold(r.data.customer ?? '').includes(q));
 }
-
-/** Heure du ticket dans le fuseau du magasin : « 18:58 ». */
-export const ticketTime = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat('fr-FR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
