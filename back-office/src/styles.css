@@ -186,7 +186,7 @@ tbody tr.clickable { cursor:pointer; } tbody tr.clickable:hover { background:var
 tbody tr.clickable.on { background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent); }
 tr.inactive td { color:var(--muted); }
 tfoot td { font-weight:700; background:var(--surface-2); border-top:1px solid var(--line); }
-td .sub { display:block; color:var(--muted); font-size:var(--fs-xs); }
+td .sub, .scanner .sub { display:block; color:var(--muted); font-size:var(--fs-xs); }
 .pager { display:flex; align-items:center; justify-content:flex-end; gap:var(--sp-2); padding:var(--sp-2) var(--sp-4); border-top:1px solid var(--line-soft); }
 
 /* Graphiques simples (barres HTML) */
@@ -360,3 +360,29 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 .count-cell { display:inline-flex; align-items:center; gap:var(--sp-2); }
 .count-cell input { width:110px; height:var(--control-sm); text-align:right; }
 .count-cell input[aria-invalid="true"] { border-color:var(--bad); }
+
+/* Inventaire à la douchette */
+.scanner { display:grid; gap:var(--sp-3); padding:var(--sp-4); border:1px solid var(--accent-line); border-radius:var(--r-lg);
+  background:var(--surface); box-shadow:var(--shadow-card); }
+.scanner-bar { display:flex; align-items:center; gap:var(--sp-3); flex-wrap:wrap; }
+.scanner-icon { display:grid; place-items:center; width:44px; height:44px; border-radius:var(--r-md); background:var(--accent-soft); color:var(--accent); }
+.scanner-bar > input { flex:1 1 260px; height:44px; font-size:var(--fs-lg); letter-spacing:.02em; }
+.scanner-qty { display:inline-flex; align-items:center; gap:var(--sp-2); color:var(--muted); font-size:var(--fs-sm); }
+.scanner-qty input { width:64px; height:var(--control); text-align:right; }
+.scanner-qty input[aria-invalid="true"] { border-color:var(--bad); }
+.scanner-feedback { display:flex; align-items:center; gap:var(--sp-2); margin:0; padding:var(--sp-2) var(--sp-3); border-radius:var(--r-md); font-weight:600; }
+.scanner-feedback.ok { background:var(--ok-soft); color:var(--ok); }
+.scanner-feedback.warn { background:var(--warn-soft); color:var(--warn); }
+.scanner-feedback.bad { background:var(--bad-soft); color:var(--bad); }
+.scanner-assign { display:grid; gap:var(--sp-2); padding:var(--sp-3); border-radius:var(--r-md); background:var(--surface-2); }
+.scanner-assign-head { display:flex; align-items:center; justify-content:space-between; gap:var(--sp-2); }
+.scanner-candidates { display:grid; gap:var(--sp-1); margin:0; padding:0; list-style:none; }
+.scanner-candidates button { display:flex; width:100%; align-items:center; justify-content:space-between; gap:var(--sp-3); padding:var(--sp-2) var(--sp-3);
+  border:1px solid var(--line); border-radius:var(--r-md); background:var(--surface); color:var(--ink); text-align:left; cursor:pointer; }
+.scanner-candidates button:hover:not(:disabled) { border-color:var(--accent-line); background:var(--accent-soft); }
+.scanner-history { display:grid; gap:2px; margin:0; padding:0; list-style:none; }
+.scanner-history li { display:flex; align-items:center; gap:var(--sp-3); padding:var(--sp-1) var(--sp-2); border-radius:var(--r-sm); color:var(--ink-2); }
+.scanner-history li.latest { background:var(--accent-soft); color:var(--ink); }
+.scanner-history .grow { flex:1; min-width:0; }
+.scanner-plus { min-width:44px; font-weight:700; color:var(--ok); font-variant-numeric:tabular-nums; }
+.scanner-plus.minus { color:var(--bad); }

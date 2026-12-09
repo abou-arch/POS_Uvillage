@@ -3,12 +3,22 @@
 // Les ventes faites entre le comptage d'un article et la validation sont gardées : on applique l'écart constaté au
 // moment du comptage (compté − stock à cet instant), pas « stock = compté » à la validation.
 // Quantités en millièmes dans la base, en unités (3 décimales) dans l'API.
+//
+// Comptage à la douchette (POST …/scan) : chaque scan ajoute 1 pièce (ou la quantité donnée) au comptage de l'article.
+// Un code inconnu peut être associé sur-le-champ à un article qui n'en a pas (articles repris de Falcon, importés sans
+// code-barres) : l'inventaire sert aussi à donner un code à chaque article, la clé qui le relie à BreakLine.
 import { randomUUID } from 'node:crypto';
+import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { moveStock, requireStore } from '../core.js';
-import { all, fromMilli, get, nowIso, run, toMilli, tx } from '../db.js';
+import { all, fromMilli, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { clean, fail, fitsUnit, isQuantity } from '../validate.js';
 
 const stockOf = (db, productId, storeId) => get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', productId, storeId)?.quantity ?? 0;
+const MAX_SCAN_QUANTITY = 10_000;
+
+/** Étiquette de la balance du magasin (préfixe d'une règle, 13 chiffres) : poids ou prix variable, jamais le code d'un article. */
+const isScaleLabel = (db, storeId, code) => /^\d{13}$/.test(code)
+  && all(db, 'SELECT prefix FROM barcode_rules WHERE store_id = ?', storeId).some((r) => code.startsWith(r.prefix));
 
 function inventoryOf(db, req, id) {
   const inv = get(db, `SELECT i.*, c.name AS category_name, u.name AS created_by_name, v.name AS closed_by_name, s.name AS store_name
@@ -40,18 +50,26 @@ const publicInventory = (db, inv) => ({
   ...summaryOf(db, inv),
 });
 
-/** Articles de la feuille : ceux du périmètre (actifs, de la catégorie choisie), plus tout article déjà compté. */
-function sheetRows(db, inv) {
-  const rows = all(db, `SELECT p.id, p.code, p.name, p.name_ar, p.unit, p.cost_price, p.category_id, c.name AS category_name, p.active,
-    COALESCE(s.quantity, 0) AS stock, k.counted, k.expected, k.delta, k.counted_at, u.name AS counted_by_name
+const hasSource = (db) => db.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'source');
+
+/**
+ * Articles de la feuille : ceux du périmètre (actifs, de la catégorie choisie), plus tout article déjà compté.
+ * `productId` : la seule ligne de cet article (réponse d'un scan).
+ */
+function sheetRows(db, inv, productId = null) {
+  const source = hasSource(db) ? 'p.source' : 'NULL'; // colonne ajoutée par la connexion BreakLine
+  const rows = all(db, `SELECT p.id, p.code, p.barcode, ${source} AS source, p.name, p.name_ar, p.unit, p.cost_price, p.category_id,
+    c.name AS category_name, p.active, COALESCE(s.quantity, 0) AS stock, k.counted, k.expected, k.delta, k.counted_at, u.name AS counted_by_name
     FROM products p LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
     LEFT JOIN inventory_counts k ON k.product_id = p.id AND k.inventory_id = ?
     LEFT JOIN users u ON u.id = k.counted_by
-    WHERE k.product_id IS NOT NULL OR (? = 'open' AND p.active = 1 AND (? IS NULL OR p.category_id = ?))
-    ORDER BY p.code`, inv.store_id, inv.id, inv.status, inv.category_id, inv.category_id);
+    WHERE (k.product_id IS NOT NULL OR (? = 'open' AND p.active = 1 AND (? IS NULL OR p.category_id = ?)))
+      AND (? IS NULL OR p.id = ?)
+    ORDER BY p.code`, inv.store_id, inv.id, inv.status, inv.category_id, inv.category_id, productId, productId);
   return rows.map((r) => ({
-    product_id: r.id, code: r.code, name: r.name, name_ar: r.name_ar, unit: r.unit, cost_price: r.cost_price,
+    product_id: r.id, code: r.code, barcode: r.barcode ?? null, breakline: r.source === 'breakline' || r.source === 'linked',
+    name: r.name, name_ar: r.name_ar, unit: r.unit, cost_price: r.cost_price,
     category_name: r.category_name, active: r.active === 1, stock: fromMilli(r.stock),
     counted: r.counted === null ? null : fromMilli(r.counted), expected: r.expected === null ? null : fromMilli(r.expected),
     delta: r.delta === null ? (r.counted === null ? null : fromMilli(r.counted - r.expected)) : fromMilli(r.delta),
@@ -112,6 +130,61 @@ export function inventoryRoutes(r, db) {
       ON CONFLICT(inventory_id, product_id) DO UPDATE SET counted = excluded.counted, expected = excluded.expected,
       counted_by = excluded.counted_by, counted_at = excluded.counted_at`, inv.id, p.id, toMilli(q), expected, req.user.id, at);
     res.json({ product_id: p.id, counted: q, expected: fromMilli(expected), delta: fromMilli(toMilli(q) - expected), counted_at: at });
+  });
+
+  // Scan à la douchette : { barcode, quantity?: 1, product_id? }. Ajoute `quantity` pièces au comptage (négatif : corrige
+  // un scan de trop, jamais sous 0). Le stock théorique est celui du premier comptage de l'article : les ventes faites
+  // pendant qu'on le compte ne créent pas de faux écart. Code inconnu : 404 UNKNOWN_BARCODE ; avec `product_id`, le code
+  // est d'abord associé à cet article (qui n'en avait pas), dans la même transaction que le comptage.
+  r.post('/inventories/:id/scan', (req, res) => {
+    const inv = inventoryOf(db, req, req.params.id);
+    if (inv.status !== 'open') fail(409, 'INVENTORY_CLOSED', 'Cet inventaire est terminé');
+    const b = req.body ?? {};
+    // Un code déjà enregistré tel quel est reconnu même si sa clé de contrôle est fausse (ancienne saisie) ; un code
+    // nouveau, qu'on va associer, doit être bien lu.
+    const raw = typeof b.barcode === 'string' ? b.barcode.replace(/\s+/g, '') : '';
+    const recorded = raw && get(db, 'SELECT barcode FROM products WHERE lower(barcode) = lower(?) AND active = 1', raw)?.barcode;
+    const scanned = recorded ? { ok: true, code: recorded } : normalizeBarcode(b.barcode);
+    if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
+    if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
+    const code = scanned.code;
+    const quantity = b.quantity ?? 1;
+    if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > MAX_SCAN_QUANTITY) {
+      fail(400, 'INVALID_QUANTITY', `Quantité par scan : nombre entier, non nul, ${MAX_SCAN_QUANTITY.toLocaleString('fr-FR')} au plus`);
+    }
+    if (isScaleLabel(db, inv.store_id, code)) {
+      fail(422, 'SCALE_LABEL', 'Étiquette de la balance : elle ne désigne pas un article. Pesez l’article et saisissez son poids dans la feuille.');
+    }
+    const result = tx(db, () => {
+      let p = get(db, 'SELECT * FROM products WHERE lower(barcode) = lower(?) AND active = 1', code);
+      let associated = false;
+      if (p && b.product_id && b.product_id !== p.id) fail(409, 'BARCODE_TAKEN', `Ce code-barres est déjà celui de « ${p.name} »`);
+      if (!p) {
+        if (!b.product_id) fail(404, 'UNKNOWN_BARCODE', 'Code-barres inconnu : associez-le à l’article scanné', { barcode: code });
+        p = get(db, 'SELECT * FROM products WHERE id = ? AND active = 1', String(b.product_id));
+        if (!p) fail(404, 'NOT_FOUND', 'Article introuvable');
+        if (p.barcode) fail(409, 'BARCODE_ALREADY_SET', `« ${p.name} » a déjà le code-barres ${p.barcode} : modifiez-le dans la fiche article`);
+        run(db, 'UPDATE products SET barcode = ?, updated_at = ? WHERE id = ?', code, stampNow(), p.id);
+        associated = true;
+        console.info(`Inventaire « ${inv.name} » : code-barres ${code} associé à ${p.code} (${p.name}) par ${req.user.username}.`);
+      }
+      if (p.unit !== 'unit') fail(422, 'WEIGHED_ITEM', `« ${p.name} » se vend au kg : saisissez son poids dans la feuille`);
+      const known = get(db, 'SELECT counted, expected FROM inventory_counts WHERE inventory_id = ? AND product_id = ?', inv.id, p.id);
+      const counted = (known?.counted ?? 0) + toMilli(quantity);
+      if (counted < 0) fail(400, 'INVALID_QUANTITY', `Le comptage de « ${p.name} » ne peut pas devenir négatif`);
+      run(db, `INSERT INTO inventory_counts (inventory_id, product_id, counted, expected, counted_by, counted_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(inventory_id, product_id) DO UPDATE SET counted = excluded.counted, counted_by = excluded.counted_by,
+        counted_at = excluded.counted_at`, inv.id, p.id, counted, known?.expected ?? stockOf(db, p.id, inv.store_id), req.user.id, nowIso());
+      return { p, associated };
+    });
+    const { p, associated } = result;
+    res.json({
+      row: sheetRows(db, inv, p.id)[0],
+      associated,
+      outside_scope: Boolean(inv.category_id && p.category_id !== inv.category_id),
+      // BreakLine n'a pas de route pour changer le code d'un article existant : il le garde de son côté (voir README).
+      ...(associated && p.source ? { breakline_note: 'Code enregistré au POS seulement : ajoutez-le aussi dans BreakLine.' } : {}),
+    });
   });
 
   // Validation : chaque écart devient un mouvement « inventaire ». zero_uncounted : les articles du périmètre qui

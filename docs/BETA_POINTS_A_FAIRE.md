@@ -34,7 +34,9 @@ Guide complet : [server/docs/DEPLOIEMENT_VPS.md](../server/docs/DEPLOIEMENT_VPS.
 
 - [ ] Adresse définitive de BreakLine (plus l'adresse ngrok) → `BREAKLINE_URL` dans `server/.env` du VPS.
 - [ ] Clé d'API de caisse créée par Esaie pour l'IP du VPS → `BREAKLINE_API_KEY`.
-- [ ] Réponse d'Esaie sur le stock à 0 (note ci-dessus).
+- [x] Stock à 0 (note ci-dessus) : BreakLine applique déjà les mouvements avec un plancher à 0 et répond `applied` ;
+  il renvoie aussi `stock_quantity` et `shortfall` (branche `Abou` de BreakLine, 8 décembre). Son stock est déjà net
+  des précommandes réservées.
 - [ ] Après le démarrage : Back-office → Réglages → Connexion BreakLine indique « connecté ».
 
 **Sauvegardes hors du VPS**

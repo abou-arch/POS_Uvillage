@@ -865,6 +865,40 @@ BreakLine (0.10) : les articles portent `source` (`breakline`, `linked` ou `null
 | `POST /api/admin/breakline/retry` | Remet les refusés en file et relance la synchro : `{ products, movements }`. |
 | `POST /api/admin/products/{id}/breakline` | `{ is_online }` : met un article du POS en file (`202`) ; `422 BREAKLINE_REFUSED` (au poids, inactif, déjà relié), `409 BREAKLINE_DISABLED`. |
 
+### Inventaires (proposé, 0.12)
+
+Une feuille de comptage par magasin (une seule ouverte à la fois), remplie au fil du comptage, puis validée. Le stock
+théorique d'un article (`expected`) est celui du moment où on le compte pour la première fois : à la validation, l'écart
+`counted − expected` est appliqué au stock du jour (mouvement `inventory`, jamais sous 0). Les ventes faites pendant
+l'inventaire ne créent donc pas de faux écart. Quantités en unités (3 décimales au kg).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/inventories` | 100 derniers inventaires des magasins de l'utilisateur. |
+| `POST /api/admin/inventories` | `{ store_id, name, category_id? }` (sans `category_id` : tout le magasin). `400 NAME_REQUIRED`, `422 UNKNOWN_REFERENCE`, `409 INVENTORY_OPEN` (un inventaire est déjà en cours). `201` : l'inventaire. |
+| `GET /api/admin/inventories/{id}` | `{ inventory, rows }`. Chaque ligne : `product_id`, `code`, `barcode` (ou `null`), `breakline` (article relié), `name`, `name_ar`, `unit`, `cost_price`, `category_name`, `active`, `stock`, `counted`, `expected`, `delta`, `counted_at`, `counted_by_name`. |
+| `PUT /api/admin/inventories/{id}/counts/{product_id}` | `{ counted }` : quantité comptée (remplace) ; `null` efface le comptage. `400 INVALID_QUANTITY`. |
+| `POST /api/admin/inventories/{id}/scan` | Comptage à la douchette, voir ci-dessous. |
+| `POST /api/admin/inventories/{id}/validate` | `{ zero_uncounted? }` : applique les écarts ; avec `true`, les articles du périmètre non comptés sont mis à 0. |
+| `POST /api/admin/inventories/{id}/cancel` | Comptages abandonnés, stock inchangé. |
+
+Inventaire terminé (validé ou annulé) : `409 INVENTORY_CLOSED` sur toute modification.
+
+**`POST /api/admin/inventories/{id}/scan`** : `{ barcode, quantity?, product_id? }`
+
+- Chaque scan **ajoute** `quantity` pièces (1 par défaut ; entier non nul, 10 000 au plus en valeur absolue) au comptage
+  de l'article. Une quantité négative corrige un scan de trop ; le comptage ne devient jamais négatif (`400 INVALID_QUANTITY`).
+- Le code est cherché parmi les articles actifs. Un code déjà enregistré est reconnu tel quel ; un code nouveau doit
+  être valide (`400 INVALID_BARCODE`, mêmes règles qu'à la caisse).
+- Code inconnu sans `product_id` : `404 UNKNOWN_BARCODE`, `details: { barcode }`. Avec `product_id` (article actif sans
+  code-barres), le code lui est **associé** puis le scan est compté, dans la même transaction. `409 BARCODE_ALREADY_SET` si
+  l'article a déjà un code, `409 BARCODE_TAKEN` si le code est celui d'un autre article.
+- `422 SCALE_LABEL` : étiquette de la balance (préfixe d'une règle du magasin) ; `422 WEIGHED_ITEM` : article au kg, à
+  peser et saisir dans la feuille.
+- Réponse : `{ row, associated, outside_scope, breakline_note? }`. `row` : la ligne de la feuille à jour ;
+  `outside_scope` : article hors du rayon de l'inventaire (compté quand même) ; `breakline_note` : le code n'est
+  enregistré qu'au POS pour un article relié à BreakLine (BreakLine n'a pas de route pour changer un code).
+
 ### Ventes hors stock (0.11)
 
 | Route | Rôle |

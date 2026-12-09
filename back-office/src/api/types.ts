@@ -237,6 +237,8 @@ export interface Inventory {
 }
 export interface InventoryRow {
   product_id: string; code: string; name: string; name_ar: string | null; unit: Unit; cost_price: number | null
+  /** Code-barres (null : article sans code, à associer pendant l'inventaire) ; breakline : article relié à BreakLine. */
+  barcode: string | null; breakline: boolean
   category_name: string | null; active: boolean; stock: number
   counted: number | null; expected: number | null; delta: number | null; counted_at: string | null; counted_by_name: string | null
 }
