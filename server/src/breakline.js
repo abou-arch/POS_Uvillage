@@ -638,8 +638,10 @@ export function createBreakline({
     for (;;) {
       const batch = mirrorBatch(db, storeId);
       if (batch.empty) return;
-      await send("/pos/mirror/", { method: "POST", body: batch.body, timeoutMs: 30_000 });
-      batch.commit();
+      const res = await send("/pos/mirror/", { method: "POST", body: batch.body, timeoutMs: 30_000 });
+      const errors = Array.isArray(res?.errors) ? res.errors : [];
+      for (const e of errors.slice(0, 5)) log.warn(`BreakLine : article ${e?.pos_ref ?? "?"} refusé (${e?.error ?? "?"}).`);
+      batch.commit(errors);
       if (!batch.full) return;
     }
   }

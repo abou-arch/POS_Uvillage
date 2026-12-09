@@ -287,6 +287,11 @@ export function analyzeSync(db, { storeId, remote = null, now = new Date(), mirr
     store_id: storeId ?? null,
     remote: remote ? { categories: remote.categories.length, items: remote.items.length } : null,
     categories: { pos: posCats.length, breakline: blCats.length, doubled, only_pos: onlyPos, only_breakline: onlyBreakline, near_duplicates: nearDuplicates },
+    mirror,
+    rejected: mirror && tableExists(db, 'breakline_mirror_state')
+      ? Object.entries(JSON.parse(db.prepare("SELECT value FROM breakline_mirror_state WHERE key = 'rejected'").get()?.value ?? '{}'))
+        .map(([id, x]) => ({ id, ...x }))
+      : [],
     products: productReport,
     stock: stockReport,
     queues,
@@ -314,6 +319,7 @@ function pair(p, it, remoteCat) {
 
 /** Constats lisibles, du plus grave au moins grave : `level` critique | attention | info. */
 function findings(r) {
+  if (r.mirror) return mirrorFindings(r);
   const out = [];
   const add = (level, text) => out.push({ level, text });
   const p = r.products;
@@ -340,6 +346,26 @@ function findings(r) {
   if (r.queues.movements.pending + r.queues.pickups.pending + r.queues.products.pending) {
     add('info', `En attente d'envoi : ${r.queues.movements.pending} mouvement(s), ${r.queues.products.pending} article(s), ${r.queues.pickups.pending} retrait(s).`);
   }
+  return out;
+}
+
+/** Échange B2B : le POS envoie tout, BreakLine relie les catégories et garde sa vitrine. Seuls comptent les écarts réels. */
+function mirrorFindings(r) {
+  const out = [];
+  const add = (level, text) => out.push({ level, text });
+  const p = r.products;
+  if (!r.remote) {
+    add('info', 'BreakLine non interrogé : analyse du POS seul.');
+    return out;
+  }
+  if (p.missing_remotely.length) add('critique', `${p.missing_remotely.length} article(s) actif(s) du POS absents de BreakLine : lancez npm run breakline:resend (le serveur POS les renvoie en 15 s).`);
+  if (r.stock.mismatches.length) add('critique', `${r.stock.mismatches.length} article(s) avec un stock différent chez BreakLine (passager pendant une synchro : relancez pour confirmer).`);
+  if (p.price_gaps.length) add('critique', `${p.price_gaps.length} article(s) avec un prix différent chez BreakLine.`);
+  if (r.rejected?.length) add('critique', `${r.rejected.length} article(s) refusés par BreakLine au dernier envoi : ${r.rejected.slice(0, 5).map((x) => `${x.name} (${x.error})`).join(', ')}.`);
+  if (r.queues.pickups.dropped) add('critique', `${r.queues.pickups.dropped} retrait(s) de précommande abandonné(s) : commandes encaissées mais pas terminées chez BreakLine.`);
+  if (p.mirror_waiting) add('info', `${p.mirror_waiting} article(s) encore dans la file d'envoi (partent dans les 15 s si le serveur POS tourne).`);
+  if (p.missing_locally.length) add('info', `${p.missing_locally.length} article(s) créés dans BreakLine seulement (hors caisse : ils ne se vendent pas au comptoir).`);
+  if (!out.length) add('info', `Tout est en phase : ${r.stock.checked} article(s) actif(s), même prix et même stock des deux côtés.`);
   return out;
 }
 

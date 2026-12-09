@@ -20,6 +20,7 @@
     "import:falcon": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/import-falcon.js",
     "breakline:export": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/breakline-export.js",
     "breakline:check": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/sync-check.js",
+    "breakline:resend": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/breakline-resend.js",
     "bench:reports": "node --disable-warning=ExperimentalWarning scripts/bench-reports.js",
     "backup": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env scripts/backup.js"
   },

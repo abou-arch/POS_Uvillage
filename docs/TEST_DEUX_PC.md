@@ -121,6 +121,8 @@ npm run breakline:check
 
 Ce contrôle liste les écarts entre les deux bases : articles non reliés, stock ou prix différents.
 
+Un article absent de BreakLine (supprimé là-bas, base BreakLine remise à zéro, refusé) : `npm run breakline:resend`, puis le serveur POS renvoie tout le catalogue dans les 15 s, sans doublon.
+
 À chaque relance du tunnel, mettez la nouvelle adresse dans `BREAKLINE_URL` et dans le `.env` d'Esaie, puis redémarrez les deux.
 
 ## 3. Scénarios à dérouler

@@ -100,9 +100,21 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
     },
     empty,
     full: dirtyProducts.length === limit || dirtyCustomers.length === limit,
-    /** Après une réponse 2xx : retire de la file ce qui n'a pas changé pendant l'envoi. */
-    commit: () => {
+    /**
+     * Après une réponse 2xx : retire de la file ce qui n'a pas changé pendant l'envoi. Les articles que BreakLine a
+     * refusés (`errors` de la réponse) sont notés à part avec leur motif (back-office, contrôle de concordance) : ils
+     * repartent à leur prochaine modification, ou avec `npm run breakline:resend`.
+     */
+    commit: (errors = []) => {
       if (hash !== sentHash) writeState(db, "categories_hash", hash);
+      const rejected = readState(db, "rejected", {});
+      const refused = new Map((Array.isArray(errors) ? errors : [])
+        .filter((e) => e && typeof e.pos_ref === "string").map((e) => [e.pos_ref, String(e.error ?? "refusé")]));
+      for (const p of products) {
+        if (refused.has(p.id)) rejected[p.id] = { name: p.name, error: refused.get(p.id) };
+        else delete rejected[p.id];
+      }
+      writeState(db, "rejected", rejected);
       for (const [kind, rows] of [["p", dirtyProducts], ["c", dirtyCustomers]])
         for (const d of rows)
           run(db, "DELETE FROM breakline_mirror_dirty WHERE kind = ? AND id = ? AND seq = ?", kind, d.id, d.seq);
@@ -113,8 +125,11 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
 /** Ce qui reste à envoyer (affiché au back-office). */
 export function mirrorPending(db) {
   const count = (kind) => get(db, "SELECT COUNT(*) AS n FROM breakline_mirror_dirty WHERE kind = ?", kind).n;
-  return { products: count("p"), customers: count("c") };
+  return { products: count("p"), customers: count("c"), rejected: Object.keys(readState(db, "rejected", {})).length };
 }
+
+/** Articles refusés par BreakLine au dernier envoi : { pos_ref: { name, error } }. */
+export const mirrorRejected = (db) => readState(db, "rejected", {});
 
 /** Tout renvoyer (première mise en route, remise à zéro de BreakLine, contrôle complet). Idempotent chez BreakLine. */
 export function resetMirror(db) {

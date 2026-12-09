@@ -98,3 +98,31 @@ describe('Contrôle de concordance en échange B2B', () => {
     }
   });
 });
+
+describe('Articles refusés par BreakLine', () => {
+  test('notés avec leur motif, effacés quand ils passent, et resend remet tout en file', async () => {
+    const { resetMirror, mirrorRejected } = await import('../src/breaklineMirror.js');
+    const srv = await startServer();
+    let refuse = true;
+    const fetchImpl = async (url, { body } = {}) => {
+      const sent = JSON.parse(body).products.map((p) => p.pos_ref);
+      const errors = refuse && sent.includes('p_1') ? [{ pos_ref: 'p_1', error: 'nom invalide' }] : [];
+      return new Response(JSON.stringify({ errors }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const bridge = createBreakline({ db: srv.db, url: 'https://bl.exemple.ma', apiKey: KEY, storeId: 'st_1', fetchImpl, log: quiet, mirror: true });
+    try {
+      await bridge.sync();
+      assert.deepEqual(Object.keys(mirrorRejected(srv.db)), ['p_1']);
+      assert.equal(bridge.status().mirror_pending.rejected, 1);
+      refuse = false;
+      resetMirror(srv.db);
+      assert.ok(get(srv.db, 'SELECT COUNT(*) AS n FROM breakline_mirror_dirty').n > 0);
+      await bridge.sync();
+      assert.deepEqual(mirrorRejected(srv.db), {});
+    } finally {
+      await bridge.idle();
+      bridge.stop();
+      await srv.close();
+    }
+  });
+});
