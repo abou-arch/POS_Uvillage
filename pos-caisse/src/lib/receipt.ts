@@ -30,11 +30,31 @@ export interface Receipt {
   cancelled: boolean;
 }
 
+/**
+ * Jour et heure locaux d'un instant (dates stockées en UTC), dans le fuseau du magasin : { date: « 22/10/2026 »,
+ * time: « 20:05 » }. Seule fonction de mise en forme des dates de la caisse : le décalage vient toujours du fuseau
+ * (UTC+1, UTC+0 pendant le Ramadan), jamais d'un « +1 » écrit en dur.
+ */
+export function localDateTime(iso: string, timeZone: string): { date: string; time: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', {
+    timeZone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return { date: `${p.day}/${p.month}/${p.year}`, time: `${p.hour}:${p.minute}` };
+}
+
 /** Date et heure de la vente, dans le fuseau du magasin : « 22/10/2026 20:05 ». */
 export function receiptDate(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('fr-FR', {
-    timeZone, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso)).replace(',', '');
+  const { date, time } = localDateTime(iso, timeZone);
+  return `${date} ${time}`;
+}
+
+/** Heure seule, dans le fuseau du magasin : « 20:05 ». */
+export const receiptTime = (iso: string, timeZone: string) => localDateTime(iso, timeZone).time;
+
+/** L'heure seule si l'instant tombe le même jour local que `now`, sinon la date et l'heure. */
+export function shortDateTime(iso: string, timeZone: string, now = new Date()): string {
+  const { date, time } = localDateTime(iso, timeZone);
+  return date === localDateTime(now.toISOString(), timeZone).date ? time : `${date} ${time}`;
 }
 
 export function buildReceipt({ sale, cashier, customer }: ReceiptData, store: StoreInfo, timeZone: string): Receipt {
@@ -94,9 +114,6 @@ export interface SessionReceipt {
 
 /** Montant signé : « +20,00 DH », « -10,00 DH », « 0,00 DH ». */
 export const signedMad = (cents: number) => `${cents > 0 ? '+' : cents < 0 ? '-' : ''}${formatMad(Math.abs(cents))}`;
-
-export const receiptTime = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat('fr-FR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
 /**
  * Rapport d'une session, tiré des ventes et mouvements enregistrés sur la caisse. Session ouverte : rapport X

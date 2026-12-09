@@ -6,7 +6,7 @@ import { PAGE_SIZE, Pager } from '../components/Pager'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
-import { formatDateTime, formatMad, formatQuantity, plural } from '../lib/format'
+import { dateTimeParts, formatDateTime, formatMad, formatQuantity, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 import { periodRange } from '../lib/period'
 
@@ -32,8 +32,8 @@ export function SalesPage() {
     try {
       const all = await api.get<SaleList>(`/admin/sales${qs({ ...params, limit: 500 })}`)
       downloadCsv(`ventes-${period.start}-${period.end}.csv`, toCsv(
-        ['Numéro', 'Date', 'Magasin', 'Caisse', 'Caissier', 'Client', 'Statut', 'Total TTC', 'Payé', 'Dû', 'Remboursé', 'Paiements'],
-        all.rows.map((s) => [s.number, formatDateTime(s.created_at, timeZone), s.store_name, s.register_name, s.cashier_name, s.customer_name,
+        ['Numéro', 'Date', 'Heure', 'Magasin', 'Caisse', 'Caissier', 'Client', 'Statut', 'Total TTC', 'Payé', 'Dû', 'Remboursé', 'Paiements'],
+        all.rows.map((s) => [s.number, dateTimeParts(s.created_at, timeZone).date, dateTimeParts(s.created_at, timeZone).time, s.store_name, s.register_name, s.cashier_name, s.customer_name,
           s.status === 'cancelled' ? 'Annulée' : 'Encaissée', csvMad(s.total_ttc), csvMad(s.paid), csvMad(s.due), csvMad(s.refunded_ttc),
           s.methods.map((m) => METHOD_LABELS[m]).join(' + ')]),
       ))

@@ -7,7 +7,7 @@ import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline } from '../breakline.js';
 import { customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
-import { buildReport, loadLookup, loadPeriod, timezoneOf } from '../reports.js';
+import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
 import { DEFAULT_TVA_RATES } from '../seed.js';
 import { clean, fail, fitsUnit, isDay, isId, isInt, isQuantity, isUuid, round3 } from '../validate.js';
@@ -69,6 +69,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         session_closed: flags('sales', 'session_closed') + flags('refunds', 'session_closed'),
         expected_mismatch: get(db, `SELECT COUNT(*) AS n FROM cash_sessions WHERE store_id IN (${inList(storeIds)})
           AND expected_mismatch = 1 AND closed_at >= ? AND closed_at < ?`, ...storeIds, from, to).n,
+        // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11).
+        out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
+          AND resolved_at IS NULL`, ...storeIds).n,
       },
       customers_due: { count: debtors.length, total: debtors.reduce((n, c) => n + c.balance, 0), top: debtors.slice(0, 5) },
       overview: overview(db, { storeIds, from, to, timeZone: tz, year: req.query.year }),
@@ -79,6 +82,30 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     const storeIds = storesOf(req);
     const period = periodOf(req);
     res.json({ period, report: buildReport(loadPeriod(db, { storeIds, ...period }), loadLookup(db), timezoneOf(db)) });
+  });
+
+  // Ventes par article (contrat 0.11) : la période demandée et la précédente de même durée, pour l'évolution.
+  r.get('/reports/products', (req, res) => {
+    const storeIds = storesOf(req);
+    const period = periodOf(req);
+    const categoryId = req.query.category_id ? String(req.query.category_id) : null;
+    const productId = req.query.product_id ? String(req.query.product_id) : null;
+    if ((categoryId && !isId(categoryId)) || (productId && !isId(productId))) fail(400, 'INVALID_DATA', 'Catégorie ou article invalide');
+    const tz = timezoneOf(db);
+    const lookup = loadLookup(db);
+    const length = Date.parse(period.to) - Date.parse(period.from);
+    const previous = { from: nowIso(new Date(Date.parse(period.from) - length)), to: period.from };
+    const current = productSales(loadPeriod(db, { storeIds, ...period }), lookup, tz, { categoryId, productId, days: daysOf(period.from, period.to, tz) });
+    const before = productSales(loadPeriod(db, { storeIds, ...previous }), lookup, tz, { categoryId });
+    const prev = new Map(before.rows.map((r) => [r.product_id, r]));
+    // Un article vendu seulement pendant la période précédente apparaît aussi (à 0) : c'est une baisse à voir.
+    const rows = [
+      ...current.rows.map((r) => ({ ...r, previous_quantity: prev.get(r.product_id)?.quantity ?? 0, previous_ttc: prev.get(r.product_id)?.ttc ?? 0 })),
+      ...before.rows.filter((r) => !current.rows.some((c) => c.product_id === r.product_id)).map((r) => ({
+        ...r, quantity: 0, sold_quantity: 0, refunded_quantity: 0, ttc: 0, tickets: 0, share: 0, previous_quantity: r.quantity, previous_ttc: r.ttc,
+      })),
+    ];
+    res.json({ period, previous: { ...previous, totals: before.totals }, totals: current.totals, rows, daily: current.daily });
   });
 
   // --- Catalogue -----------------------------------------------------------------------------------------------
@@ -126,13 +153,17 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   r.put('/products/:id', (req, res) => {
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
-    if (current.source) {
+    if (current.source && currentBreakline()?.mode !== 'mirror') {
       // Article géré par BreakLine : la synchro écraserait la modification (le code-barres reste modifiable ici).
       const b = req.body ?? {};
       const managed = BREAKLINE_FIELDS.filter((k) => k in b && b[k] !== current[k]);
       if (managed.length) fail(409, 'BREAKLINE_MANAGED', 'Cet article se modifie dans BreakLine (nom, prix, catégorie, photo)', { fields: managed });
     }
     const fields = productFields(db, { ...current, active: current.active === 1, ...req.body }, current.id);
+    if (fields.unit === 'kg' && current.unit === 'unit') {
+      const problem = toKgProblem(db, current);
+      if (problem) fail(422, 'UNIT_CHANGE_REFUSED', problem);
+    }
     if (fields.unit === 'unit' && current.unit === 'kg') {
       const odd = get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity % 1000 <> 0', current.id);
       if (odd) fail(422, 'UNIT_CHANGE_REFUSED', 'Le stock de cet article n’est pas en pièces entières : corrigez-le avant de changer l’unité');
@@ -145,7 +176,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });
 
-  // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif. Tout ou rien.
+  // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif, passage au kg. Tout ou rien.
   r.post('/products/bulk', (req, res) => {
     const b = req.body ?? {};
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids)] : [];
@@ -159,7 +190,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     };
     if ('category_id' in set) {
       const managed = get(db, `SELECT COUNT(*) AS n FROM products WHERE source IS NOT NULL AND id IN (${inList(ids)})`, ...ids).n;
-      if (managed) fail(409, 'BREAKLINE_MANAGED', `${managed} article(s) choisi(s) prennent leur catégorie dans BreakLine : retirez-les de la sélection`);
+      if (managed && currentBreakline()?.mode !== 'mirror') fail(409, 'BREAKLINE_MANAGED', `${managed} article(s) choisi(s) prennent leur catégorie dans BreakLine : retirez-les de la sélection`);
       changes.push(['category_id', ref(set.category_id, 'categories', 'Catégorie')]);
     }
     if ('brand_id' in set) changes.push(['brand_id', ref(set.brand_id, 'brands', 'Marque')]);
@@ -175,6 +206,19 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         if (free > 0) fail(422, 'PRICE_REQUIRED', `${free} article(s) choisi(s) à 0 DH : donnez-leur un prix avant de les activer`);
       }
       changes.push(['active', set.active ? 1 : 0]);
+    }
+    if ('unit' in set) {
+      // Contrat 0.11 : passage groupé à la vente au kg (légumes, fruits…). Le retour à la pièce se fait article
+      // par article (stock en pièces entières vérifié).
+      if (set.unit !== 'kg') fail(400, 'INVALID_UNIT', 'Action groupée : passage au kg seulement');
+      const refused = all(db, `SELECT * FROM products WHERE unit = 'unit' AND id IN (${inList(ids)}) ORDER BY code`, ...ids)
+        .map((p) => ({ id: p.id, code: p.code, name: p.name, reason: toKgProblem(db, p) }))
+        .filter((p) => p.reason);
+      if (refused.length) {
+        const names = refused.slice(0, 3).map((p) => `${p.name} (${p.reason})`).join(' ; ');
+        fail(422, 'UNIT_CHANGE_REFUSED', `${refused.length} article(s) ne peuvent pas passer au kg : ${names}${refused.length > 3 ? '…' : ''}`, { refused });
+      }
+      changes.push(['unit', 'kg']);
     }
     if (changes.length === 0) fail(400, 'INVALID_DATA', 'Rien à modifier');
     const found = get(db, `SELECT COUNT(*) AS n FROM products WHERE id IN (${inList(ids)})`, ...ids).n;
@@ -361,9 +405,16 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   r.get('/cash-sessions', (req, res) => {
     const storeIds = storesOf(req);
     const { from, to } = periodOf(req);
-    const params = [...storeIds, from, to];
-    let where = `cs.store_id IN (${inList(storeIds)}) AND cs.opened_at >= ? AND cs.opened_at < ?`;
-    if (req.query.status === 'open' || req.query.status === 'closed') { where += ' AND cs.status = ?'; params.push(req.query.status); }
+    // Les sessions encore ouvertes sont toutes listées, quelle que soit la période : une caisse oubliée il y a une semaine
+    // reste occupée tant qu'on ne la clôture pas, il faut pouvoir la trouver.
+    const params = [...storeIds];
+    let where = `cs.store_id IN (${inList(storeIds)})`;
+    if (req.query.status === 'open') where += " AND cs.status = 'open'";
+    else {
+      where += ' AND cs.opened_at >= ? AND cs.opened_at < ?';
+      params.push(from, to);
+      if (req.query.status === 'closed') where += " AND cs.status = 'closed'";
+    }
     const { limit, offset } = pageOf(req);
     const rows = all(db, `SELECT cs.*, uo.name AS opened_by_name, uc.name AS closed_by_name, rg.name AS register_name, st.name AS store_name
       FROM cash_sessions cs LEFT JOIN users uo ON uo.id = cs.opened_by LEFT JOIN users uc ON uc.id = cs.closed_by
@@ -415,8 +466,10 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       sales: all(db, `SELECT s.*, st.name AS store_name, u.name AS cashier_name,
         (SELECT COALESCE(SUM(total_ttc), 0) FROM refunds rf WHERE rf.original_sale_id = s.id) AS refunded_ttc
         FROM sales s LEFT JOIN stores st ON st.id = s.store_id LEFT JOIN users u ON u.id = s.cashier_id
-        WHERE s.customer_id = ? ORDER BY s.created_at DESC LIMIT 200`, c.id).map(saleRow),
-      refunds: all(db, 'SELECT id, number, created_at, total_ttc, credit, original_sale_id FROM refunds WHERE customer_id = ? ORDER BY created_at DESC', c.id),
+        WHERE s.customer_id = ? AND s.store_id IN (${inList(req.user.store_ids)}) ORDER BY s.created_at DESC LIMIT 200`,
+      c.id, ...req.user.store_ids).map(saleRow),
+      refunds: all(db, `SELECT id, number, created_at, total_ttc, credit, original_sale_id FROM refunds
+        WHERE customer_id = ? AND store_id IN (${inList(req.user.store_ids)}) ORDER BY created_at DESC`, c.id, ...req.user.store_ids),
       payments: all(db, `SELECT p.*, u.name AS user_name, st.name AS store_name FROM customer_payments p LEFT JOIN users u ON u.id = p.user_id
         LEFT JOIN stores st ON st.id = p.store_id WHERE p.customer_id = ? ORDER BY p.created_at DESC`, c.id),
     });
@@ -548,6 +601,64 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Vente hors stock (contrat 0.11) : réglage du magasin, modifiable par l'administrateur et par les
+  // responsables de ce magasin. Les caisses le relisent à leur synchro suivante (GET /api/stores/{id}/settings).
+  r.put('/stores/:id/stock-policy', (req, res) => {
+    requireStore(req, req.params.id);
+    const allow = req.body?.allow_out_of_stock;
+    if (typeof allow !== 'boolean') fail(400, 'INVALID_DATA', 'allow_out_of_stock : vrai ou faux');
+    if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    run(db, 'UPDATE stores SET allow_out_of_stock = ? WHERE id = ?', allow ? 1 : 0, req.params.id);
+    res.json(storeList(db, [req.params.id], true)[0]);
+  });
+
+  // Ventes hors stock à régulariser (contrat 0.11). status=open (défaut) : toutes celles qui restent, sans
+  // limite de date ; resolved ou all : sur la période demandée.
+  r.get('/out-of-stock', (req, res) => {
+    const storeIds = storesOf(req);
+    const status = String(req.query.status ?? 'open');
+    if (!['open', 'resolved', 'all'].includes(status)) fail(400, 'INVALID_DATA', 'status : open, resolved ou all');
+    const where = [`o.store_id IN (${inList(storeIds)})`];
+    const params = [...storeIds];
+    if (status === 'open' && !req.query.from && !req.query.to) where.push('o.resolved_at IS NULL');
+    else {
+      const { from, to } = periodOf(req);
+      where.push('o.created_at >= ? AND o.created_at < ?');
+      params.push(from, to);
+      if (status === 'open') where.push('o.resolved_at IS NULL');
+      if (status === 'resolved') where.push('o.resolved_at IS NOT NULL');
+    }
+    const { limit, offset } = pageOf(req);
+    const sql = `FROM out_of_stock_lines o JOIN sales s ON s.id = o.sale_id LEFT JOIN products p ON p.id = o.product_id
+      LEFT JOIN stores st ON st.id = o.store_id LEFT JOIN users u ON u.id = o.cashier_id LEFT JOIN users ru ON ru.id = o.resolved_by
+      LEFT JOIN stock k ON k.product_id = o.product_id AND k.store_id = o.store_id WHERE ${where.join(' AND ')}`;
+    const total = get(db, `SELECT COUNT(*) AS n ${sql}`, ...params).n;
+    const rows = all(db, `SELECT o.*, s.number AS sale_number, p.code, p.name, p.unit, st.name AS store_name, u.name AS cashier_name,
+      ru.name AS resolved_by_name, k.quantity AS stock_now ${sql} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`, ...params, limit, offset);
+    res.json({
+      total,
+      rows: rows.map((o) => ({
+        id: o.id, sale_id: o.sale_id, sale_number: o.sale_number, line_index: o.line_index, product_id: o.product_id,
+        code: o.code ?? '', name: o.name ?? '', unit: o.unit ?? 'unit', store_id: o.store_id, store_name: o.store_name ?? o.store_id,
+        quantity: fromMilli(o.quantity), stock_after: o.stock_after === null ? null : fromMilli(o.stock_after),
+        stock_now: fromMilli(o.stock_now ?? 0), flagged_by_pos: o.flagged_by_pos === 1, cashier_id: o.cashier_id,
+        cashier_name: o.cashier_name ?? o.cashier_id, created_at: o.created_at, resolved_at: o.resolved_at,
+        resolved_by_name: o.resolved_by_name ?? null, resolved_note: o.resolved_note,
+      })),
+    });
+  });
+
+  // Ligne régularisée (stock recompté ou corrigé) : elle sort de la liste « à régulariser ». Idempotent.
+  r.post('/out-of-stock/:id/resolve', (req, res) => {
+    const row = get(db, 'SELECT * FROM out_of_stock_lines WHERE id = ?', req.params.id);
+    if (!row || !req.user.store_ids.includes(row.store_id)) fail(404, 'NOT_FOUND', 'Ligne introuvable');
+    const note = clean(req.body?.note ?? '', 200);
+    if (!row.resolved_at) {
+      run(db, 'UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ? WHERE id = ?', nowIso(), req.user.id, note || null, row.id);
+    }
+    res.json({ id: row.id, status: 'resolved' });
+  });
+
   r.post('/stores/:id/registers', (req, res) => {
     adminOnly(req);
     if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
@@ -634,6 +745,23 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
 
 // --- Formes renvoyées et contrôles ---------------------------------------------------------------------------------
 
+/**
+ * Pourquoi un article vendu à la pièce ne peut pas passer au kg (contrat 0.11) ; null s'il le peut.
+ * - déjà vendu : ses ventes, retours et statistiques passées sont en pièces, elles deviendraient des kg ;
+ * - stock non nul : 5 pièces deviendraient 5 kg ;
+ * - relié à BreakLine : BreakLine compte en pièces et ne reçoit jamais un article au poids.
+ */
+export function toKgProblem(db, p) {
+  if (p.source) return 'article relié à BreakLine, qui compte en pièces : créez un nouvel article au kg';
+  if (get(db, "SELECT 1 AS x FROM stock_moves WHERE product_id = ? AND kind = 'sale' LIMIT 1", p.id)) {
+    return 'déjà vendu à la pièce : créez un nouvel article au kg et désactivez celui-ci (les ventes passées restent justes)';
+  }
+  if (get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity <> 0 LIMIT 1', p.id)) {
+    return 'stock en pièces non nul : recomptez-le à 0 (Stock → Recompter), passez au kg, puis recomptez en kg';
+  }
+  return null;
+}
+
 function storeList(db, ids, withDetails = false) {
   if (!ids.length) return [];
   return all(db, `SELECT * FROM stores WHERE id IN (${inList(ids)}) ORDER BY name`, ...ids).map((s) => ({
@@ -645,6 +773,7 @@ function storeList(db, ids, withDetails = false) {
     closing_difference_threshold: s.closing_difference_threshold,
     cashier_max_discount_percent: s.cashier_max_discount_percent,
     cashier_max_discount: s.cashier_max_discount,
+    allow_out_of_stock: s.allow_out_of_stock === 1,
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)
       .map((x) => ({ ...x, active: x.active === 1 })),
     ...(withDetails ? { barcode_rules: all(db, 'SELECT prefix, type, integer_digits, decimal_digits FROM barcode_rules WHERE store_id = ? ORDER BY prefix', s.id) } : {}),

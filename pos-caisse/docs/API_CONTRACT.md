@@ -1,8 +1,24 @@
 # Contrat d'API — Caisse (POS) ↔ Application web
 
-Version 0.7, 0.8 et 0.9 proposées (caisse et back-office) — à valider par l’équipe.
+Version 0.11 approuvée le 8 décembre 2026 par le responsable du projet (beta « Supérette 2.0 »), à présenter à l’équipe.
+Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’appuie sur elles.
 
 Changements par version :
+
+- **0.11 (approuvé le 8 décembre 2026)** : préparation de la beta « Supérette 2.0 ».
+  - §2 et §3 : vente d'un article hors stock, réglage par magasin `allow_out_of_stock` (désactivé par défaut), dans la
+    réponse du login et dans la nouvelle route `GET /api/stores/{store_id}/settings`, relue à chaque synchro.
+  - §5 : `lines[].sold_without_stock` : ligne vendue au-delà du stock connu de la caisse. Le serveur ne refuse jamais une
+    vente pour une raison de stock ; il garde ces lignes, et celles qui rendent le stock négatif, « à régulariser ».
+  - §12 : `PUT /api/admin/stores/{id}/stock-policy` (responsables du magasin), `GET /api/admin/out-of-stock`,
+    `POST /api/admin/out-of-stock/{id}/resolve`, et `out_of_stock` dans les signalements du tableau de bord.
+  - §12 : passage d'un article à la vente au kg, seul (`PUT /api/admin/products/{id}`) ou par lot
+    (`POST /api/admin/products/bulk`, `set.unit = "kg"`), refusé (`422 UNIT_CHANGE_REFUSED`) pour un article déjà vendu
+    à la pièce, avec du stock ou relié à BreakLine.
+  - §1 : `GET /api/health`, sans connexion, pour la surveillance du serveur (VPS).
+  - §12 : `GET /api/admin/reports/products` (ventes par article sur une période, comparées à la période précédente de
+    même durée, série par jour d'un article) ; dans `GET /api/admin/reports`, `by_product[].unit` et `by_category` en
+    `quantity_unit` / `quantity_kg` (pièces et kg ne sont plus additionnés) au lieu de `quantity`.
 
 - **0.9 (proposition)** : demandes du propriétaire de la supérette.
   - §5 et §9 : nouveau moyen de paiement `qr` (le client scanne le QR code du magasin et paie). Compté à la clôture comme `card` et `mobile` ; une clôture sans comptage `qr` (caisse pas encore à jour) reste acceptée.
@@ -63,6 +79,11 @@ La caisse (POS) est développée séparément de l'application web (back-office)
 
 Codes HTTP : `400` données invalides · `401` non connecté · `403` interdit · `404` introuvable · `409` conflit · `422` règle métier.
 
+### `GET /api/health` (0.11)
+
+Surveillance du serveur (reverse proxy, service de supervision) : **sans connexion**, et sans aucune donnée du magasin.
+`200 { "status": "ok" }`, ou `503 { "status": "unavailable" }` si la base ne répond plus. Jamais mis en cache.
+
 ## 2. Authentification
 
 ### `POST /api/auth/login`
@@ -82,6 +103,7 @@ Codes HTTP : `400` données invalides · `401` non connecté · `403` interdit �
       "closing_difference_threshold": 2000,
       "cashier_max_discount_percent": 10,
       "cashier_max_discount": 5000,
+      "allow_out_of_stock": false,
       "registers": [ { "id": "reg_1", "name": "Caisse 1" } ]
     }
   ]
@@ -91,6 +113,8 @@ Codes HTTP : `400` données invalides · `401` non connecté · `403` interdit �
 Rôles attendus côté caisse : `admin`, `manager`, `cashier`. Un caissier ne voit que les magasins auxquels il est rattaché.
 
 `closing_difference_threshold` : écart de clôture autorisé dans ce magasin, en centimes (entier ≥ 0). Au-delà, un caissier ne peut pas valider seul la clôture de sa session (§9). La caisse garde cette valeur avec la connexion, pour s'en servir hors ligne.
+
+`allow_out_of_stock` (0.11, booléen, `false` par défaut) : vente d'un article au-delà du stock connu de la caisse. `false` : la caisse refuse la quantité en trop (« Stock insuffisant : 2 restants »). `true` : la vente passe et la ligne porte `sold_without_stock` (§5). Absent (API plus ancienne) : `false`. La caisse relit ce réglage à chaque synchro (§3, `GET /api/stores/{store_id}/settings`) et garde la dernière valeur pour travailler hors ligne.
 
 `cashier_max_discount_percent` (entier de 0 à 100) et `cashier_max_discount` (centimes, entier ≥ 0) : remise qu'un caissier peut faire seul dans ce magasin, sur une ligne ou sur la vente. `null` veut dire qu'il n'y a pas de plafond de ce type. Au-delà de l'un des deux, il faut l'autorisation d'un responsable (§11). La caisse garde ces valeurs avec la connexion, comme le seuil d'écart.
 
@@ -214,6 +238,17 @@ Les valeurs ci-dessus sont un exemple : **le format de la balance du client rest
 - La caisse garde ces règles pour travailler hors ligne et les met à jour avec le catalogue.
 - Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN`.
 
+### `GET /api/stores/{store_id}/settings` (0.11)
+
+Réglages du magasin que la caisse relit à chaque synchro (un changement fait au back-office arrive sans reconnexion) et garde pour travailler hors ligne.
+
+```json
+{ "allow_out_of_stock": false }
+```
+
+- `allow_out_of_stock` : voir §2.
+- Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN` ; magasin inconnu → `404 NOT_FOUND`.
+
 ## 4. Clients
 
 Les clients de l'université sont identifiés par leur **matricule** : chiffres seulement (zéros du début compris), 10 chiffres au plus en général, 15 au maximum. `matricule` et `phone` sont facultatifs (`null`). Le téléphone est envoyé au format international (`+212…`).
@@ -316,6 +351,7 @@ Règles :
 - La somme des `payments` peut être inférieure au total uniquement si le reste est en `credit` et qu'un `customer_id` est renseigné.
 - L'API décrémente le stock du magasin `store_id`.
 - Une vente créée hors ligne peut arriver en retard. Si le stock devient négatif, l'API **accepte la vente** et la signale (`stock_warning: true`), au lieu de la refuser : la vente a déjà eu lieu.
+- `lines[].sold_without_stock` (0.11, facultatif) : `true` si la caisse a vendu cette ligne au-delà du stock qu'elle connaissait (réglage `allow_out_of_stock`, §2). **Une vente n'est jamais refusée pour une raison de stock**, même avec le réglage désactivé (vente faite hors ligne, réglage changé depuis) : l'API l'accepte et garde « à régulariser » chaque ligne marquée, et chaque ligne qui laisse le stock du magasin négatif (§12).
 - `number` est le numéro de ticket généré par la caisse (`magasin-caisse-compteur`), lisible par le client.
 - `lines[].id` : UUID v4 généré par la caisse, différent pour chaque ligne de la vente. Un retour (§10) vise ainsi une ligne précise, même quand le même article figure sur deux lignes.
   - Les ventes envoyées avant la version 0.5 n'ont pas d'`id` de ligne : l'API les accepte toujours. Pour elles, une ligne se repère à sa position dans `lines` (0 pour la première).
@@ -811,7 +847,8 @@ Les ventes annulées sont comptées à part. Le montant d'un article vendu est s
 |---|---|
 | `GET /api/admin/products?search&status&category_id` | Articles avec `cost_price` (prix d'achat, centimes, ou `null`) et `stock_by_store`. |
 | `GET /api/admin/products/{id}` | Article et ses 100 derniers mouvements de stock. |
-| `POST /api/admin/products` · `PUT /api/admin/products/{id}` | Code unique (`409 CODE_TAKEN`), code-barres unique (`409 BARCODE_TAKEN`), taux de TVA des réglages, unité `unit` ou `kg`. Un article n'est jamais supprimé : il est désactivé (`active: false`), et les caisses le retirent à leur synchronisation (§3). |
+| `POST /api/admin/products` · `PUT /api/admin/products/{id}` | Code unique (`409 CODE_TAKEN`), code-barres unique (`409 BARCODE_TAKEN`), taux de TVA des réglages, unité `unit` ou `kg`. Passage de `unit` à `kg` (0.11) refusé (`422 UNIT_CHANGE_REFUSED`, le message dit quoi faire) si l'article a déjà été vendu (ses ventes passées sont en pièces : créer un nouvel article au kg et désactiver l'ancien), s'il a du stock (5 pièces deviendraient 5 kg : le recompter à 0 d'abord) ou s'il est relié à BreakLine (qui compte en pièces). De `kg` à `unit` : stock en pièces entières. Un article n'est jamais supprimé : il est désactivé (`active: false`), et les caisses le retirent à leur synchronisation (§3). |
+| `POST /api/admin/products/bulk` | `{ ids, set }` : `category_id`, `brand_id`, `tva_rate`, `active` et (0.11) `unit: "kg"`, passage groupé à la vente au kg (fruits, légumes) ; tout ou rien : un seul article refusé → `422 UNIT_CHANGE_REFUSED` avec `details.refused` (`id`, `code`, `name`, `reason`). Réponse `{ updated }`. |
 | `GET/POST /api/admin/categories` · `PUT/DELETE …/{id}` | Idem pour les marques (`/brands`). Suppression refusée si des articles l'utilisent (`409 IN_USE`). |
 | `GET /api/admin/stock-moves?store_id&product_id&kind&from&to` | Mouvements : `sale`, `refund`, `cancel` (automatiques) et `receipt`, `adjustment`, `inventory`. |
 | `POST /api/admin/stock-moves` | `{ store_id, kind, note, lines: [{ product_id, quantity, unit_cost? }] }`, tout ou rien. `receipt` : quantité reçue (> 0), `unit_cost` met à jour le prix d'achat. `adjustment` : quantité ± avec motif obligatoire (`400 NOTE_REQUIRED`). `inventory` : quantité comptée, le stock y est mis. Quantité entière à la pièce, 3 décimales au kg. |
@@ -827,6 +864,72 @@ BreakLine (0.10) : les articles portent `source` (`breakline`, `linked` ou `null
 | `GET /api/admin/breakline/dropped` | 50 derniers articles et mouvements refusés, avec la raison. |
 | `POST /api/admin/breakline/retry` | Remet les refusés en file et relance la synchro : `{ products, movements }`. |
 | `POST /api/admin/products/{id}/breakline` | `{ is_online }` : met un article du POS en file (`202`) ; `422 BREAKLINE_REFUSED` (au poids, inactif, déjà relié), `409 BREAKLINE_DISABLED`. |
+
+### Inventaires (proposé, 0.12)
+
+Une feuille de comptage par magasin (une seule ouverte à la fois), remplie au fil du comptage, puis validée. Le stock
+théorique d'un article (`expected`) est celui du moment où on le compte pour la première fois : à la validation, l'écart
+`counted − expected` est appliqué au stock du jour (mouvement `inventory`, jamais sous 0). Les ventes faites pendant
+l'inventaire ne créent donc pas de faux écart. Quantités en unités (3 décimales au kg).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/inventories` | 100 derniers inventaires des magasins de l'utilisateur. |
+| `POST /api/admin/inventories` | `{ store_id, name, category_id? }` (sans `category_id` : tout le magasin). `400 NAME_REQUIRED`, `422 UNKNOWN_REFERENCE`, `409 INVENTORY_OPEN` (un inventaire est déjà en cours). `201` : l'inventaire. |
+| `GET /api/admin/inventories/{id}` | `{ inventory, rows }`. Chaque ligne : `product_id`, `code`, `barcode` (ou `null`), `breakline` (article relié), `name`, `name_ar`, `unit`, `cost_price`, `category_name`, `active`, `stock`, `counted`, `expected`, `delta`, `counted_at`, `counted_by_name`. |
+| `PUT /api/admin/inventories/{id}/counts/{product_id}` | `{ counted }` : quantité comptée (remplace) ; `null` efface le comptage. `400 INVALID_QUANTITY`. |
+| `POST /api/admin/inventories/{id}/scan` | Comptage à la douchette, voir ci-dessous. |
+| `POST /api/admin/inventories/{id}/validate` | `{ zero_uncounted? }` : applique les écarts ; avec `true`, les articles du périmètre non comptés sont mis à 0. |
+| `POST /api/admin/inventories/{id}/cancel` | Comptages abandonnés, stock inchangé. |
+
+Inventaire terminé (validé ou annulé) : `409 INVENTORY_CLOSED` sur toute modification.
+
+**`POST /api/admin/inventories/{id}/scan`** : `{ barcode, quantity?, product_id? }`
+
+- Chaque scan **ajoute** `quantity` pièces (1 par défaut ; entier non nul, 10 000 au plus en valeur absolue) au comptage
+  de l'article. Une quantité négative corrige un scan de trop ; le comptage ne devient jamais négatif (`400 INVALID_QUANTITY`).
+- Le code est cherché parmi les articles actifs. Un code déjà enregistré est reconnu tel quel ; un code nouveau doit
+  être valide (`400 INVALID_BARCODE`, mêmes règles qu'à la caisse).
+- Code inconnu sans `product_id` : `404 UNKNOWN_BARCODE`, `details: { barcode }`. Avec `product_id` (article actif sans
+  code-barres), le code lui est **associé** puis le scan est compté, dans la même transaction. `409 BARCODE_ALREADY_SET` si
+  l'article a déjà un code, `409 BARCODE_TAKEN` si le code est celui d'un autre article.
+- `422 SCALE_LABEL` : étiquette de la balance (préfixe d'une règle du magasin) ; `422 WEIGHED_ITEM` : article au kg, à
+  peser et saisir dans la feuille.
+- Réponse : `{ row, associated, outside_scope, breakline_note? }`. `row` : la ligne de la feuille à jour ;
+  `outside_scope` : article hors du rayon de l'inventaire (compté quand même) ; `breakline_note` : le code n'est
+  enregistré qu'au POS pour un article relié à BreakLine (BreakLine n'a pas de route pour changer un code).
+
+### Précommande livrée en chambre (proposé, 0.12)
+
+`GET /api/breakline/orders/:code` renvoie en plus :
+
+- `delivery_fee_ttc` (centimes) : frais de livraison de la commande, 0 pour un retrait au magasin ;
+- `warning` : pour une livraison, le bâtiment, la chambre, le livreur et la consigne d'encaissement.
+
+La caisse ajoute `delivery_fee_ttc` aux frais supplémentaires du ticket (`other_charges`) quand la commande entre au
+panier, et les retire si le retrait est annulé. Les frais n'ont pas de stock. Le ticket se met sur le compte client du
+livreur (paiement `credit`) ; le livreur le règle au retour par un paiement de compte client.
+
+En échange B2B (`BREAKLINE_MODE=mirror`), l'`item_id` d'une ligne est l'id de l'article au POS quelle que soit son
+origine, et un article au kg pesé compte comme pris même s'il pèse un peu moins que commandé.
+
+### Ventes hors stock (0.11)
+
+| Route | Rôle |
+|---|---|
+| `PUT /api/admin/stores/{id}/stock-policy` | `{ allow_out_of_stock }` (booléen, sinon `400 INVALID_DATA`). Administrateur, ou responsable de ce magasin (`403` sinon). Réponse : le magasin. |
+| `GET /api/admin/out-of-stock?store_id&status&from&to` | Lignes vendues sans stock : `status=open` (défaut, toutes celles à régulariser, sans limite de date ; avec `from`/`to`, sur la période), `resolved` ou `all` (sur la période). `{ total, rows }`, chaque ligne : `id`, `sale_id`, `sale_number`, `line_index`, article (`product_id`, `code`, `name`, `unit`), magasin (`store_id`, `store_name`), `quantity` et `stock_after` (stock du magasin juste après la vente, `null` si l'article est inconnu) en kg ou pièces, `stock_now`, `flagged_by_pos` (marquée par la caisse ou constatée par le serveur), caissier (`cashier_id`, `cashier_name`), `created_at` (heure de la vente), `resolved_at`, `resolved_by_name`, `resolved_note`. |
+| `POST /api/admin/out-of-stock/{id}/resolve` | `{ note? }` : ligne régularisée (stock recompté ou corrigé), elle sort de la liste. Idempotent. Ligne inconnue ou d'un autre magasin : `404`. Une vente annulée (§5) régularise d'office ses lignes (`resolved_note` : « Vente annulée »). |
+
+Le tableau de bord compte les lignes encore à régulariser dans `warnings.out_of_stock`.
+
+### Ventes par article (0.11)
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/reports/products?store_id&from&to&category_id&product_id` | Ventes par article de la période (`from` inclus, `to` exclu), ventes annulées exclues, retours déduits **le jour du retour**. `{ period, previous, totals, rows, daily }`. `totals` : `ttc`, `quantity_unit` (pièces), `quantity_kg`, `tickets`, `products` ; pièces et kg ne sont jamais additionnés. `previous` : `{ from, to, totals }`, période précédente de même durée. Chaque ligne : `product_id`, `code`, `name`, `category_id`, `category_name`, `unit`, `quantity` (nette des retours), `sold_quantity`, `refunded_quantity`, `ttc` (après remises de ligne et part de la remise globale), `tickets`, `share` (part du CA, pour mille), `previous_quantity`, `previous_ttc`. Triées par CA décroissant ; un article vendu seulement pendant la période précédente figure à 0. `category_id` filtre les lignes et les totaux. Avec `product_id`, `daily` donne `[{ day, quantity, ttc }]` pour chaque jour local (fuseau des réglages, découpage à minuit) de la période, sinon `null`. Identifiant invalide : `400 INVALID_DATA`. |
+
+Dans `GET /api/admin/reports` (0.11), `by_product[]` porte `unit` et `by_category[]` donne `quantity_unit` et `quantity_kg` à la place de `quantity` (qui additionnait pièces et kg).
 
 ### Ventes, retours, sessions
 

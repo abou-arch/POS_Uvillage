@@ -1,6 +1,35 @@
 # Sécurité de la caisse
 
-Audit du 24 octobre 2026, sur la caisse (étapes 0 à 6) et la fausse API. `npm audit` : 0 vulnérabilité.
+## Audit du 8 décembre 2026 (serveur, caisse, back-office, déploiement)
+
+| Gravité | Problème | Correction |
+|---|---|---|
+| Importante | Connexion : seul le compte se bloquait (5 échecs). On pouvait essayer tous les identifiants sans limite, et chaque essai coûte un hachage scrypt (saturation du processeur). | 30 échecs en 15 minutes depuis une même IP → `429 TOO_MANY_ATTEMPTS`, avant tout calcul. L'IP réelle vient du reverse proxy du même poste (`trust proxy` limité à `127.0.0.1`) : un `X-Forwarded-For` envoyé directement n'est pas cru. Mot de passe de plus de 200 caractères refusé sans calcul (`server/src/app.js`). |
+| Importante | Outil de build de la caisse : `cross-spawn` (critique, injection de commande sous Windows) et `terser`. | `npm audit fix` (versions corrigées, aucune nouvelle dépendance). |
+| Moyenne | En mode tunnel, le serveur est exposé sans Caddy : aucun en-tête de sécurité, réponses de l'API (clients, ventes) gardables en cache. | Le serveur envoie lui-même `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, HSTS en HTTPS, et `Cache-Control: no-store` sur `/api`. |
+| Moyenne | Export CSV de la caisse : une cellule comme `-2+3+cmd|…` passait (formule exécutée à l'ouverture dans Excel). Côté back-office, les montants négatifs devenaient du texte. | Seul un nombre négatif simple (`-15,00`) est laissé tel quel, partout ailleurs l'apostrophe est ajoutée (caisse et back-office). |
+| Faible | Fiche client du back-office : un responsable voyait aussi les ventes et retours du client dans les autres magasins. | Limité à ses magasins. |
+
+Tests : `server/test/security.test.js`, `pos-caisse/src/lib/stats.test.ts`, `back-office/src/lib/lib.test.ts`.
+
+**Restent ouverts (risques acceptés ou à décider)**
+
+- `npm audit` de la caisse : 4 alertes modérées (`glob`, `minimatch`) dans `vite-plugin-pwa`, outil de build seulement,
+  rien dans l'application livrée. La correction impose une version plus ancienne de `vite-plugin-pwa` : à revoir à sa
+  prochaine version.
+- Blocage d'un compte après 5 échecs : quelqu'un peut bloquer l'administrateur 15 minutes en se trompant exprès. La
+  limite par IP le freine, sans l'empêcher depuis plusieurs adresses.
+- Autorisations d'un responsable (annulation, sortie d'espèces, retour) : le PIN est vérifié par la caisse, qui doit
+  marcher hors ligne. Un poste modifié peut envoyer l'identifiant d'un responsable sans son PIN. Pour une annulation,
+  le serveur vérifie que c'est bien un responsable du magasin. Les autres opérations sont acceptées et signalées au
+  back-office (voir plus bas).
+- `cashier_id`, `opened_by`, `created_by` ne sont pas comparés à l'utilisateur du token : une vente faite hors ligne
+  par le caissier précédent arrive avec le token du suivant. Ils n'ont pas d'effet sur l'argent, seulement sur les
+  statistiques par caissier.
+
+## Audit du 24 octobre 2026
+
+Sur la caisse (étapes 0 à 6) et la fausse API. `npm audit` : 0 vulnérabilité.
 
 ## Corrigé
 

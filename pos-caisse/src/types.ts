@@ -15,8 +15,13 @@ export interface Store {
   closing_difference_threshold: number;
   cashier_max_discount_percent: number | null;
   cashier_max_discount: number | null;
+  /** Vente d'un article hors stock autorisée dans ce magasin (contrat 0.11) ; absent d'une API plus ancienne : non. */
+  allow_out_of_stock?: boolean;
   registers: Register[];
 }
+
+/** Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11). */
+export interface StoreSettings { allow_out_of_stock: boolean }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }
@@ -107,6 +112,8 @@ export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
   id?: string;
   /** Unité de l'article au moment de la vente (contrat 0.7). Absente des ventes plus anciennes. */
   unit?: Unit;
+  /** Vendue au-delà du stock connu de la caisse (contrat 0.11) : le back-office la signale à régulariser. */
+  sold_without_stock?: boolean;
   total_ht: number;
   total_tva: number;
   total_ttc: number;
@@ -132,6 +139,35 @@ export interface Sale {
   change_given: number;
   send_sms: boolean;
   status: 'completed' | 'cancelled';
+  /** Retrait d'une précommande BreakLine encaissé par cette vente : son stock était déjà réservé chez BreakLine. */
+  breakline_order?: PickupOrderRef | null;
+}
+
+/** Ce que la vente garde d'une précommande retirée : le code et les lignes commandées (prix payé par le client). */
+export interface PickupOrderRef {
+  code: string;
+  lines: { product_id: string; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */
+export interface BreaklineOrder {
+  code: string;
+  status: 'pending' | 'confirmed' | 'ready' | 'cancelled';
+  customer: string | null;
+  slot: { date: string; start: string; end: string } | null;
+  total_ttc: number | null;
+  warning: string | null;
+  /** Livraison en chambre (contrat 0.12) : frais en centimes, ajoutés aux frais supplémentaires du ticket. 0 : retrait. */
+  delivery_fee_ttc?: number;
+  lines: { product: Product; quantity: number; unit_price_ttc: number }[];
+}
+
+/** Retrait en cours dans le panier. */
+export interface CartPickup extends PickupOrderRef {
+  customer: string | null;
+  slot: BreaklineOrder['slot'];
+  warning: string | null;
+  delivery_fee_ttc?: number;
 }
 
 // Session de caisse (§9) : ouverte avec un fond de caisse, clôturée en comptant chaque moyen de paiement.

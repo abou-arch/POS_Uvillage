@@ -325,6 +325,27 @@ function migrate(db) {
   }
   // Contrat 0.8 : annulation demandée par un caissier, autorisée par un responsable (§5, §11).
   add('sales', 'cancel_approved_by', 'TEXT');
+  // Contrat 0.11 : vente d'un article hors stock, autorisée ou non par magasin (désactivée par défaut).
+  add('stores', 'allow_out_of_stock', 'INTEGER NOT NULL DEFAULT 0');
+  // Lignes vendues sans stock suffisant, à régulariser au back-office : marquées par la caisse (sold_without_stock)
+  // ou constatées par le serveur (stock du magasin négatif après la vente). Quantité et stock en millièmes.
+  db.exec(`CREATE TABLE IF NOT EXISTS out_of_stock_lines (
+    id TEXT PRIMARY KEY,
+    sale_id TEXT NOT NULL,
+    line_index INTEGER NOT NULL,
+    product_id TEXT NOT NULL,
+    store_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    stock_after INTEGER,
+    flagged_by_pos INTEGER NOT NULL DEFAULT 0,
+    cashier_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT,
+    resolved_note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS out_of_stock_open ON out_of_stock_lines(store_id, resolved_at, created_at);
+  CREATE INDEX IF NOT EXISTS out_of_stock_sale ON out_of_stock_lines(sale_id);`);
   // Back-office : date de création d'un article (« articles ajoutés récemment » du tableau de bord).
   if (!columns('products').has('created_at')) {
     add('products', 'created_at', 'TEXT');

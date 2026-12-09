@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { api, ApiError, qs } from '../api/client'
 import { MOVE_LABELS, type MoveKind, type Product, type StockMove } from '../api/types'
 import { PAGE_SIZE } from '../components/Pager'
+import { OutOfStockPanel } from '../components/OutOfStockPanel'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { formatDateTime, formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
@@ -32,6 +33,7 @@ export function StockPage() {
           variant={k.kind === 'receipt' ? 'primary' : 'default'} onClick={() => setForm(k.kind)}>{k.label}</Button>)}
         <a className="btn" href="#/inventaires"><Icon name="clipboard" />Inventaires</a>
       </>} />
+      <OutOfStockPanel />
       <PeriodPicker />
       <div className="chips">
         {([['', 'Tous'], ['receipt', 'Réceptions'], ['adjustment', 'Ajustements'], ['inventory', 'Inventaires'], ['sale', 'Ventes'], ['refund', 'Retours'], ['cancel', 'Annulations']] as const).map(([k, label]) => (

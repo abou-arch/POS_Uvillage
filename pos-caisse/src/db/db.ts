@@ -101,3 +101,4 @@ export const refundCounterKey = (registerId: string) => `refundCounter.${registe
 // « v07 » : le contrat 0.7 ajoute l'unité aux articles ; une nouvelle clé force un téléchargement complet du catalogue.
 export const catalogSyncKey = (storeId: string) => `catalogSync.v07.${storeId}`;
 export const barcodeRulesKey = (storeId: string) => `barcodeRules.${storeId}`;
+export const storeSettingsKey = (storeId: string) => `storeSettings.${storeId}`;

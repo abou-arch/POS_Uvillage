@@ -68,7 +68,7 @@ export function buildReport({ sales, refunds }, lookup, timeZone = DEFAULT_TIMEZ
 
   const productRow = (id, line) => {
     const p = lookup.products.get(id);
-    return { product_id: id, code: p?.code ?? '', name: p?.name ?? line.name, category_id: p?.category_id ?? null, quantity: 0, ttc: 0, cost: 0 };
+    return { product_id: id, code: p?.code ?? '', name: p?.name ?? line.name, category_id: p?.category_id ?? null, unit: unitOf(line, p), quantity: 0, ttc: 0, cost: 0 };
   };
 
   for (const s of done) {
@@ -117,7 +117,11 @@ export function buildReport({ sales, refunds }, lookup, timeZone = DEFAULT_TIMEZ
   for (const p of products.values()) {
     p.quantity = Math.round(p.quantity * 1000) / 1000;
     const name = p.category_id ? lookup.categories.get(p.category_id) ?? p.category_id : 'Sans catégorie';
-    bump(categories, p.category_id ?? '', () => ({ category_id: p.category_id, name, quantity: 0, ttc: 0 }), (c) => { c.ttc += p.ttc; c.quantity += p.quantity; });
+    // Pièces et kg comptés à part, jamais additionnés.
+    bump(categories, p.category_id ?? '', () => ({ category_id: p.category_id, name, quantity_unit: 0, quantity_kg: 0, ttc: 0 }), (c) => {
+      c.ttc += p.ttc;
+      if (p.unit === 'kg') c.quantity_kg = round3(c.quantity_kg + p.quantity); else c.quantity_unit += p.quantity;
+    });
   }
 
   const salesTtc = sumOf(done, (s) => s.totals.ttc);
@@ -157,7 +161,7 @@ export function buildReport({ sales, refunds }, lookup, timeZone = DEFAULT_TIMEZ
 /** Noms des articles, catégories, utilisateurs et magasins, pour les rapports et les listes. */
 export function loadLookup(db) {
   return {
-    products: new Map(all(db, 'SELECT id, code, name, category_id, cost_price FROM products').map((p) => [p.id, p])),
+    products: new Map(all(db, 'SELECT id, code, name, category_id, cost_price, unit FROM products').map((p) => [p.id, p])),
     categories: new Map(all(db, 'SELECT id, name FROM categories').map((c) => [c.id, c.name])),
     users: new Map(all(db, 'SELECT id, name FROM users').map((u) => [u.id, u.name])),
     stores: new Map(all(db, 'SELECT id, name FROM stores').map((s) => [s.id, s.name])),
@@ -165,3 +169,81 @@ export function loadLookup(db) {
 }
 
 export const timezoneOf = (db) => getSetting(db, 'timezone', DEFAULT_TIMEZONE);
+
+const round3 = (n) => Math.round(n * 1000) / 1000;
+/** Unité d'une ligne : celle de la vente (contrat 0.7), sinon celle de l'article, sinon déduite de la quantité. */
+const unitOf = (line, product) => line.unit ?? product?.unit ?? (Number.isInteger(line.quantity) ? 'unit' : 'kg');
+
+/** Jours locaux (AAAA-MM-JJ) de la période [from, to[, dans l'ordre. */
+export function daysOf(from, to, timeZone) {
+  const first = localParts(from, timeZone).day;
+  const last = localParts(new Date(Date.parse(to) - 1000).toISOString(), timeZone).day;
+  const days = [];
+  for (let d = first; d <= last && days.length <= 400; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) days.push(d);
+  return days;
+}
+
+/**
+ * Ventes par article (contrat 0.11) : quantité vendue nette des retours, pièces et kg à part (jamais
+ * additionnés), CA TTC payé net des retours (remise globale répartie, §7), nombre de tickets, part du CA. Les ventes
+ * annulées n'entrent pas ; un retour compte le jour du retour. `daily` (si `productId`) : la quantité et le CA de cet
+ * article jour par jour, jours découpés à minuit heure locale.
+ * @param {{ sales: object[], refunds: { refund: object, sale: object }[] }} data ventes et retours de loadPeriod
+ */
+export function productSales({ sales, refunds }, lookup, timeZone = DEFAULT_TIMEZONE, { categoryId = null, productId = null, days = [] } = {}) {
+  const rows = new Map();
+  const daily = new Map(days.map((day) => [day, { day, quantity: 0, ttc: 0 }]));
+  const keep = (id) => !categoryId || (lookup.products.get(id)?.category_id ?? null) === categoryId;
+  const row = (id, line) => {
+    if (!rows.has(id)) {
+      const p = lookup.products.get(id);
+      rows.set(id, {
+        product_id: id, code: p?.code ?? '', name: p?.name ?? line.name, category_id: p?.category_id ?? null,
+        category_name: p?.category_id ? lookup.categories.get(p.category_id) ?? null : null, unit: unitOf(line, p),
+        quantity: 0, sold_quantity: 0, refunded_quantity: 0, ttc: 0, tickets: new Set(),
+      });
+    }
+    return rows.get(id);
+  };
+  const atDay = (iso, fn) => { const d = daily.get(localParts(iso, timeZone).day); if (d) fn(d); };
+
+  for (const s of sales) {
+    if (s.status === 'cancelled') continue;
+    const paid = paidByLine(s.lines, s.other_charges, s.global_discount);
+    s.lines.forEach((l, i) => {
+      if (!keep(l.product_id)) return;
+      const r = row(l.product_id, l);
+      r.sold_quantity = round3(r.sold_quantity + l.quantity);
+      r.ttc += paid[i];
+      r.tickets.add(s.id);
+      if (l.product_id === productId) atDay(s.created_at, (d) => { d.quantity = round3(d.quantity + l.quantity); d.ttc += paid[i]; });
+    });
+  }
+  for (const { refund, sale } of refunds) {
+    for (const l of refund.lines) {
+      const original = sale.lines[l.line_index];
+      if (!original || !keep(original.product_id)) continue;
+      const r = row(original.product_id, original);
+      r.refunded_quantity = round3(r.refunded_quantity + l.quantity);
+      r.ttc -= l.total_ttc;
+      if (original.product_id === productId) atDay(refund.created_at, (d) => { d.quantity = round3(d.quantity - l.quantity); d.ttc -= l.total_ttc; });
+    }
+  }
+
+  const list = [...rows.values()].map(({ tickets, ...r }) => ({ ...r, quantity: round3(r.sold_quantity - r.refunded_quantity), tickets: tickets.size }));
+  const ttc = list.reduce((n, r) => n + r.ttc, 0);
+  const tickets = new Set();
+  for (const s of sales) if (s.status !== 'cancelled' && s.lines.some((l) => keep(l.product_id))) tickets.add(s.id);
+  return {
+    totals: {
+      ttc,
+      quantity_unit: list.filter((r) => r.unit === 'unit').reduce((n, r) => n + r.quantity, 0),
+      quantity_kg: round3(list.filter((r) => r.unit === 'kg').reduce((n, r) => n + r.quantity, 0)),
+      tickets: tickets.size,
+      products: list.length,
+    },
+    // Part du CA en pour mille (entier) : 125 = 12,5 %.
+    rows: list.map((r) => ({ ...r, share: ttc > 0 ? Math.round((r.ttc / ttc) * 1000) : 0 })).sort((a, b) => b.ttc - a.ttc || a.code.localeCompare(b.code)),
+    daily: productId ? [...daily.values()] : null,
+  };
+}

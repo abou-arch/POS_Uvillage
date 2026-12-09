@@ -2,14 +2,17 @@
 // caisses, règles des codes-barres de la balance (§3). Valeurs de démonstration à remplacer par celles du client.
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
-import type { BarcodeRule, Register, Store } from '../api/types'
+import type { BarcodeRule, Register, Session, Store } from '../api/types'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel } from '../components/ui'
-import { centsToInput, formatMad, parseMad, plural } from '../lib/format'
+import { centsToInput, formatDateTime, formatMad, parseMad, plural } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
 
 export function StoresPage() {
-  const { reloadMe } = useApp()
+  const { reloadMe, timeZone } = useApp()
   const { data, error, loading, reload } = useLoad(() => api.get<Store[]>('/admin/stores'), 'stores')
+  // Caisse occupée = session encore ouverte (même ancienne) : on la montre avec un lien pour la clôturer.
+  const open = useLoad(() => api.get<Session[]>('/admin/cash-sessions?status=open&limit=500'), 'open-sessions')
+  const openOn = (registerId: string) => open.data?.find((x) => x.register_id === registerId)
   const [editing, setEditing] = useState<Store | 'new' | null>(null)
   const [rules, setRules] = useState<Store | null>(null)
   const [register, setRegister] = useState<{ store: Store; register: Register | null } | null>(null)
@@ -39,8 +42,13 @@ export function StoresPage() {
               <ul className="list">
                 {s.registers.map((r) => (
                   <li key={r.id}>
-                    <Icon name="register" /><span className="grow">{r.name}<span className="sub muted small"> · {r.id}</span></span>
+                    <Icon name="register" /><span className="grow">{r.name}<span className="sub muted small"> · {r.id}</span>
+                      {openOn(r.id) && <span className="sub muted small"> · ouverte le {formatDateTime(openOn(r.id)!.opened_at, timeZone)}
+                        {openOn(r.id)!.opened_by_name && ` par ${openOn(r.id)!.opened_by_name}`}</span>}</span>
                     {!r.active && <Badge>Désactivée</Badge>}
+                    {openOn(r.id) ? <><Badge tone="blue">Occupée</Badge>
+                      <a className="btn small" href={`#/sessions/${openOn(r.id)!.id}`} title="Voir la session et la clôturer si elle a été oubliée">Libérer</a></>
+                      : r.active && <Badge tone="green">Libre</Badge>}
                     <Button small variant="ghost" icon="edit" title="Modifier" onClick={() => setRegister({ store: s, register: r })} />
                   </li>
                 ))}

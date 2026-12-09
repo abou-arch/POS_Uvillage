@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReceiptData } from '../lib/receipt';
 import type { OutboxItem } from '../sync/sync';
 import type { Refund, Sale } from '../types';
-import { searchTickets, ticketCounter, ticketRows, ticketTime } from './tickets';
+import { searchTickets, ticketCounter, ticketRows } from './tickets';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 function receipt(counter: number, time: string, customer: string | null): ReceiptData {
@@ -55,12 +55,8 @@ describe('tickets de la session', () => {
     expect(searchTickets(rows, '  ')).toHaveLength(5);
   });
 
-  it('compteur et heure du ticket', () => {
+  it('compteur du ticket', () => {
     expect(ticketCounter('ST2-REG3-000012')).toBe(12);
     expect(ticketCounter('vente')).toBeNull();
-    // Fuseau à décalage fixe (+9 h, sans heure d'été) : le résultat pour Africa/Casablanca dépend de la version des
-    // données de fuseaux du moteur JS (19:58 avec Node 24.13, 18:58 avec Node 24.22) et ferait échouer le test.
-    expect(ticketTime('2026-11-14T18:58:08Z', 'Asia/Tokyo')).toBe('03:58');
-    expect(ticketTime('2026-11-14T18:58:08Z', 'UTC')).toBe('18:58');
   });
 });

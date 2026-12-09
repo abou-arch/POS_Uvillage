@@ -4,12 +4,13 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { INVENTORY_STATUS, type Category, type Inventory, type InventoryRow } from '../api/types'
+import { InventoryScanner } from '../components/InventoryScanner'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDateTime, formatMad, formatQuantity, parseQuantity, plural } from '../lib/format'
 import { go, useApp, useLoad } from '../lib/hooks'
-import { filterSheet, gapValue, sheetSummary, type SheetFilter } from '../lib/inventory'
+import { barcodeCoverage, filterSheet, gapValue, sheetSummary, type SheetFilter } from '../lib/inventory'
 
 const tone = (s: Inventory['status']) => (s === 'open' ? 'blue' : s === 'validated' ? 'green' : 'neutral')
 
@@ -123,6 +124,7 @@ export function InventorySheetPage({ id }: { id: string }) {
   const visible = useMemo(() => filterSheet(all, search, shown, category), [all, search, shown, category])
   const page = visible.slice(offset, offset + PAGE_SIZE)
   const summary = sheetSummary(all)
+  const coverage = barcodeCoverage(all)
   const categories = useMemo(() => [...new Set(all.map((r) => r.category_name).filter((c): c is string => !!c))].sort(), [all])
 
   if (error) return <><PageHeader title="Inventaire" back="#/inventaires" /><ErrorBox error={error} onRetry={reload} /></>
@@ -188,9 +190,13 @@ export function InventorySheetPage({ id }: { id: string }) {
         <Stat label="Manquants" value={summary.missing.toLocaleString('fr-FR')} tone={summary.missing ? 'red' : undefined} hint="compté < stock" />
         <Stat label="En trop" value={summary.surplus.toLocaleString('fr-FR')} tone={summary.surplus ? 'amber' : undefined} hint="compté > stock" />
         <Stat label="Valeur des écarts" value={formatMad(summary.value)} tone={summary.value < 0 ? 'red' : undefined} hint="au prix d’achat" />
+        <Stat label="Codes-barres" value={`${coverage.withBarcode.toLocaleString('fr-FR')} / ${coverage.pieces.toLocaleString('fr-FR')}`}
+          tone={coverage.withBarcode < coverage.pieces ? 'amber' : 'green'} hint="articles à la pièce reconnus au scan et par BreakLine" />
       </div>
-      {open && <p className="notice"><Icon name="info" />Tapez la quantité comptée puis Entrée : elle est enregistrée et le curseur passe à l’article suivant.
-        Rien ne change dans le stock avant « Valider l’inventaire ».</p>}
+      {open && <InventoryScanner inventoryId={inv.id} rows={all}
+        onCounted={(row) => setRows((rs) => rs && (rs.some((x) => x.product_id === row.product_id) ? rs.map((x) => (x.product_id === row.product_id ? row : x)) : [...rs, row]))} />}
+      {open && <p className="notice"><Icon name="info" />Scannez chaque article (une pièce par scan), ou tapez la quantité comptée dans la feuille puis Entrée.
+        Un article sans code-barres : scannez-le, puis choisissez-le dans la liste pour lui associer son code. Rien ne change dans le stock avant « Valider l’inventaire ».</p>}
       <div className="toolbar">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setOffset(0) }} placeholder="Code, nom ou nom arabe" />
         {!inv.category_id && categories.length > 1 && (
@@ -199,7 +205,7 @@ export function InventorySheetPage({ id }: { id: string }) {
           </select>
         )}
         <div className="chips">
-          {([['todo', 'À compter'], ['counted', 'Comptés'], ['gaps', 'Écarts'], ['all', 'Tous']] as const).filter(([f]) => open || f !== 'todo').map(([f, label]) => (
+          {([['todo', 'À compter'], ['counted', 'Comptés'], ['gaps', 'Écarts'], ['nobarcode', 'Sans code-barres'], ['all', 'Tous']] as const).filter(([f]) => open || f !== 'todo').map(([f, label]) => (
             <button key={f} type="button" className={`chip${shown === f ? ' on' : ''}`} onClick={() => { setFilter(f); setOffset(0) }}>{label}</button>
           ))}
         </div>
@@ -216,7 +222,7 @@ export function InventorySheetPage({ id }: { id: string }) {
                   const value = gapValue(r)
                   return (
                     <tr key={r.product_id} className={r.active ? undefined : 'inactive'}>
-                      <td className="nowrap">{r.code}</td>
+                      <td className="nowrap">{r.code}<span className="sub">{r.barcode ?? (r.unit === 'unit' ? 'sans code-barres' : 'au kg')}</span></td>
                       <td>{r.name}{r.name_ar && <span className="sub" dir="rtl">{r.name_ar}</span>}{!inv.category_id && <span className="sub">{r.category_name}</span>}</td>
                       <td className="num">{formatQuantity(r.expected ?? r.stock, r.unit)}</td>
                       <td className="nowrap">

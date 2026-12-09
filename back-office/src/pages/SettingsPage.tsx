@@ -1,13 +1,14 @@
-// Réglages (administrateur) : taux de TVA proposés pour les articles, fuseau horaire des rapports, connexion BreakLine.
+// Réglages : vente hors stock par magasin (responsables et administrateur) ; taux de TVA proposés pour les articles,
+// fuseau horaire des rapports, connexion BreakLine (administrateur seulement).
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
-import type { Settings } from '../api/types'
+import type { Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
 import { useApp } from '../lib/hooks'
 
 export function SettingsPage() {
-  const { me, reloadMe, notify } = useApp()
+  const { me, reloadMe, notify, isAdmin } = useApp()
   const [rates, setRates] = useState(me.settings.tva_rates)
   const [newRate, setNewRate] = useState('')
   const [timeZone, setTimeZone] = useState(me.settings.timezone)
@@ -33,6 +34,8 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Réglages" />
+      <StockPolicyPanel />
+      {isAdmin && <>
       <form onSubmit={submit} className="grid">
         <Panel title="Taux de TVA">
           <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
@@ -64,6 +67,50 @@ export function SettingsPage() {
         </div>
       </form>
       <BreaklinePanel />
+      </>}
     </>
+  )
+}
+
+/**
+ * Vente hors stock (contrat 0.11), magasin par magasin. Désactivée : la caisse refuse un article au-delà du
+ * stock qu'elle connaît. Activée : la vente passe et la ligne apparaît dans « Ventes hors stock à régulariser » (Stock).
+ */
+function StockPolicyPanel() {
+  const { me, reloadMe, notify } = useApp()
+  const [busy, setBusy] = useState<string | null>(null)
+
+  async function toggle(store: Store) {
+    setBusy(store.id)
+    try {
+      await api.put<Store>(`/admin/stores/${encodeURIComponent(store.id)}/stock-policy`, { allow_out_of_stock: !store.allow_out_of_stock })
+      await reloadMe()
+      notify(store.allow_out_of_stock ? `${store.name} : vente hors stock refusée.` : `${store.name} : vente hors stock autorisée et signalée.`)
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Panel title="Vente d’un article hors stock">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
+        <p className="muted small">
+          Désactivée : la caisse refuse une quantité supérieure au stock qu’elle connaît (« Stock insuffisant : 2 restants »).
+          Activée : la vente passe, le stock peut devenir négatif, et la ligne est listée dans Stock → « Ventes hors stock à régulariser ».
+          Les caisses prennent le changement à leur synchronisation suivante (30 s au plus en ligne).
+        </p>
+        <ul className="list">
+          {me.stores.map((s) => (
+            <li key={s.id}>
+              <span className="grow"><strong>{s.name}</strong></span>
+              <Badge tone={s.allow_out_of_stock ? 'amber' : 'neutral'}>{s.allow_out_of_stock ? 'Autorisée' : 'Refusée'}</Badge>
+              <Button small busy={busy === s.id} onClick={() => void toggle(s)}>{s.allow_out_of_stock ? 'Refuser' : 'Autoriser'}</Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Panel>
   )
 }

@@ -111,6 +111,10 @@ export function ProductsPage() {
         <div className="bulk-bar">
           <strong>{plural(selected.size, 'article')} sélectionné{selected.size > 1 ? 's' : ''}</strong>
           <Button small icon="edit" variant="primary" onClick={() => setBulk(true)}>Modifier la sélection</Button>
+          {/* Une catégorie entière (ex. « Légumes ») : filtrer la liste, puis tout sélectionner. */}
+          {selected.size < rows.length && (
+            <Button small onClick={() => setSelected(new Set(rows.map((p) => p.id)))}>Sélectionner les {rows.length} articles de la liste</Button>
+          )}
           <Button small onClick={() => setSelected(new Set())}>Désélectionner</Button>
         </div>
       )}
@@ -170,7 +174,8 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   const { me, notify } = useApp()
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
   const brands = useLoad(() => api.get<Category[]>('/admin/brands'), 'brands')
-  const [f, setF] = useState({ category_id: KEEP, brand_id: KEEP, tva_rate: KEEP, active: KEEP })
+  const [f, setF] = useState({ category_id: KEEP, brand_id: KEEP, tva_rate: KEEP, active: KEEP, unit: KEEP })
+  const [kgConfirmed, setKgConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set: Record<string, unknown> = {}
@@ -178,6 +183,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   if (f.brand_id !== KEEP) set.brand_id = f.brand_id || null
   if (f.tva_rate !== KEEP) set.tva_rate = Number(f.tva_rate)
   if (f.active !== KEEP) set.active = f.active === 'yes'
+  if (f.unit === 'kg') set.unit = 'kg'
   const field = (k: keyof typeof f) => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value })) })
 
   async function submit() {
@@ -195,7 +201,7 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
   return (
     <Modal title={`Modifier ${plural(ids.length, 'article')}`} onClose={onClose} footer={<>
       <Button onClick={onClose}>Annuler</Button>
-      <Button variant="primary" icon="check" busy={busy} disabled={Object.keys(set).length === 0} onClick={submit}>Appliquer</Button>
+      <Button variant="primary" icon="check" busy={busy} disabled={Object.keys(set).length === 0 || (f.unit === 'kg' && !kgConfirmed)} onClick={submit}>Appliquer</Button>
     </>}>
       <div className="form">
         <Field label="Catégorie">
@@ -214,6 +220,16 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
           <select {...field('active')}><option value={KEEP}>Ne pas changer</option><option value="yes">Actif (proposé aux caisses)</option>
             <option value="no">Inactif</option></select>
         </Field>
+        <Field label="Vente" hint="Fruits, légumes, olives… : prix au kg, poids saisi à la caisse. Jamais envoyés à BreakLine (qui compte en pièces).">
+          <select {...field('unit')}><option value={KEEP}>Ne pas changer</option><option value="kg">Passer en vente au kg</option></select>
+        </Field>
+        {f.unit === 'kg' && (
+          <label className="check form-field wide">
+            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
+            Je confirme : le prix devient un prix au kg et le stock se compte en kg. Refusé pour un article déjà vendu à la pièce,
+            avec du stock ou relié à BreakLine (la raison s’affiche).
+          </label>
+        )}
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </div>
     </Modal>
@@ -323,6 +339,9 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
   })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Article existant vendu à la pièce qui passe au kg : confirmation demandée (le serveur vérifie ventes et stock).
+  const [kgConfirmed, setKgConfirmed] = useState(false)
+  const toKg = product?.unit === 'unit' && f.unit === 'kg'
   const set = (k: keyof typeof f) => (v: string | boolean) => setF((x) => ({ ...x, [k]: v }))
   const managed = !!product?.source // nom, prix, catégorie et photo viennent de BreakLine
   const managedHint = managed ? 'Modifiable dans BreakLine.' : undefined
@@ -330,7 +349,7 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
   const cost = f.cost.trim() ? parseMad(f.cost) : null
   const alert = /^\d{1,7}$/.test(f.stock_alert) ? Number(f.stock_alert) : null
   const invalid = !f.code.trim() || !f.name.trim() || price === null || (f.cost.trim() !== '' && cost === null) || alert === null
-    || (f.barcode.trim() !== '' && !barcodeShape(f.barcode))
+    || (f.barcode.trim() !== '' && !barcodeShape(f.barcode)) || (toKg && !kgConfirmed)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -381,6 +400,13 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
             <option value="unit">À la pièce</option><option value="kg">Au poids (kg)</option>
           </select>
         </Field>
+        {toKg && (
+          <label className="check form-field wide">
+            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
+            Je confirme le passage au kg : le prix devient un prix au kg et le stock se compte en kg. Possible seulement si
+            l’article n’a jamais été vendu à la pièce et n’a pas de stock ; sinon, créez un nouvel article au kg et désactivez celui-ci.
+          </label>
+        )}
         <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
           <input value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
         </Field>

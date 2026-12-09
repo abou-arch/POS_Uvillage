@@ -12,6 +12,7 @@ import { CustomerPage, CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { ExpensesPage } from './pages/ExpensesPage'
 import { ProductPage, ProductsPage } from './pages/ProductsPage'
+import { ProductSalesPage } from './pages/ProductSalesPage'
 import { InventoriesPage, InventorySheetPage } from './pages/InventoryPage'
 import { PurchasePage, PurchasesPage } from './pages/PurchasesPage'
 import { RefundsPage } from './pages/RefundsPage'
@@ -29,6 +30,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Pilotage', items: [
     { path: 'tableau-de-bord', label: 'Tableau de bord', icon: 'dashboard' },
     { path: 'rapports', label: 'Rapports', icon: 'chart' },
+    { path: 'ventes-par-article', label: 'Ventes par article', icon: 'tag' },
   ] },
   { group: 'Ventes', items: [
     { path: 'ventes', label: 'Ventes', icon: 'receipt' },
@@ -50,7 +52,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Administration', items: [
     { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user', admin: true },
     { path: 'magasins', label: 'Magasins et caisses', icon: 'store', admin: true },
-    { path: 'reglages', label: 'Réglages', icon: 'settings', admin: true },
+    { path: 'reglages', label: 'Réglages', icon: 'settings' },
   ] },
 ]
 
@@ -175,6 +177,7 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
   switch (section) {
     case 'tableau-de-bord': return <DashboardPage />
     case 'rapports': return <ReportsPage />
+    case 'ventes-par-article': return <ProductSalesPage />
     case 'ventes': return id ? <SalePage id={id} /> : <SalesPage />
     case 'retours': return <RefundsPage />
     case 'sessions': return id ? <SessionPage id={id} /> : <SessionsPage />
@@ -188,7 +191,7 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
     case 'depenses': return <ExpensesPage />
     case 'utilisateurs': return isAdmin ? <UsersPage /> : <Forbidden />
     case 'magasins': return isAdmin ? <StoresPage /> : <Forbidden />
-    case 'reglages': return isAdmin ? <SettingsPage /> : <Forbidden />
+    case 'reglages': return <SettingsPage />
     default: return <div className="empty"><Icon name="info" />Page introuvable. <a href="#/tableau-de-bord">Tableau de bord</a></div>
   }
 }

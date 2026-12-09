@@ -30,7 +30,7 @@ type ServerCheck =
 
 // Aucune session ouverte sur cette caisse : on l'ouvre avec le fond de caisse. Marche hors ligne ; en ligne, la
 // caisse vérifie d'abord qu'aucune session n'est déjà ouverte ailleurs sur cette caisse (§9).
-export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable, storageError, onLogout }: {
+export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable, storageError, onLogout, onChangeRegister }: {
   session: Session;
   sync: SyncState;
   lastClosed: LocalCashSession | null;
@@ -38,6 +38,7 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
   unreadable: number;
   storageError: boolean;
   onLogout: () => void;
+  onChangeRegister: (() => void) | null; // autre caisse du magasin, quand celle-ci est occupée ailleurs
 }) {
   const cash = useCashInput(); // fond de caisse saisi directement ou compté billet par billet
   const [note, setNote] = useState('');
@@ -124,9 +125,13 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
               <strong>Une session est déjà ouverte sur cette caisse.</strong>
               <span>
                 {Number.isNaN(Date.parse(server.session.opened_at)) ? 'Ouverte' : `Ouverte le ${receiptDate(server.session.opened_at, TIME_ZONE)}`}
-                , sur un autre poste ou avant un effacement des données de ce poste. Elle doit être clôturée avant d’en ouvrir une nouvelle : voyez avec le responsable.
+                , sur un autre poste ou avant un effacement des données de ce poste. Elle doit être clôturée avant d’en ouvrir une nouvelle :
+                sur ce poste-là, ou par un responsable dans le back-office (Sessions de caisse › Clôturer).
               </span>
-              <button type="button" className="link" onClick={recheck}>Vérifier à nouveau</button>
+              <span className="alert-actions">
+                {onChangeRegister && <button type="button" className="btn" onClick={onChangeRegister}><Icon name="register" size={18} />Choisir une autre caisse</button>}
+                <button type="button" className="link" onClick={recheck}>Vérifier à nouveau</button>
+              </span>
             </div>
           )}
           {server.status === 'unreachable' && (

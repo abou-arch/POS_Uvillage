@@ -60,14 +60,14 @@ function Body({ r, file }: { r: Report; file: (name: string) => string }) {
         rows={r.by_day.map((d) => [formatDay(d.day), d.sales_count, d.sales_ttc, d.refunds_ttc, d.sales_ttc - d.refunds_ttc])} />
 
       <div className="grid">
-        <Table title="Par catégorie" file={file('categories')} head={['Catégorie', 'Net TTC']} num={[1]} money={[1]}
-          rows={r.by_category.map((c) => [c.name, c.ttc])} />
+        <Table title="Par catégorie" file={file('categories')} head={['Catégorie', 'Pièces', 'Kg', 'Net TTC']} num={[1, 2, 3]} money={[3]} quantity={[1, 2]}
+          rows={r.by_category.map((c) => [c.name, c.quantity_unit, c.quantity_kg, c.ttc])} />
         {r.by_store.length > 1 && <Table title="Par magasin" file={file('magasins')} head={['Magasin', 'Tickets', 'Ventes', 'Retours']} num={[1, 2, 3]} money={[2, 3]}
           rows={r.by_store.map((x) => [x.name, x.sales_count, x.sales_ttc, x.refunds_ttc])} />}
       </div>
 
-      <Table title="Par article (net des retours)" file={file('articles')} head={['Code', 'Article', 'Quantité', 'Net TTC', 'Coût', 'Marge']} num={[2, 3, 4, 5]} money={[3, 4, 5]}
-        rows={r.by_product.map((p) => [p.code, p.name, p.quantity, p.ttc, p.cost, p.margin])} quantity={[2]} />
+      <Table title="Par article (net des retours)" file={file('articles')} head={['Code', 'Article', 'Pièces', 'Kg', 'Net TTC', 'Coût', 'Marge']} num={[2, 3, 4, 5, 6]} money={[4, 5, 6]}
+        rows={r.by_product.map((p) => [p.code, p.name, p.unit === 'kg' ? '' : p.quantity, p.unit === 'kg' ? p.quantity : '', p.ttc, p.cost, p.margin])} quantity={[2, 3]} />
     </>
   )
 }

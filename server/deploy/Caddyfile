@@ -1,0 +1,22 @@
+# Caddy (recommandé) : HTTPS automatique (Let's Encrypt), renouvellement compris.
+# Copier dans /etc/caddy/Caddyfile, remplacer <DOMAINE> (ex. pos.exemple.ma, son DNS pointant sur l'IP du VPS),
+# puis : systemctl reload caddy
+<DOMAINE> {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Lots de ventes hors ligne : 5 Mo au plus (même limite que le serveur).
+	request_body {
+		max_size 6MB
+	}
+
+	# Le serveur POS n'écoute que sur 127.0.0.1 : il n'est joignable que par Caddy.
+	reverse_proxy 127.0.0.1:4100
+}

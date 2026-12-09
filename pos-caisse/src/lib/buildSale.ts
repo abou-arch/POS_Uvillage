@@ -1,7 +1,7 @@
 // Construction de la vente envoyée à l'API, exactement selon le §5 du contrat. Fonction pure : tout est testé.
 import type { CartState } from '../state/cart';
 import { cashError, paymentsError } from '../state/payment';
-import { quantityError } from '../state/cart';
+import { cartStockError, quantityError, soldWithoutStock } from '../state/cart';
 import type { Payment, Product, Sale, SaleLine } from '../types';
 import { lineUnit } from './units';
 import { lineTotals, saleTotals } from './totals.js';
@@ -14,6 +14,8 @@ export interface SaleInput {
   cashierId: string;
   approvedBy?: string | null; // responsable qui a autorisé une remise au-delà du plafond (§11)
   payments: Payment[];
+  /** Vente hors stock autorisée dans le magasin (contrat 0.11) : sinon une ligne au-delà du stock est refusée. */
+  allowOutOfStock: boolean;
   amountReceived: number; // espèces remises par le client ; le rendu en découle
   id: string; // UUID v4 généré par la caisse
   lineIds: string[]; // un UUID v4 par ligne du panier, dans l'ordre (§5) : un retour vise ainsi une ligne précise
@@ -39,6 +41,8 @@ export function buildSale(input: SaleInput): Sale {
     const quantity = quantityError(lineUnit(l), l.quantity);
     if (quantity) throw new Error(`${l.name} : ${quantity}`);
   }
+  const stock = cartStockError(cart.lines, input.allowOutOfStock);
+  if (stock) throw new Error(stock);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const cashPaid = payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0);
   const error = paymentsError(totals.ttc, payments, cart.customer !== null)
@@ -50,6 +54,7 @@ export function buildSale(input: SaleInput): Sale {
     return {
       id: input.lineIds[i], product_id: l.product_id, name: l.name, unit: lineUnit(l), quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
       discount: l.discount, tva_rate: l.tva_rate, total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc,
+      ...(soldWithoutStock(l) ? { sold_without_stock: true } : {}),
     };
   });
 
@@ -72,7 +77,23 @@ export function buildSale(input: SaleInput): Sale {
     change_given: cashPaid > 0 ? amountReceived - cashPaid : 0,
     send_sms: cart.sendSms,
     status: 'completed',
+    // Retrait d'une précommande : le serveur ne décompte pas son stock (réservé chez BreakLine) et termine la commande.
+    ...(cart.pickup ? { breakline_order: { code: cart.pickup.code, lines: cart.pickup.lines } } : {}),
   };
+}
+
+/**
+ * Quantités qui sortent du stock disponible : celles de la vente, moins ce qu'une précommande retirée avait déjà réservé
+ * (ces pièces n'étaient plus dans le stock affiché). Même règle que le serveur (reservePickup).
+ */
+export function soldOutOfStock(sale: Pick<Sale, 'lines' | 'breakline_order'>): Pick<SaleLine, 'product_id' | 'quantity'>[] {
+  const reserved = new Map<string, number>();
+  for (const l of sale.breakline_order?.lines ?? []) reserved.set(l.product_id, (reserved.get(l.product_id) ?? 0) + l.quantity);
+  return sale.lines.map((l) => {
+    const covered = Math.min(reserved.get(l.product_id) ?? 0, Math.floor(l.quantity));
+    if (covered) reserved.set(l.product_id, (reserved.get(l.product_id) ?? 0) - covered);
+    return { product_id: l.product_id, quantity: Math.round((l.quantity - covered) * 1000) / 1000 };
+  });
 }
 
 /** Stock affiché après une vente : chaque article perd la quantité vendue (3 décimales pour le poids). */

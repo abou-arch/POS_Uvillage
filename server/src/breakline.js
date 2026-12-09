@@ -24,6 +24,7 @@ import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, nowIso, run, stampNow, tx } from "./db.js";
 import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
+import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
 
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
@@ -84,7 +85,9 @@ export function toProduct(item, tvaRate) {
     price_ttc === null ||
     price_ttc === 0 ||
     !Number.isInteger(item.stock_quantity) ||
-    item.stock_quantity < 0
+    // BreakLine ne descend jamais sous 0 (décision du 8 décembre 2026, docs/NOTE_BREAKLINE_ESAIE.md). Un stock négatif
+    // reçu reste accepté par prudence : refusé, l'article serait ignoré à chaque synchro.
+    Math.abs(item.stock_quantity) > 10_000_000
   )
     return null;
   const sku =
@@ -148,6 +151,16 @@ export function ensureSchema(db) {
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dropped'))
     );
     CREATE INDEX IF NOT EXISTS breakline_product_outbox_status ON breakline_product_outbox(status, created_at);
+    CREATE TABLE IF NOT EXISTS breakline_order_outbox (
+      sale_id TEXT PRIMARY KEY,             -- vente de la caisse qui encaisse le retrait d'une précommande
+      order_code TEXT NOT NULL,
+      lines TEXT NOT NULL,                  -- JSON [{ item_id, quantity }] : pièces réservées effectivement remises
+      created_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dropped'))
+    );
+    CREATE INDEX IF NOT EXISTS breakline_order_outbox_status ON breakline_order_outbox(status, created_at);
   `);
   const columns = new Set(
     db
@@ -183,6 +196,58 @@ export function queueProduct(db, productId, { online = true } = {}) {
   return { ok: true };
 }
 
+/** Code de retrait d'une précommande BreakLine : 6 caractères, sans 0/O/1/I/L (voir Order._ALPHABET côté BreakLine). */
+export const ORDER_CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+
+/**
+ * Vente qui encaisse le retrait d'une précommande (sale.breakline_order), dans la transaction de la vente.
+ * Le stock de la précommande est déjà réservé chez BreakLine : pour chaque article relié, la part vendue couverte par la
+ * commande n'est PAS décomptée une seconde fois. Elle part dans la file des retraits : BreakLine termine la commande et
+ * remet en vente ce que le client n'a pas pris. Renvoie Map(id article → millièmes réservés, à ne pas décompter).
+ */
+export function reservePickup(db, sale, { mirror = false } = {}) {
+  const reserved = new Map();
+  const order = sale?.breakline_order;
+  if (!order || !ORDER_CODE.test(order.code ?? "")) return reserved;
+  const ordered = new Map();
+  for (const l of order.lines ?? []) ordered.set(l.product_id, (ordered.get(l.product_id) ?? 0) + l.quantity);
+  const sold = new Map();
+  for (const l of sale.lines) sold.set(l.product_id, (sold.get(l.product_id) ?? 0) + l.quantity);
+  const lines = [];
+  for (const [productId, quantity] of ordered) {
+    const p = get(db, "SELECT source, unit FROM products WHERE id = ?", productId);
+    if (!p) continue;
+    // Ancien mode : seuls les articles venus de BreakLine, à la pièce. Échange B2B (0.12) : tout article (son id est le
+    // pos_ref chez BreakLine) ; un article au kg pesé, même un peu moins que commandé, compte comme pris.
+    if (!mirror && ((p.source !== "breakline" && p.source !== "linked") || p.unit !== "unit")) continue;
+    const kept = Math.min(quantity, p.unit === "kg" ? Math.ceil(sold.get(productId) ?? 0) : Math.floor(sold.get(productId) ?? 0));
+    if (kept > 0) reserved.set(productId, kept * 1000);
+    // L'id local est celui que BreakLine reconnaît (id BreakLine, ou pos_ref d'un article né à la caisse).
+    lines.push({ item_id: productId, quantity: kept });
+  }
+  run(
+    db,
+    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, created_at) VALUES (?, ?, ?, ?)`,
+    sale.id,
+    order.code,
+    JSON.stringify(lines),
+    nowIso(),
+  );
+  return reserved;
+}
+
+/** Vente déjà enregistrée pour ce retrait (une autre caisse, ou le même client deux fois) : son numéro, sinon null. */
+export function pickupSale(db, code) {
+  return (
+    get(
+      db,
+      `SELECT number FROM sales WHERE status = 'completed' AND json_extract(doc, '$.breakline_order.code') = ?
+       ORDER BY received_at DESC LIMIT 1`,
+      code,
+    )?.number ?? null
+  );
+}
+
 let active = null;
 /** Connexion BreakLine en marche (null : le POS fonctionne seul). Sert aux routes (recherche d'un code, back-office). */
 export const currentBreakline = () => active;
@@ -197,9 +262,11 @@ export function createBreakline({
   tvaRate = 0,
   fetchImpl = fetch,
   log = console,
+  mirror = false, // contrat 0.12 : le POS est la référence, il envoie catalogue, stock et clients (breaklineMirror.js)
 }) {
   const base = apiBase(url);
   ensureSchema(db);
+  if (mirror) ensureMirrorSchema(db);
   if (!get(db, "SELECT id FROM stores WHERE id = ?", storeId))
     throw new Error(`BREAKLINE_STORE_ID : magasin « ${storeId} » inconnu`);
 
@@ -321,6 +388,7 @@ export function createBreakline({
 
   /** Appelé à la création d'un article (crochet de core.js) : file d'envoi, si l'article peut aller sur BreakLine. */
   function onProductCreated(_db, productId, { online = true } = {}) {
+    if (mirror) return schedulePush();
     if (queueProduct(db, productId, { online }).ok) schedulePush();
   }
 
@@ -462,6 +530,7 @@ export function createBreakline({
   /** Appelé par moveStock, dans la transaction du mouvement : écrit dans la file, ou rien si l'article n'est pas concerné. */
   function onStockMove(_db, m) {
     if (m.storeId !== storeId) return;
+    if (mirror) return schedulePush(); // le stock absolu part au prochain lot (updated_at de l'article a changé)
     const p = get(db, "SELECT source FROM products WHERE id = ?", m.productId);
     // 'linked' : l'id local est le pos_ref de l'article chez BreakLine, qui le reconnaît.
     if (p?.source !== "breakline" && p?.source !== "linked") return;
@@ -564,7 +633,25 @@ export function createBreakline({
    * Envoie les articles en attente, PUIS toute la file des mouvements, dans l'ordre : un article est relié avant que ses
    * mouvements partent. Lève l'erreur réseau : le reste attend la prochaine synchro.
    */
+  /** Miroir : lots de 200 jusqu'à ce que tout soit parti ; le curseur n'avance qu'après une réponse 2xx. */
+  async function pushMirror() {
+    for (;;) {
+      const batch = mirrorBatch(db, storeId);
+      if (batch.empty) return;
+      const res = await send("/pos/mirror/", { method: "POST", body: batch.body, timeoutMs: 30_000 });
+      const errors = Array.isArray(res?.errors) ? res.errors : [];
+      for (const e of errors.slice(0, 5)) log.warn(`BreakLine : article ${e?.pos_ref ?? "?"} refusé (${e?.error ?? "?"}).`);
+      batch.commit(errors);
+      if (!batch.full) return;
+    }
+  }
+
   async function push() {
+    if (mirror) {
+      await pushMirror();
+      await pushPickups();
+      return;
+    }
     await pushProducts();
     for (;;) {
       const rows = all(
@@ -572,10 +659,55 @@ export function createBreakline({
         `SELECT key, item_id, delta FROM breakline_outbox WHERE status = 'pending' ORDER BY created_at, rowid LIMIT ?`,
         BATCH,
       );
-      if (rows.length === 0) return;
-      if ((await sendRows(rows)) === 0) return; // aucune réponse exploitable : on réessaiera plus tard
+      if (rows.length === 0) break;
+      if ((await sendRows(rows)) === 0) break; // aucune réponse exploitable : on réessaiera plus tard
+    }
+    await pushPickups();
+  }
+
+  // --- POS → BreakLine : les retraits de précommande encaissés à la caisse ----------------------------------------------
+
+  /** Un retrait à la fois (rares, et chacun termine une commande). Lève l'erreur réseau : le reste attend. */
+  async function pushPickups() {
+    for (;;) {
+      const row = get(
+        db,
+        `SELECT sale_id, order_code, lines FROM breakline_order_outbox WHERE status = 'pending'
+         ORDER BY created_at, rowid LIMIT 1`,
+      );
+      if (!row) return;
+      try {
+        const data = await send(`/pos/orders/${row.order_code}/collect/`, {
+          method: "POST",
+          body: { sale_id: row.sale_id, lines: JSON.parse(row.lines) },
+        });
+        run(db, "DELETE FROM breakline_order_outbox WHERE sale_id = ?", row.sale_id);
+        if (data?.status === "collected")
+          log.info(`BreakLine : commande ${row.order_code} retirée et terminée.`);
+      } catch (e) {
+        if (isFinal(e)) {
+          log.warn(`BreakLine : retrait de la commande ${row.order_code} non enregistré (${describe(e)}).`);
+          run(
+            db,
+            "UPDATE breakline_order_outbox SET status = 'dropped', last_error = ? WHERE sale_id = ?",
+            describe(e),
+            row.sale_id,
+          );
+          continue;
+        }
+        run(
+          db,
+          "UPDATE breakline_order_outbox SET attempts = attempts + 1, last_error = ? WHERE sale_id = ?",
+          describe(e),
+          row.sale_id,
+        );
+        throw e;
+      }
     }
   }
+
+  /** GET /pos/orders/<code>/ : la précommande à retirer. Hors de la file `serial` (le caissier attend). */
+  const order = (code) => send(`/pos/orders/${encodeURIComponent(code)}/`, { timeoutMs: LOOKUP_TIMEOUT_MS });
 
   // --- BreakLine → POS : le catalogue ---------------------------------------------------------------------------------
 
@@ -844,21 +976,26 @@ export function createBreakline({
   function status() {
     return {
       enabled: true,
+      mode: mirror ? "mirror" : "legacy",
+      ...(mirror ? { mirror_pending: mirrorPending(db) } : {}),
       auth: apiKey ? "api_key" : "account",
       pending: count("breakline_outbox", "pending"),
       dropped: count("breakline_outbox", "dropped"),
       products_pending: count("breakline_product_outbox", "pending"),
       products_dropped: count("breakline_product_outbox", "dropped"),
+      pickups_pending: count("breakline_order_outbox", "pending"),
+      pickups_dropped: count("breakline_order_outbox", "dropped"),
       problem,
       last_sync_at: lastSyncAt,
     };
   }
 
   const waitingMessage = () => {
-    const { pending, products_pending } = status();
+    const { pending, products_pending, pickups_pending } = status();
     const parts = [];
     if (pending) parts.push(`${pending} mouvement(s) de stock`);
     if (products_pending) parts.push(`${products_pending} article(s)`);
+    if (pickups_pending) parts.push(`${pickups_pending} retrait(s) de commande`);
     return parts.length ? ` (${parts.join(" et ")} en attente)` : "";
   };
 
@@ -867,7 +1004,7 @@ export function createBreakline({
     serial(async () => {
       try {
         await push();
-        await pull();
+        if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
       } catch (e) {
         report(`${describe(e)}${waitingMessage()}`);
@@ -902,6 +1039,9 @@ export function createBreakline({
       movements: Number(
         run(db, "UPDATE breakline_outbox SET status = 'pending', attempts = 0, last_error = NULL WHERE status = 'dropped'").changes,
       ),
+      pickups: Number(
+        run(db, "UPDATE breakline_order_outbox SET status = 'pending', attempts = 0, last_error = NULL WHERE status = 'dropped'").changes,
+      ),
     }));
     sync();
     return counts;
@@ -919,6 +1059,12 @@ export function createBreakline({
       db,
       `SELECT o.key, o.item_id, p.name, o.delta, o.kind, o.last_error, o.created_at FROM breakline_outbox o
        LEFT JOIN products p ON p.id = o.item_id WHERE o.status = 'dropped' ORDER BY o.created_at DESC LIMIT ?`,
+      limit,
+    ),
+    pickups: all(
+      db,
+      `SELECT o.sale_id, s.number, o.order_code, o.last_error, o.created_at FROM breakline_order_outbox o
+       LEFT JOIN sales s ON s.id = o.sale_id WHERE o.status = 'dropped' ORDER BY o.created_at DESC LIMIT ?`,
       limit,
     ),
   });
@@ -939,7 +1085,10 @@ export function createBreakline({
     timer.unref?.();
   }
 
-  const bridge = { sync, push, pull, start, status, lookup, retry, dropped, queue, idle: () => chain };
+  const bridge = {
+    mode: mirror ? "mirror" : "legacy",
+    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, idle: () => chain,
+  };
   bridge.stop = () => {
     clearInterval(timer);
     setStockHook(null);
@@ -961,7 +1110,7 @@ export function startBreakline(db, env = process.env) {
   const apiKey = env.BREAKLINE_API_KEY?.trim() || null;
   if (!url) return null;
   const tvaRate = Number(env.BREAKLINE_TVA_RATE ?? 0);
-  const seconds = Number(env.BREAKLINE_SYNC_SECONDS ?? 60);
+  const seconds = Number(env.BREAKLINE_SYNC_SECONDS ?? 15); // prix et stock à la caisse en 25 s au plus (+ 10 s de la caisse)
   const problems = [];
   try {
     apiBase(url);
@@ -990,7 +1139,13 @@ export function startBreakline(db, env = process.env) {
   }
   if (apiKey && (email || password))
     console.warn("BreakLine : BREAKLINE_API_KEY est utilisée, BREAKLINE_EMAIL et BREAKLINE_PASSWORD sont ignorés.");
+  const mode = (env.BREAKLINE_MODE ?? "mirror").trim().toLowerCase();
+  if (!["mirror", "legacy"].includes(mode)) {
+    console.error(`Connexion BreakLine non démarrée : BREAKLINE_MODE doit valoir mirror ou legacy (« ${mode} »).`);
+    process.exit(1);
+  }
   const bridge = createBreakline({
+    mirror: mode === "mirror",
     db,
     url,
     email,
@@ -1000,7 +1155,7 @@ export function startBreakline(db, env = process.env) {
     tvaRate,
   });
   console.log(
-    `Connexion BreakLine : ${apiBase(url)} (magasin ${storeId}, TVA ${tvaRate} %, synchro toutes les ${seconds} s, ` +
+    `Connexion BreakLine : ${apiBase(url)} (${mode === "mirror" ? "le POS est la référence" : "mode ancien"}, magasin ${storeId}, TVA ${tvaRate} %, synchro toutes les ${seconds} s, ` +
       `${apiKey ? "clé d'API" : "compte vendeur — passez à BREAKLINE_API_KEY"}).`,
   );
   bridge.start(seconds * 1000);

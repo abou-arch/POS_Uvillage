@@ -32,6 +32,7 @@ function contentSecurityPolicy(apiUrl: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   return {
+    base: env.VITE_BASE ?? '/', // servi sous /admin/ par le serveur (npm run build:tunnel, voir .env.tunnel)
     plugins: [react(), contentSecurityPolicy(env.VITE_API_URL ?? 'http://localhost:4100/api')],
     server: { port: 5180, strictPort: true },
     test: { environment: 'node' },
