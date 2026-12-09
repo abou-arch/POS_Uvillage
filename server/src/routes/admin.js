@@ -153,7 +153,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   r.put('/products/:id', (req, res) => {
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
-    if (current.source) {
+    if (current.source && currentBreakline()?.mode !== 'mirror') {
       // Article géré par BreakLine : la synchro écraserait la modification (le code-barres reste modifiable ici).
       const b = req.body ?? {};
       const managed = BREAKLINE_FIELDS.filter((k) => k in b && b[k] !== current[k]);
@@ -190,7 +190,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     };
     if ('category_id' in set) {
       const managed = get(db, `SELECT COUNT(*) AS n FROM products WHERE source IS NOT NULL AND id IN (${inList(ids)})`, ...ids).n;
-      if (managed) fail(409, 'BREAKLINE_MANAGED', `${managed} article(s) choisi(s) prennent leur catégorie dans BreakLine : retirez-les de la sélection`);
+      if (managed && currentBreakline()?.mode !== 'mirror') fail(409, 'BREAKLINE_MANAGED', `${managed} article(s) choisi(s) prennent leur catégorie dans BreakLine : retirez-les de la sélection`);
       changes.push(['category_id', ref(set.category_id, 'categories', 'Catégorie')]);
     }
     if ('brand_id' in set) changes.push(['brand_id', ref(set.brand_id, 'brands', 'Marque')]);

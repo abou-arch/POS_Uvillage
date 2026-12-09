@@ -351,8 +351,11 @@ export function posRoutes(db) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`,
       s.id, s.number, s.store_id, s.register_id, s.session_id, s.cashier_id, s.customer_id, s.created_at, s.totals.ttc, due,
       JSON.stringify({ ...s, status: 'completed' }), sessionClosed, approvalWarning(db, s.approved_by, s.store_id), priceWarning, nowIso());
-      // Pièces déjà réservées par la précommande chez BreakLine : jamais décomptées une seconde fois.
-      const reserved = pickup ? reservePickup(db, s) : new Map();
+      // Ancien mode : pièces déjà réservées par la précommande chez BreakLine, jamais décomptées une seconde fois.
+      // Miroir (0.12) : le stock du POS est celui de l'étagère, les articles retirés en sortent comme toute vente
+      // (BreakLine retire la commande de ses réservations au « collect »).
+      const reservedByOrder = pickup ? reservePickup(db, s) : new Map();
+      const reserved = bridge?.mode === 'mirror' ? new Map() : reservedByOrder;
       s.lines.forEach((l, index) => {
         const covered = Math.min(reserved.get(l.product_id) ?? 0, toMilli(l.quantity));
         if (covered) reserved.set(l.product_id, reserved.get(l.product_id) - covered);

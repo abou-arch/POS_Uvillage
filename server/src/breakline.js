@@ -24,6 +24,7 @@ import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, nowIso, run, stampNow, tx } from "./db.js";
 import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
+import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
 
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
@@ -258,9 +259,11 @@ export function createBreakline({
   tvaRate = 0,
   fetchImpl = fetch,
   log = console,
+  mirror = false, // contrat 0.12 : le POS est la référence, il envoie catalogue, stock et clients (breaklineMirror.js)
 }) {
   const base = apiBase(url);
   ensureSchema(db);
+  if (mirror) ensureMirrorSchema(db);
   if (!get(db, "SELECT id FROM stores WHERE id = ?", storeId))
     throw new Error(`BREAKLINE_STORE_ID : magasin « ${storeId} » inconnu`);
 
@@ -382,6 +385,7 @@ export function createBreakline({
 
   /** Appelé à la création d'un article (crochet de core.js) : file d'envoi, si l'article peut aller sur BreakLine. */
   function onProductCreated(_db, productId, { online = true } = {}) {
+    if (mirror) return schedulePush();
     if (queueProduct(db, productId, { online }).ok) schedulePush();
   }
 
@@ -523,6 +527,7 @@ export function createBreakline({
   /** Appelé par moveStock, dans la transaction du mouvement : écrit dans la file, ou rien si l'article n'est pas concerné. */
   function onStockMove(_db, m) {
     if (m.storeId !== storeId) return;
+    if (mirror) return schedulePush(); // le stock absolu part au prochain lot (updated_at de l'article a changé)
     const p = get(db, "SELECT source FROM products WHERE id = ?", m.productId);
     // 'linked' : l'id local est le pos_ref de l'article chez BreakLine, qui le reconnaît.
     if (p?.source !== "breakline" && p?.source !== "linked") return;
@@ -625,7 +630,23 @@ export function createBreakline({
    * Envoie les articles en attente, PUIS toute la file des mouvements, dans l'ordre : un article est relié avant que ses
    * mouvements partent. Lève l'erreur réseau : le reste attend la prochaine synchro.
    */
+  /** Miroir : lots de 200 jusqu'à ce que tout soit parti ; le curseur n'avance qu'après une réponse 2xx. */
+  async function pushMirror() {
+    for (;;) {
+      const batch = mirrorBatch(db, storeId);
+      if (batch.empty) return;
+      await send("/pos/mirror/", { method: "POST", body: batch.body, timeoutMs: 30_000 });
+      batch.commit();
+      if (!batch.full) return;
+    }
+  }
+
   async function push() {
+    if (mirror) {
+      await pushMirror();
+      await pushPickups();
+      return;
+    }
     await pushProducts();
     for (;;) {
       const rows = all(
@@ -950,6 +971,8 @@ export function createBreakline({
   function status() {
     return {
       enabled: true,
+      mode: mirror ? "mirror" : "legacy",
+      ...(mirror ? { mirror_pending: mirrorPending(db) } : {}),
       auth: apiKey ? "api_key" : "account",
       pending: count("breakline_outbox", "pending"),
       dropped: count("breakline_outbox", "dropped"),
@@ -976,7 +999,7 @@ export function createBreakline({
     serial(async () => {
       try {
         await push();
-        await pull();
+        if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
       } catch (e) {
         report(`${describe(e)}${waitingMessage()}`);
@@ -1058,6 +1081,7 @@ export function createBreakline({
   }
 
   const bridge = {
+    mode: mirror ? "mirror" : "legacy",
     storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, idle: () => chain,
   };
   bridge.stop = () => {
@@ -1110,7 +1134,13 @@ export function startBreakline(db, env = process.env) {
   }
   if (apiKey && (email || password))
     console.warn("BreakLine : BREAKLINE_API_KEY est utilisée, BREAKLINE_EMAIL et BREAKLINE_PASSWORD sont ignorés.");
+  const mode = (env.BREAKLINE_MODE ?? "mirror").trim().toLowerCase();
+  if (!["mirror", "legacy"].includes(mode)) {
+    console.error(`Connexion BreakLine non démarrée : BREAKLINE_MODE doit valoir mirror ou legacy (« ${mode} »).`);
+    process.exit(1);
+  }
   const bridge = createBreakline({
+    mirror: mode === "mirror",
     db,
     url,
     email,
@@ -1120,7 +1150,7 @@ export function startBreakline(db, env = process.env) {
     tvaRate,
   });
   console.log(
-    `Connexion BreakLine : ${apiBase(url)} (magasin ${storeId}, TVA ${tvaRate} %, synchro toutes les ${seconds} s, ` +
+    `Connexion BreakLine : ${apiBase(url)} (${mode === "mirror" ? "le POS est la référence" : "mode ancien"}, magasin ${storeId}, TVA ${tvaRate} %, synchro toutes les ${seconds} s, ` +
       `${apiKey ? "clé d'API" : "compte vendeur — passez à BREAKLINE_API_KEY"}).`,
   );
   bridge.start(seconds * 1000);
