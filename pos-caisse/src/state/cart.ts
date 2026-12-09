@@ -243,7 +243,7 @@ function apply(state: CartState, action: CartAction): CartState {
           ? lines.map((x) => (x.product_id === p.id
             ? { ...x, quantity: x.quantity + l.quantity, unit_price_ttc: l.unit_price_ttc, stock: x.stock + l.quantity } : x))
           // stock + quantité : les pièces réservées pour ce client sont bien là, pas d'alerte de rupture.
-          : [...lines, { product_id: p.id, name: p.name, unit: 'unit', quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
+          : [...lines, { product_id: p.id, name: p.name, unit: p.unit, quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
             discount: 0, tva_rate: p.tva_rate, stock: p.stock + l.quantity }];
       }
       // Frais de livraison de la commande : dans les frais supplémentaires du ticket (aucun stock, TVA du ticket).

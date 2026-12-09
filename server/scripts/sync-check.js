@@ -39,7 +39,8 @@ if (argv.has('--offline') || !env.BREAKLINE_URL) {
   }
 }
 
-const report = analyzeSync(db, { storeId: env.BREAKLINE_STORE_ID ?? null, remote });
+const mirror = (env.BREAKLINE_MODE ?? 'mirror').trim().toLowerCase() === 'mirror'; // même défaut que le pont
+const report = analyzeSync(db, { storeId: env.BREAKLINE_STORE_ID ?? null, remote, mirror });
 db.close();
 
 if (argv.has('--json')) {

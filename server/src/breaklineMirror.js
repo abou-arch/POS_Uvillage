@@ -1,23 +1,41 @@
 // Échange POS → BreakLine (contrat 0.12, BREAKLINE_MODE=mirror, voir BreakLine docs/CONCORDANCE_POS.md) : relation B2B.
 // Le POS fournit la réalité du magasin (stock, prix, kg, actif, clients à remise) ; BreakLine garde sa vitrine.
 //
-// Le POS envoie à BreakLine, par lots, tout ce qui a changé depuis le dernier envoi accepté :
-//   - les catégories (toutes, si la liste a changé) ;
-//   - les articles : nom, prix, catégorie, unité (pièce ou kg), actif, code-barres, photo, et le STOCK RÉEL du magasin ;
-//   - les clients avec une remise (nom, téléphone, remise en %).
-// BreakLine applique tel quel : disponible en ligne = stock du POS − précommandes réservées non encore retirées.
-// Un curseur (updated_at, id) par table avance seulement quand BreakLine a répondu 2xx : rien n'est perdu ni sauté,
-// même quand des milliers d'articles portent la même date (reprise Falcon). Tout changement d'article ou de son stock
-// change son updated_at (core.js), donc il repart au lot suivant.
+// File des changements tenue par la base elle-même : des déclencheurs SQLite notent chaque article, stock ou client
+// modifié dans breakline_mirror_dirty, avec un numéro d'ordre croissant. Rien ne peut être sauté, quel que soit l'outil
+// qui a écrit (caisse, back-office, inventaire, import, script) ni l'horodatage utilisé.
+// Un lot de 200 part ; après une réponse 2xx, chaque ligne envoyée sort de la file seulement si elle n'a pas changé
+// pendant l'envoi (même numéro). Une ligne modifiée entre-temps repart au lot suivant.
+// Les catégories (peu nombreuses) partent toutes quand leur liste change (empreinte).
 import { createHash } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, run } from "./db.js";
 
 export const MIRROR_BATCH = 200;
-const START = { at: "", id: "" };
+
+const DIRTY = (kind, id) =>
+  `INSERT OR REPLACE INTO breakline_mirror_dirty (kind, id, seq)
+   VALUES ('${kind}', ${id}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM breakline_mirror_dirty));`;
 
 export function ensureMirrorSchema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS breakline_mirror_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+  const fresh = !get(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'breakline_mirror_dirty'");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS breakline_mirror_dirty (
+      kind TEXT NOT NULL CHECK (kind IN ('p', 'c')),
+      id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      PRIMARY KEY (kind, id)
+    );
+    CREATE INDEX IF NOT EXISTS breakline_mirror_dirty_seq ON breakline_mirror_dirty (kind, seq);
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_product_ins AFTER INSERT ON products BEGIN ${DIRTY("p", "NEW.id")} END;
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_product_upd AFTER UPDATE ON products BEGIN ${DIRTY("p", "NEW.id")} END;
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_stock_ins AFTER INSERT ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_stock_upd AFTER UPDATE ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_customer_ins AFTER INSERT ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
+    CREATE TRIGGER IF NOT EXISTS bl_mirror_customer_upd AFTER UPDATE ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
+  `);
+  if (fresh) resetMirror(db); // première fois (ou passage depuis l'ancien curseur par date) : tout repart une fois
 }
 
 const readState = (db, key, fallback) => {
@@ -53,20 +71,21 @@ function productRow(r) {
   };
 }
 
-/** Lot à envoyer : catégories si elles ont changé, articles et clients après leur curseur. */
+/** Lot à envoyer : catégories si leur liste a changé, puis les articles et clients notés dans la file. */
 export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
   const categories = all(db, "SELECT id, name FROM categories ORDER BY id");
   const hash = createHash("sha256").update(JSON.stringify(categories)).digest("hex");
   const sentHash = readState(db, "categories_hash", null);
-  const pc = readState(db, "products_cursor", START);
-  const cc = readState(db, "customers_cursor", START);
-  const products = all(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock FROM products p
-    LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
-    WHERE p.updated_at > ? OR (p.updated_at = ? AND p.id > ?)
-    ORDER BY p.updated_at, p.id LIMIT ?`, storeId, pc.at, pc.at, pc.id, limit);
-  const customers = all(db, `SELECT id, name, phone, discount_percent, updated_at FROM customers
-    WHERE updated_at > ? OR (updated_at = ? AND id > ?) ORDER BY updated_at, id LIMIT ?`, cc.at, cc.at, cc.id, limit);
-  const last = (rows) => (rows.length ? { at: rows.at(-1).updated_at, id: rows.at(-1).id } : null);
+  const dirtyProducts = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'p' ORDER BY seq LIMIT ?", limit);
+  const dirtyCustomers = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'c' ORDER BY seq LIMIT ?", limit);
+  const products = dirtyProducts
+    .map((d) => get(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, d.id))
+    .filter(Boolean); // article supprimé depuis : rien à envoyer
+  const customers = dirtyCustomers
+    .map((d) => get(db, "SELECT id, name, phone, discount_percent FROM customers WHERE id = ?", d.id))
+    .filter(Boolean);
+  const empty = hash === sentHash && dirtyProducts.length === 0 && dirtyCustomers.length === 0;
   return {
     body: {
       store_id: storeId,
@@ -79,29 +98,30 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
         discount_percent: Math.min(Math.max(c.discount_percent ?? 0, 0), 100),
       })),
     },
-    empty: hash === sentHash && products.length === 0 && customers.length === 0,
-    full: products.length === limit || customers.length === limit,
+    empty,
+    full: dirtyProducts.length === limit || dirtyCustomers.length === limit,
+    /** Après une réponse 2xx : retire de la file ce qui n'a pas changé pendant l'envoi. */
     commit: () => {
       if (hash !== sentHash) writeState(db, "categories_hash", hash);
-      if (last(products)) writeState(db, "products_cursor", last(products));
-      if (last(customers)) writeState(db, "customers_cursor", last(customers));
+      for (const [kind, rows] of [["p", dirtyProducts], ["c", dirtyCustomers]])
+        for (const d of rows)
+          run(db, "DELETE FROM breakline_mirror_dirty WHERE kind = ? AND id = ? AND seq = ?", kind, d.id, d.seq);
     },
   };
 }
 
 /** Ce qui reste à envoyer (affiché au back-office). */
 export function mirrorPending(db) {
-  const pc = readState(db, "products_cursor", START);
-  const cc = readState(db, "customers_cursor", START);
-  return {
-    products: get(db, "SELECT COUNT(*) AS n FROM products WHERE updated_at > ? OR (updated_at = ? AND id > ?)",
-      pc.at, pc.at, pc.id).n,
-    customers: get(db, "SELECT COUNT(*) AS n FROM customers WHERE updated_at > ? OR (updated_at = ? AND id > ?)",
-      cc.at, cc.at, cc.id).n,
-  };
+  const count = (kind) => get(db, "SELECT COUNT(*) AS n FROM breakline_mirror_dirty WHERE kind = ?", kind).n;
+  return { products: count("p"), customers: count("c") };
 }
 
-/** Tout renvoyer (après une remise à zéro de BreakLine, ou pour un contrôle complet). */
+/** Tout renvoyer (première mise en route, remise à zéro de BreakLine, contrôle complet). Idempotent chez BreakLine. */
 export function resetMirror(db) {
   run(db, "DELETE FROM breakline_mirror_state");
+  run(db, "DELETE FROM breakline_mirror_dirty");
+  run(db, `INSERT INTO breakline_mirror_dirty (kind, id, seq)
+    SELECT 'p', id, ROW_NUMBER() OVER (ORDER BY id) FROM products`);
+  run(db, `INSERT INTO breakline_mirror_dirty (kind, id, seq)
+    SELECT 'c', id, (SELECT COUNT(*) FROM products) + ROW_NUMBER() OVER (ORDER BY id) FROM customers`);
 }

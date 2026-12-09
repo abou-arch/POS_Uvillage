@@ -136,6 +136,11 @@ Ce contrôle liste les écarts entre les deux bases : articles non reliés, stoc
 4. Mettez un article au kg (tomates) en vente.
    → Sur le site, il affiche « / kg » et reste commandable.
 
+5. Dans BreakLine, ouvrez la fiche d'un article relié.
+   → Le prix et le stock sont grisés (ils se changent au POS) ; nom, photo, catégorie, promotion restent modifiables.
+6. Réactivez au POS l'article désactivé à l'étape 3.
+   → Il revient en vitrine tout seul.
+
 ### B. Retrait au comptoir
 
 1. Le client commande en mode « Retrait ».

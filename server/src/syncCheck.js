@@ -103,7 +103,7 @@ function queueState(db, table, idColumn) {
  * Analyse de concordance. `remote` : { categories, items } lu chez BreakLine, ou null (analyse du POS seul).
  * Fonction pure sur la base (SELECT uniquement).
  */
-export function analyzeSync(db, { storeId, remote = null, now = new Date() } = {}) {
+export function analyzeSync(db, { storeId, remote = null, now = new Date(), mirror = false } = {}) {
   const linkedColumns = hasColumn(db, 'products', 'source');
   const sourceSql = linkedColumns ? 'p.source' : 'NULL';
   const products = db
@@ -175,7 +175,43 @@ export function analyzeSync(db, { storeId, remote = null, now = new Date() } = {
   };
   const stockReport = { checked: 0, mismatches: [] };
 
-  if (remote) {
+  if (remote && mirror) {
+    // Échange B2B (0.12) : chaque article du POS doit exister chez BreakLine sous son id (pos_ref), avec le même prix
+    // et le stock du POS reçu (pos_stock). Un article encore dans la file d'envoi est « en attente », pas un écart.
+    const waiting = new Set(tableExists(db, 'breakline_mirror_dirty')
+      ? db.prepare("SELECT id FROM breakline_mirror_dirty WHERE kind = 'p'").all().map((r) => r.id) : []);
+    const byRef = new Map();
+    for (const raw of remote.items) {
+      if (typeof raw?.pos_ref === 'string' && raw.pos_ref && raw.product_id === raw.id) byRef.set(raw.pos_ref, raw);
+      else if (!raw?.pos_ref) productReport.missing_locally.push({ breakline_id: raw?.id, name: raw?.name, price: priceToCents(raw?.price), category: null });
+    }
+    const localIds = new Set(products.map((p) => p.id));
+    for (const [ref, raw] of byRef) {
+      if (!localIds.has(ref)) productReport.missing_locally.push({ breakline_id: raw.id, name: raw.name, price: priceToCents(raw.price), category: null });
+    }
+    for (const local of active) {
+      if (waiting.has(local.id)) continue;
+      const it = byRef.get(local.id);
+      if (!it) {
+        productReport.missing_remotely.push({ id: local.id, code: local.code, name: local.name, source: local.source ?? 'pos' });
+        continue;
+      }
+      const price = priceToCents(it.price);
+      if (price !== null && price !== local.price_ttc) {
+        productReport.price_gaps.push({ id: local.id, code: local.code, name: local.name, pos_price: local.price_ttc, breakline_price: price });
+      }
+      if (storeId && it.pos_stock !== null && it.pos_stock !== undefined) {
+        stockReport.checked += 1;
+        const milli = local.stock ?? 0;
+        const expected = local.unit === 'kg' ? Math.max(0, milli) : Math.max(0, Math.floor(milli / 1000) * 1000);
+        const remoteMilli = Math.round(Number(it.pos_stock) * 1000);
+        if (remoteMilli !== expected) {
+          stockReport.mismatches.push({ id: local.id, code: local.code, name: local.name, pos: expected / 1000, breakline: Number(it.pos_stock), pending: 0, gap: (expected - remoteMilli) / 1000 });
+        }
+      }
+    }
+    productReport.mirror_waiting = waiting.size;
+  } else if (remote) {
     const byId = new Map(products.map((p) => [p.id, p]));
     const pending = new Map();
     if (tableExists(db, 'breakline_outbox')) {
