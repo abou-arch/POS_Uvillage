@@ -82,9 +82,13 @@ En attendant l'hébergement Hostinger du client, la démo peut être ouverte sur
 ```bash
 npm run demo:en-ligne --prefix server      # base data/demo.db, mots de passe et PIN tirés au hasard
                                            # → écrits dans server/data/demo-comptes.txt (à transmettre en privé)
+npm run demo:en-ligne --prefix server -- --depuis data/pos.db data/demo-reel.db
+                                           # ou COPIE de la vraie base (articles Falcon), même protection,
+                                           # comptes dans server/data/demo-reel-comptes.txt
 ```
 
-Puis dans `server/.env.tunnel` : `DB_PATH=data/demo.db` et `SERVE_APPS=1`, et lancer dans deux terminaux :
+Puis dans `server/.env.tunnel` : `DB_PATH=` (la base créée), `SERVE_APPS=1` et `BREAKLINE_URL=` (vide : une copie
+ne doit pas envoyer de stock à BreakLine), et lancer dans deux terminaux :
 
 ```bash
 npm run start:tunnel --prefix server
