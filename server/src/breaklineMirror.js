@@ -14,8 +14,9 @@ import { all, get, run } from "./db.js";
 export const MIRROR_BATCH = 200;
 
 const DIRTY = (kind, id) =>
-  `INSERT OR REPLACE INTO breakline_mirror_dirty (kind, id, seq)
-   VALUES ('${kind}', ${id}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM breakline_mirror_dirty));`;
+  `INSERT INTO breakline_mirror_dirty (kind, id, seq)
+   VALUES ('${kind}', ${id}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM breakline_mirror_dirty))
+   ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq;`;
 
 export function ensureMirrorSchema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS breakline_mirror_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
@@ -28,12 +29,18 @@ export function ensureMirrorSchema(db) {
       PRIMARY KEY (kind, id)
     );
     CREATE INDEX IF NOT EXISTS breakline_mirror_dirty_seq ON breakline_mirror_dirty (kind, seq);
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_product_ins AFTER INSERT ON products BEGIN ${DIRTY("p", "NEW.id")} END;
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_product_upd AFTER UPDATE ON products BEGIN ${DIRTY("p", "NEW.id")} END;
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_stock_ins AFTER INSERT ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_stock_upd AFTER UPDATE ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_customer_ins AFTER INSERT ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
-    CREATE TRIGGER IF NOT EXISTS bl_mirror_customer_upd AFTER UPDATE ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
+    DROP TRIGGER IF EXISTS bl_mirror_product_ins;
+    DROP TRIGGER IF EXISTS bl_mirror_product_upd;
+    DROP TRIGGER IF EXISTS bl_mirror_stock_ins;
+    DROP TRIGGER IF EXISTS bl_mirror_stock_upd;
+    DROP TRIGGER IF EXISTS bl_mirror_customer_ins;
+    DROP TRIGGER IF EXISTS bl_mirror_customer_upd;
+    CREATE TRIGGER bl_mirror_product_ins AFTER INSERT ON products BEGIN ${DIRTY("p", "NEW.id")} END;
+    CREATE TRIGGER bl_mirror_product_upd AFTER UPDATE ON products BEGIN ${DIRTY("p", "NEW.id")} END;
+    CREATE TRIGGER bl_mirror_stock_ins AFTER INSERT ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    CREATE TRIGGER bl_mirror_stock_upd AFTER UPDATE ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    CREATE TRIGGER bl_mirror_customer_ins AFTER INSERT ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
+    CREATE TRIGGER bl_mirror_customer_upd AFTER UPDATE ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
   `);
   if (fresh) resetMirror(db); // première fois (ou passage depuis l'ancien curseur par date) : tout repart une fois
 }
