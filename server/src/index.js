@@ -11,6 +11,7 @@ import { createApp } from './app.js';
 import { serveApps } from './apps.js';
 import { startBreakline } from './breakline.js';
 import { openDb } from './db.js';
+import { startPopularity } from './popularity.js';
 import { timezoneOf } from './reports.js';
 import { passwordProblem } from './security.js';
 import { isEmpty, seedAdmin, seedDemo } from './seed.js';
@@ -43,6 +44,8 @@ if (isEmpty(db)) {
 if (args.has('--seed-only')) process.exit(0);
 
 // Connexion à BreakLine (facultative : sans BREAKLINE_URL, le POS fonctionne seul). Voir src/breakline.js.
+// Fréquence de vente (tri de la caisse et de BreakLine) : avant BreakLine, pour partir dans le premier envoi.
+startPopularity(db);
 startBreakline(db);
 
 const corsOrigins = env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : null;

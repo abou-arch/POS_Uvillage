@@ -86,6 +86,8 @@ export interface Product {
   updated_at: string;
   /** false : stock non suivi (pain du jour, fait sur place), jamais en rupture. Absent d'un serveur plus ancien : suivi. */
   stock_tracked?: boolean;
+  /** Contrat 0.15 : tickets des 30 derniers jours contenant l'article (tri de la grille). Absent d'un serveur plus ancien. */
+  sales_30d?: number;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).

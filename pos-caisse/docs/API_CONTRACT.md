@@ -198,6 +198,10 @@ règles pendant la saisie (`src/lib/password.ts`, mêmes règles que le serveur)
 
 `stock` est le stock **du magasin demandé**. Un article désactivé est renvoyé avec `active: false` pour que la caisse le retire de son cache.
 
+`sales_30d` (0.15, facultatif, entier ≥ 0) : fréquence de vente, nombre de tickets des 30 derniers jours (ventes non
+annulées) qui contiennent l'article. Recalculée par le serveur toutes les heures ; un changement avance `updated_at`. La
+caisse affiche sa grille du plus vendu au moins vendu. Absent d'un serveur plus ancien : 0.
+
 `unit` (obligatoire) : `unit` pour un article vendu à la pièce, `kg` pour un article vendu au poids. Pour un article `kg` :
 
 - `price_ttc` est le prix TTC d'**un kg** ;

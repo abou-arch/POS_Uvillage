@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { matchesSearch, scannedCode } from './gridSearch';
+import { byPopularity, matchesSearch, scannedCode } from './gridSearch';
+
+describe('ordre de la grille', () => {
+  it('plus vendu d’abord, puis par nom ; fréquence absente = 0', () => {
+    const list = [
+      { name: 'Olives', sales_30d: 2 },
+      { name: 'baguette', sales_30d: 40 },
+      { name: 'Ail' },
+      { name: 'Pain', sales_30d: 40 },
+      { name: 'Beurre', sales_30d: 0 },
+    ];
+    expect([...list].sort(byPopularity).map((p) => p.name)).toEqual(['baguette', 'Pain', 'Olives', 'Ail', 'Beurre']);
+  });
+});
 
 const coca = { name: 'Coca-Cola 33 cl', code: 'IT0042', barcode: '5449000000996' };
 

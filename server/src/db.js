@@ -367,6 +367,8 @@ function migrate(db) {
   )`);
   // Stock non suivi (pain du jour, produits faits sur place) : jamais en rupture, aucun mouvement de stock.
   add('products', 'stock_tracked', 'INTEGER NOT NULL DEFAULT 1');
+  // Fréquence de vente : tickets des 30 derniers jours contenant l'article (popularity.js). Tri de la caisse et de BreakLine.
+  add('products', 'sales_30d', 'INTEGER NOT NULL DEFAULT 0');
   // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
   // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
   db.exec(`CREATE TABLE IF NOT EXISTS receptions (

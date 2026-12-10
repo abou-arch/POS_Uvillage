@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
-import { matchesSearch, scannedCode } from '../lib/gridSearch';
+import { byPopularity, matchesSearch, scannedCode } from '../lib/gridSearch';
 import { formatQuantity, unitPrice } from '../lib/units';
 import type { Brand, Category, Product } from '../types';
 import { Icon } from './ui';
@@ -32,7 +32,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
       p.active &&
       (!categoryId || p.category_id === categoryId) &&
       (!brandId || p.brand_id === brandId) &&
-      matchesSearch(p, q));
+      matchesSearch(p, q)).sort(byPopularity); // les plus vendus d'abord
   }, [products, categoryId, brandId, query]);
 
   return (

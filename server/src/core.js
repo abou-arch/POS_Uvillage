@@ -85,7 +85,7 @@ export function publicProduct(p) {
     id: p.id, code: p.code, barcode: p.barcode, name: p.name, name_ar: p.name_ar, category_id: p.category_id, brand_id: p.brand_id,
     price_ttc: p.price_ttc, tva_rate: p.tva_rate, unit: p.unit, image_url: p.image_url, stock: fromMilli(p.stock ?? 0),
     stock_alert: p.stock_alert, expiry_date: p.expiry_date, active: p.active === 1, updated_at: p.updated_at,
-    stock_tracked: p.stock_tracked !== 0,
+    stock_tracked: p.stock_tracked !== 0, sales_30d: p.sales_30d ?? 0,
   };
 }
 

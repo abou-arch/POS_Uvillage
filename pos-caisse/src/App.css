@@ -257,9 +257,9 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .thumb-tag { position:absolute; left:6px; bottom:6px; z-index:1; padding:1px 7px; border-radius:999px; background:rgb(255 255 255 / .85); font-size:10px; font-weight:700; }
 .add-hint { position:absolute; top:16px; right:16px; z-index:2; display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--on-accent); opacity:0; transition:opacity var(--dur-fast) var(--ease); }
 .tile:hover .add-hint { opacity:1; }
-/* Photo entière (contain) sur fond blanc : l'article se reconnaît sans être rogné. */
+/* La photo remplit toute la vignette (cover). */
 .thumb.photo { background:#fff; }
-.thumb img { width:100%; height:100%; padding:6px; object-fit:contain; }
+.thumb img { width:100%; height:100%; object-fit:cover; }
 .tile .name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; min-height:2.5em; overflow:hidden; font-size:14px; font-weight:600; line-height:1.25; }
 .tile .name-ar { overflow:hidden; color:var(--muted); font-size:12px; white-space:nowrap; text-overflow:ellipsis; }
 .tile-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-top:auto; }
