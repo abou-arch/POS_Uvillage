@@ -153,6 +153,8 @@ export interface Sale {
 export interface PickupOrderRef {
   code: string;
   lines: { product_id: string; quantity: number; unit_price_ttc: number }[];
+  /** Frais de livraison encaissés avec le retrait (contrat 0.14). */
+  delivery_fee_ttc?: number;
 }
 
 /** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */

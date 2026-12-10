@@ -79,7 +79,11 @@ export function buildSale(input: SaleInput): Sale {
     send_sms: cart.sendSms,
     status: 'completed',
     // Retrait d'une précommande : le serveur ne décompte pas son stock (réservé chez BreakLine) et termine la commande.
-    ...(cart.pickup ? { breakline_order: { code: cart.pickup.code, lines: cart.pickup.lines } } : {}),
+    ...(cart.pickup ? { breakline_order: {
+      code: cart.pickup.code, lines: cart.pickup.lines,
+      // Frais de livraison encaissés, gardés à part pour le rapport « Apport de BreakLine » (contrat 0.14).
+      ...(cart.pickup.delivery_fee_ttc ? { delivery_fee_ttc: cart.pickup.delivery_fee_ttc } : {}),
+    } } : {}),
   };
 }
 

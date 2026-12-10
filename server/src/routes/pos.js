@@ -335,7 +335,8 @@ export function posRoutes(db) {
   /** Retrait d'une précommande BreakLine encaissé par cette vente : le code et les lignes de la commande. */
   const validPickup = (o) => typeof o === 'object' && ORDER_CODE.test(o.code ?? '')
     && Array.isArray(o.lines) && o.lines.length <= 500
-    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9));
+    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9))
+    && (o.delivery_fee_ttc === undefined || isInt(o.delivery_fee_ttc, 0, 1_000_000)); // frais de livraison (0.14) : 10 000 DH au plus
 
   /** Une vente (création idempotente). Renvoie { status, body } au format du contrat. */
   function createSale(req, s) {

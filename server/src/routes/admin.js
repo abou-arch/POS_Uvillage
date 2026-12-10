@@ -15,6 +15,7 @@ import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
 import { customerFields, expectedByMethod, publicSession } from './pos.js';
 import { inventoryRoutes } from './inventories.js';
 import { lastCheck } from '../nightlyCheck.js';
+import { breaklineContribution } from '../breaklineReport.js';
 import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
@@ -98,6 +99,14 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   });
 
   // Ventes par article (contrat 0.11) : la période demandée et la précédente de même durée, pour l'évolution.
+  // Apport de BreakLine (contrat 0.14) : précommandes encaissées comparées au comptoir (CA, part, marge, par jour).
+  r.get('/reports/breakline', (req, res) => {
+    const storeIds = storesOf(req);
+    const { from, to } = periodOf(req);
+    const tz = timezoneOf(db);
+    res.json({ period: { from, to }, ...breaklineContribution(loadPeriod(db, { storeIds, from, to }), loadLookup(db), tz) });
+  });
+
   r.get('/reports/products', (req, res) => {
     const storeIds = storesOf(req);
     const period = periodOf(req);

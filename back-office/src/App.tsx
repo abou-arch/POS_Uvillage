@@ -8,6 +8,7 @@ import { OverdueBanner } from './components/OverdueBanner'
 import { Button, ErrorBox, Icon, Loading, type IconName } from './components/ui'
 import { AppContext, type AppState, useRoute } from './lib/hooks'
 import { presetPeriod, type Period } from './lib/period'
+import { BreaklinePage } from './pages/BreaklinePage'
 import { CategoriesPage } from './pages/CategoriesPage'
 import { CustomerPage, CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
@@ -32,6 +33,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { path: 'tableau-de-bord', label: 'Tableau de bord', icon: 'dashboard' },
     { path: 'rapports', label: 'Rapports', icon: 'chart' },
     { path: 'ventes-par-article', label: 'Ventes par article', icon: 'tag' },
+    { path: 'breakline', label: 'Apport de BreakLine', icon: 'chart' },
   ] },
   { group: 'Ventes', items: [
     { path: 'ventes', label: 'Ventes', icon: 'receipt' },
@@ -180,6 +182,7 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
   switch (section) {
     case 'tableau-de-bord': return <DashboardPage />
     case 'rapports': return <ReportsPage />
+    case 'breakline': return <BreaklinePage />
     case 'ventes-par-article': return <ProductSalesPage />
     case 'ventes': return id ? <SalePage id={id} /> : <SalesPage />
     case 'retours': return <RefundsPage />
