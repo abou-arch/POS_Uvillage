@@ -34,6 +34,7 @@ const TIMEOUT_MS = 15_000;
 const LOOKUP_TIMEOUT_MS = 6_000;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 500;
+const PHOTOS_EVERY_MS = 10 * 60_000; // photos des articles relues au plus toutes les 10 minutes (catalogue complet)
 const BATCH = 100;
 const PRODUCT_BATCH = 50;
 const STOCK_ALERT = 5;
@@ -291,6 +292,7 @@ export function createBreakline({
   let synced = false;
   let lastSyncAt = null;
   let reservationsAt = null;
+  let photosAt = null;
   let timer = null;
   const warned = new Set(); // avertissements déjà écrits (un par article et par cause)
 
@@ -719,6 +721,46 @@ export function createBreakline({
     reservationsAt = readAt;
   }
 
+  // --- BreakLine → POS : photos des articles ----------------------------------------------------------------------------
+
+  /**
+   * La photo appartient à BreakLine (relation B2B : sa vitrine). La caisse et le back-office l'affichent aussi : elle est
+   * relue au plus toutes les PHOTOS_EVERY_MS (catalogue complet, /pos/items/) et recopiée sur l'article relié (pos_ref).
+   * BreakLine sans photo : la photo du POS n'est retirée que si elle venait de BreakLine (même adresse de site) ; une
+   * adresse saisie à la main dans le back-office reste. Jamais bloquant.
+   */
+  async function pullPhotos({ force = false } = {}) {
+    if (!force && photosAt && Date.now() - photosAt < PHOTOS_EVERY_MS) return;
+    let items;
+    try {
+      items = await list("/pos/items/");
+    } catch (e) {
+      warnOnce("photos", `photos des articles non lues (${describe(e)}).`);
+      return;
+    }
+    photosAt = Date.now();
+    const origin = new URL(base).origin;
+    const photos = new Map();
+    for (const it of items) {
+      if (typeof it?.pos_ref !== "string" || !POS_REF.test(it.pos_ref)) continue;
+      const image = httpsUrl(it.image_url);
+      if (image || !photos.has(it.pos_ref)) photos.set(it.pos_ref, image);
+    }
+    let changed = 0;
+    tx(db, () => {
+      for (const [id, image] of photos) {
+        const p = get(db, "SELECT image_url FROM products WHERE id = ?", id);
+        if (!p || p.image_url === image) continue;
+        if (!image && !(p.image_url ?? "").startsWith(`${origin}/`)) continue; // photo saisie au POS : gardée
+        if (!image && !p.image_url) continue;
+        run(db, "UPDATE products SET image_url = ?, updated_at = ? WHERE id = ?", image, stampNow(), id);
+        changed += 1;
+      }
+    });
+    if (changed) log.info(`BreakLine : ${changed} photo(s) d'article mise(s) à jour.`);
+    return changed;
+  }
+
   /** Réservations connues, pour la caisse : { at, items: [{ product_id, reserved }] }. */
   const reservations = () => ({
     at: reservationsAt,
@@ -1089,6 +1131,7 @@ export function createBreakline({
         if (mirror) await pullDrafts();
         await push();
         if (mirror) await pullReservations(); // après l'envoi : BreakLine a déjà vu les dernières ventes
+        if (mirror) await pullPhotos();
         if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
       } catch (e) {
@@ -1173,6 +1216,7 @@ export function createBreakline({
   const bridge = {
     mode: mirror ? "mirror" : "legacy",
     storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, reservations, idle: () => chain,
+    photos: () => serial(() => pullPhotos({ force: true })),
   };
   bridge.stop = () => {
     clearInterval(timer);
