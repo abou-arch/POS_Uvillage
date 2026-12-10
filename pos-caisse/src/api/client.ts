@@ -1,6 +1,6 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer,
+  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, CountedMethod, Customer,
   CustomerPayment, Product, Reception, ReceptionLineSaved, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
@@ -147,6 +147,14 @@ export const api = {
     request<{ id: string; status: string }>('/cash-sessions', { method: 'POST', body: JSON.stringify(opening) }),
   addCashMovement: (movement: CashMovement) =>
     request<{ id: string; status: string; session_closed?: boolean }>('/cash-movements', { method: 'POST', body: JSON.stringify(movement) }),
+  /** Contrat 0.15 : le poste lâche sa session ouverte à la déconnexion. */
+  releaseCashSession: (sessionId: string) =>
+    request<{ id: string; status: string; released_at: string }>(`/cash-sessions/${encodeURIComponent(sessionId)}/release`, { method: 'POST' }),
+  /** Contrat 0.15 : reprise d'une session libérée, avec les attendus calculés par l'API jusque-là. */
+  claimCashSession: (sessionId: string) =>
+    request<{ session: CashSession; expected: Record<CountedMethod, number> }>(
+      `/cash-sessions/${encodeURIComponent(sessionId)}/claim`, { method: 'POST' },
+    ),
   closeCashSession: (sessionId: string, closing: CashSessionClosing) =>
     request<{ id: string; status: string; expected_mismatch?: boolean }>(
       `/cash-sessions/${encodeURIComponent(sessionId)}/close`, { method: 'POST', body: JSON.stringify(closing) },

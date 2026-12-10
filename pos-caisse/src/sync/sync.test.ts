@@ -342,6 +342,22 @@ describe('boucle de synchronisation', () => {
     loop.stop();
   });
 
+  it('une demande pendant un passage attend la fin du passage suivant (déconnexion : tout est envoyé avant)', async () => {
+    let release: () => void = () => {};
+    const run = vi.fn(async () => { await new Promise<void>((r) => { release = r; }); return 'ok' as const; });
+    const loop = createSyncLoop(run, timers);
+    void loop.start();
+    let done = false;
+    const asked = loop.trigger().then(() => { done = true; });
+    release(); // fin du premier passage : le second démarre
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(done).toBe(false);
+    release();
+    await asked;
+    expect(done).toBe(true);
+    loop.stop();
+  });
+
   it('token refusé : la boucle s’arrête jusqu’à la reconnexion', async () => {
     const run = vi.fn(async () => 'unauthorized' as const);
     const loop = createSyncLoop(run, timers);

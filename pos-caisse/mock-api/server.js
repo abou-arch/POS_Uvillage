@@ -408,7 +408,7 @@ app.post('/api/refunds', (req, res) => {
 // --- Sessions de caisse (§9) ------------------------------------------------------------------------------
 
 const SESSION_FIELDS = ['id', 'store_id', 'register_id', 'status', 'opened_by', 'opened_at', 'opening_cash', 'opening_note',
-  'closed_by', 'approved_by', 'closed_at', 'counts', 'cash_count', 'closing_note'];
+  'closed_by', 'approved_by', 'closed_at', 'counts', 'cash_count', 'closing_note', 'released_at'];
 const publicSession = (s) => Object.fromEntries(SESSION_FIELDS.map((k) => [k, s[k] ?? null]));
 
 const COUNTED_METHODS = ['cash', 'card', 'mobile', 'qr'];
@@ -520,6 +520,32 @@ app.post('/api/cash-sessions/:id/close', (req, res) => {
   });
   save();
   res.json({ id: session.id, status: 'closed', expected_mismatch });
+});
+
+// Libération à la déconnexion et reprise par un autre poste (contrat 0.15, §9).
+function openSessionOr(res, id) {
+  const session = cashSessions.get(id);
+  if (!session) return err(res, 404, 'NOT_FOUND', 'Session de caisse introuvable'), null;
+  if (session.status === 'closed') return err(res, 409, 'SESSION_CLOSED', 'Cette session de caisse est déjà clôturée'), null;
+  return session;
+}
+
+app.post('/api/cash-sessions/:id/release', (req, res) => {
+  const session = openSessionOr(res, req.params.id);
+  if (!session) return;
+  if (session.released_at) return res.json({ id: session.id, status: 'duplicate', released_at: session.released_at });
+  session.released_at = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  save();
+  res.json({ id: session.id, status: 'released', released_at: session.released_at });
+});
+
+app.post('/api/cash-sessions/:id/claim', (req, res) => {
+  const session = openSessionOr(res, req.params.id);
+  if (!session) return;
+  if (!session.released_at) return err(res, 409, 'SESSION_HELD', 'Cette session est tenue par un autre poste');
+  session.released_at = null;
+  save();
+  res.json({ session: publicSession(session), expected: expectedByMethod(session) });
 });
 
 // Pratique pour vérifier pendant le dev, hors contrat (comme GET /api/sales).

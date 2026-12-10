@@ -21,13 +21,16 @@ export const MOVEMENT_LABELS: Record<CashMovementType, string> = { in: 'Entrée'
 
 /**
  * Session gardée sur la caisse : l'objet du §9, plus les noms imprimés sur le rapport. approved_by_name : le responsable
- * qui a autorisé la clôture (§11), absent des sessions d'avant le contrat 0.6.
+ * qui a autorisé la clôture (§11), absent des sessions d'avant le contrat 0.6. carried : session reprise d'un autre
+ * poste (contrat 0.15) : attendus calculés par l'API à la reprise, fond de caisse compris ; ce poste n'a pas les
+ * opérations faites avant lui, il y ajoute seulement les siennes.
  */
 export interface LocalCashSession extends CashSession {
   opened_by_name: string;
   closed_by_name: string | null;
   approved_by?: string | null;
   approved_by_name?: string | null;
+  carried?: Expected | null;
 }
 
 /** Mouvement gardé sur la caisse, avec le nom de celui qui l'a fait (created_by) et de celui qui l'a autorisé (§11). */
@@ -94,6 +97,23 @@ export function expectedByMethod(
     docs.reduce((s, d) => s + paidWith(d.payments, method), 0);
   const net = (method: PaymentMethod) => total(countedSales(sales), method) - total(refunds, method) + paidWith(payments, method);
   return { cash: expectedCash(openingCash, sales, movements, refunds, payments), card: net('card'), mobile: net('mobile'), qr: net('qr') };
+}
+
+/** Session reprise d'un autre poste : ce qu'elle avait déjà, à ajouter à ce que ce poste enregistre. */
+export type CarriedSession = Pick<CashSession, 'opening_cash'> & { carried?: Expected | null };
+
+/**
+ * Attendus d'une session (§9) avec ce que ce poste a enregistré. Session reprise (contrat 0.15) : les attendus donnés
+ * par l'API à la reprise, fond de caisse compris, plus les opérations faites ici depuis.
+ */
+export function sessionExpected(
+  session: CarriedSession, sales: SessionSale[], movements: Pick<CashMovement, 'type' | 'amount'>[],
+  refunds: Pick<Refund, 'payments'>[] = [], payments: SessionPayment[] = [],
+): Expected {
+  const carried = session.carried;
+  if (!carried) return expectedByMethod(session.opening_cash, sales, movements, refunds, payments);
+  const here = expectedByMethod(0, sales, movements, refunds, payments);
+  return { cash: carried.cash + here.cash, card: carried.card + here.card, mobile: carried.mobile + here.mobile, qr: carried.qr + here.qr };
 }
 
 // --- Comptage des espèces par billets et pièces ---------------------------------------------------------
@@ -291,6 +311,22 @@ export const openedSession = (opening: CashSessionOpening, openerName: string): 
   closed_by_name: null,
 });
 
+/** Nom imprimé pour l'ouverture d'une session reprise : ce poste ne connaît que l'identifiant de celui qui l'a ouverte. */
+export const OTHER_POST = 'Autre poste';
+
+/** Session reprise d'un autre poste (contrat 0.15), telle que la caisse la garde. Null si la réponse de l'API est inutilisable. */
+export function claimedSession(server: unknown, expected: unknown): LocalCashSession | null {
+  if (!isOpening(server) || !isRecord(server) || server.status !== 'open' || !isExpected(expected)) return null;
+  const { id, store_id, register_id, opened_by, opened_at, opening_cash, opening_note } = server;
+  return {
+    ...openedSession({ id, store_id, register_id, opened_by, opened_at, opening_cash, opening_note }, OTHER_POST),
+    carried: expected,
+  };
+}
+
+const isExpected = (v: unknown): v is Expected =>
+  isRecord(v) && COUNTED_METHODS.every((m) => typeof v[m] === 'number' && Number.isSafeInteger(v[m])) && (v.cash as number) >= 0;
+
 export const closedSession = (
   session: LocalCashSession, closing: CashSessionClosing, closerName: string, approverName: string | null = null,
 ): LocalCashSession => ({ ...session, ...closing, status: 'closed', closed_by_name: closerName, approved_by_name: approverName });
@@ -335,6 +371,7 @@ export function isLocalSession(v: unknown): v is LocalCashSession {
   if (!isOpening(v) || !isRecord(v) || typeof v.opened_by_name !== 'string') return false;
   const approverName = v.approved_by_name === undefined || v.approved_by_name === null || typeof v.approved_by_name === 'string';
   if (!approverName) return false;
+  if (v.carried !== undefined && v.carried !== null && !isExpected(v.carried)) return false;
   if (v.status === 'open') return CLOSING_FIELDS.every((k) => v[k] === null) && (v.approved_by ?? null) === null;
   return v.status === 'closed' && isClosing(v) && typeof v.closed_by_name === 'string';
 }
@@ -366,6 +403,7 @@ export interface SessionReport {
   cashIn: number;
   cashOut: number;
   openingCash: number;
+  carried: Expected | null; // session reprise d'un autre poste : attendus à la reprise, fond compris (contrat 0.15)
   expected: Expected;
   counts: MethodCount[] | null; // attendu / compté / écart de la clôture ; null pour un rapport X
 }
@@ -376,7 +414,7 @@ export interface SessionReport {
  * comptent ni dans le chiffre ni dans la TVA : elles sont seulement comptées à part.
  */
 export function sessionReport(
-  session: Pick<CashSession, 'opening_cash' | 'counts'>,
+  session: Pick<CashSession, 'opening_cash' | 'counts'> & { carried?: Expected | null },
   allSales: Sale[],
   movements: Pick<CashMovement, 'type' | 'amount'>[],
   refunds: Pick<Refund, 'payments' | 'totals'>[] = [],
@@ -419,7 +457,8 @@ export function sessionReport(
     cashIn: moves.in,
     cashOut: moves.out,
     openingCash: session.opening_cash,
-    expected: expectedByMethod(session.opening_cash, sales, movements, refunds, payments),
+    carried: session.carried ?? null,
+    expected: sessionExpected(session, sales, movements, refunds, payments),
     counts: session.counts,
   };
 }

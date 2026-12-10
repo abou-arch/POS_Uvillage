@@ -3,10 +3,11 @@
 import { api } from '../api/client';
 import { TIME_ZONE, type StoreInfo } from '../config/store';
 import {
-  closedSession, isLocalMovement, isLocalSession, openedSession, sessionsToPrune, type LocalCashMovement, type LocalCashSession,
+  claimedSession, closedSession, isLocalMovement, isLocalSession, openedSession, sessionsToPrune, type LocalCashMovement, type LocalCashSession,
 } from '../lib/cashSession';
 import { isRefund } from '../lib/buildRefund';
 import { isLocalCustomerPayment, type LocalCustomerPayment } from '../lib/customerPayment';
+import type { ReleaseBlock } from '../lib/registers';
 import { buildSessionReceipt, type ReceiptData, type SessionReceipt } from '../lib/receipt';
 import { isSale } from '../state/sales';
 import { closeKey, isOutboxItem, itemSession } from '../sync/sync';
@@ -125,6 +126,62 @@ export async function unknownServerSession(registerId: string): Promise<CashSess
 export async function hasLocalOpenSession(registerId: string): Promise<boolean> {
   const rows = await db.cash_sessions.where('register_id').equals(registerId).toArray();
   return rows.some((s) => s.status === 'open');
+}
+
+/**
+ * Pourquoi la caisse n'est pas libérée (null = rien à libérer, ou libérée) : pending = des opérations de la session ne
+ * sont pas encore reçues par le serveur (hors ligne, ou refusées) ; held = des ventes en attente sont gardées sur ce
+ * poste, un autre poste ne les verrait pas ; offline = le serveur n'a pas répondu à la libération.
+ *
+ * Déconnexion : le poste lâche la session ouverte de sa caisse pour qu'un autre poste la reprenne (contrat 0.15). Seulement
+ * quand le serveur a tout reçu : la session quitte alors ce poste (ses ventes sont sur le serveur), sinon elle reste ici,
+ * rien n'est perdu. `flush` envoie la file et attend la fin de l'envoi.
+ */
+export async function releaseOpenSession(registerId: string, flush: () => Promise<void>): Promise<ReleaseBlock | null> {
+  const open = (await db.cash_sessions.where('register_id').equals(registerId).toArray()).find((s) => s.status === 'open');
+  if (!open) return null;
+  if ((await db.held.where('register_id').equals(registerId).count()) > 0) return 'held';
+  await flush().catch(() => {});
+  const waiting = (await db.outbox.toArray()).filter(isOutboxItem).some((item) => itemSession(item) === open.id);
+  if (waiting) return 'pending';
+  try {
+    await api.releaseCashSession(open.id);
+  } catch {
+    return 'offline';
+  }
+  await forgetSession(open.id);
+  return null;
+}
+
+/** La session et ce qui y a été enregistré quittent le poste : le serveur a tout (libération, contrat 0.15). */
+async function forgetSession(sessionId: string): Promise<void> {
+  await db.transaction('rw', [db.cash_sessions, db.cash_movements, db.journal, db.refunds, db.customer_payments], async () => {
+    await db.journal.where('session_id').equals(sessionId).delete();
+    await db.refunds.where('session_id').equals(sessionId).delete();
+    await db.customer_payments.where('session_id').equals(sessionId).delete();
+    await db.cash_movements.where('session_id').equals(sessionId).delete();
+    await db.cash_sessions.delete(sessionId);
+  });
+}
+
+/**
+ * Reprise d'une session libérée par un autre poste (contrat 0.15) : elle s'ouvre ici avec les attendus calculés par le
+ * serveur. Si elle ne peut pas être gardée sur ce poste, elle est relâchée pour qu'un autre poste puisse la reprendre.
+ */
+export async function claimCashSession(sessionId: string): Promise<void> {
+  const { session, expected } = await api.claimCashSession(sessionId);
+  const local = claimedSession(session, expected);
+  try {
+    if (!local) throw new Error('Réponse du serveur inutilisable : session non reprise.');
+    await db.transaction('rw', [db.cash_sessions], async () => {
+      const sessions = await db.cash_sessions.where('register_id').equals(local.register_id).toArray();
+      if (sessions.some((s) => s.status === 'open')) throw new Error('Une session est déjà ouverte sur cette caisse.');
+      await db.cash_sessions.put(local);
+    });
+  } catch (err) {
+    await api.releaseCashSession(sessionId).catch(() => {});
+    throw err;
+  }
 }
 
 /** Rapport 80 mm d'une session, avec ce qui est enregistré sur la caisse à cet instant (et ce qui reste à envoyer). */

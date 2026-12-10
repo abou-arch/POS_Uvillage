@@ -13,7 +13,7 @@ import { buildRefund, mergeRefunds, RefundError } from '../lib/buildRefund';
 import { buildSale, type SaleInput } from '../lib/buildSale';
 import { cancelBlocker, cancelGiveBack, CancelError } from '../lib/cancelSale';
 import {
-  buildClosing, buildMovement, closeBlocker, countedSales, expectedByMethod, methodCounts, overThreshold, type Counted,
+  buildClosing, buildMovement, closeBlocker, countedSales, methodCounts, overThreshold, sessionExpected, type Counted,
   type LocalCashMovement, type LocalCashSession,
 } from '../lib/cashSession';
 import { buildCustomerPayment, type LocalCustomerPayment } from '../lib/customerPayment';
@@ -150,7 +150,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     () => cashSessionData(cashSession.id), [cashSession.id], { sales: [], movements: [], refunds: [], payments: [] },
   );
   const { sales, movements, refunds, payments } = sessionData.value;
-  const expected = expectedByMethod(cashSession.opening_cash, sales, movements, refunds, payments);
+  const expected = sessionExpected(cashSession, sales, movements, refunds, payments);
   const counted = countedSales(sales); // les ventes annulées ne comptent pas (§5)
   const sessionReady = sessionData.loaded && sessionData.error === null; // l’attendu n’est juste qu’une fois tout relu
 

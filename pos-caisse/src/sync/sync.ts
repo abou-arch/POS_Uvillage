@@ -225,12 +225,18 @@ export function createSyncLoop(
   let busy = false;
   let queued: boolean | null = null; // passage demandé pendant le passage en cours (true = forcé)
   let stopped = false;
+  let waiters: (() => void)[] = []; // demandes faites pendant un passage : servies quand le passage suivant est fini
+  const settle = () => {
+    const done = waiters;
+    waiters = [];
+    for (const resolve of done) resolve();
+  };
 
   async function tick(force: boolean): Promise<void> {
     if (stopped) return;
     if (busy) {
       queued = (queued ?? false) || force;
-      return;
+      return new Promise<void>((resolve) => waiters.push(resolve));
     }
     busy = true;
     timers.clearTimeout(timer);
@@ -241,13 +247,17 @@ export function createSyncLoop(
       status = 'offline';
     }
     busy = false;
-    if (stopped || status === 'unauthorized') return;
+    if (stopped || status === 'unauthorized') {
+      settle();
+      return;
+    }
     failures = status === 'ok' ? 0 : failures + 1;
     if (queued !== null) {
       const next = queued;
       queued = null;
       return tick(next);
     }
+    settle();
     timer = timers.setTimeout(() => void tick(false), nextDelay(failures));
   }
 
@@ -263,6 +273,7 @@ export function createSyncLoop(
     stop: () => {
       stopped = true;
       timers.clearTimeout(timer);
+      settle();
     },
     get failures() { return failures; },
   };

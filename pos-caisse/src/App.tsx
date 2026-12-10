@@ -44,10 +44,12 @@ export default function App() {
   }
 
   // Déconnexion volontaire (fin de service) : les clients consultés quittent le poste, qui est partagé.
-  // Les ventes à envoyer et en attente restent : elles appartiennent à la caisse, pas au caissier.
-  function logout() {
+  // Les ventes à envoyer et en attente restent : elles appartiennent à la caisse, pas au caissier. La session de caisse
+  // a déjà été libérée par l'écran de caisse (contrat 0.15) ; notice : pourquoi elle reste réservée à ce poste.
+  function logout(notice: string | null = null) {
     forgetCustomers();
     update(null);
+    setNotice(notice);
   }
 
   if (apiConfigError) {
@@ -65,7 +67,7 @@ export default function App() {
     return <Login notice={notice} onLogin={(auth) => { setNotice(null); update(selectRegister(auth)); }} />;
   }
   if (!isSession(session)) {
-    return <StorePicker auth={session} onLogout={logout}
+    return <StorePicker auth={session} onLogout={() => logout()}
       onSelect={(storeId, registerId) => update(selectRegister(session, storeId, registerId))} />;
   }
   return <CashRegister key={session.registerId} session={session} onLogout={logout}

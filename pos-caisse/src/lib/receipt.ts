@@ -143,6 +143,8 @@ export function buildSessionReceipt(input: {
     { label: 'Ouverture', value: date(session.opened_at) },
     { label: 'Ouverte par', value: session.opened_by_name },
   ];
+  // Session reprise d'un autre poste (contrat 0.15) : ventes et retours d'avant la reprise ne sont pas détaillés ici.
+  if (report.carried) info.push({ label: 'Reprise', value: 'ventes d’avant non détaillées' });
   if (closed && session.closed_at) {
     info.push({ label: 'Clôture', value: date(session.closed_at) }, { label: 'Clôturée par', value: session.closed_by_name ?? '' });
     if (session.approved_by_name) info.push({ label: 'Autorisée par', value: session.approved_by_name });
@@ -208,6 +210,7 @@ export function buildSessionReceipt(input: {
     movements,
     cash: [
       { label: 'Fond de caisse', value: formatMad(report.openingCash) },
+      ...(report.carried ? [{ label: 'Espèces avant la reprise', value: signedMad(report.carried.cash - report.openingCash) }] : []),
       { label: 'Espèces des ventes', value: signedMad(report.cashSales) },
       ...(hasRefunds ? [{ label: 'Remboursements', value: signedMad(-report.cashRefunds) }] : []),
       ...(hasPayments ? [{ label: 'Règlements clients', value: signedMad(report.cashPayments) }] : []),

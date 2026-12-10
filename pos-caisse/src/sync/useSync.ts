@@ -105,6 +105,8 @@ export function useSync(storeId: string) {
     storageError: outbox.error !== null, // IndexedDB indisponible : impossible de vendre hors ligne
     outcomes,
     sync: useCallback((force = false) => void loop.current?.trigger(force), []),
+    /** Envoie la file maintenant et attend la fin du passage (déconnexion : tout doit partir avant de libérer la caisse). */
+    flush: useCallback(async () => { await loop.current?.trigger(false); }, []),
   };
 }
 

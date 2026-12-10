@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useCashSessions } from '../db/cashSessions';
+import { releaseOpenSession, useCashSessions } from '../db/cashSessions';
+import { releaseNotice } from '../lib/registers';
 import { allowedPage, type ManagementPage } from '../state/permissions';
 import { useSync } from '../sync/useSync';
 import type { Session } from '../types';
@@ -24,9 +25,10 @@ function readHash(): { page: string | null } | null {
 // La synchro tourne sur les deux écrans : la clôture part aussi depuis l'écran d'ouverture.
 // L'espace Gestion s'ouvre par-dessus (bouton de l'en-tête) : l'écran de caisse reste monté, le panier est gardé.
 export function CashRegister({ session, onLogout, onChangeRegister }: {
-  session: Session; onLogout: () => void; onChangeRegister: (() => void) | null;
+  session: Session; onLogout: (notice: string | null) => void; onChangeRegister: (() => void) | null;
 }) {
   const sync = useSync(session.storeId);
+  const [leaving, setLeaving] = useState(false);
   const cash = useCashSessions(session.registerId);
   const [closedNow, setClosedNow] = useState<string | null>(null);
   const [managing, setManaging] = useState(readHash);
@@ -49,18 +51,30 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
   // Retour ou annulation choisis dans la Gestion : faits sur l'écran de caisse, resté monté dessous.
   const saleAction = (request: SaleRequest) => { closeManagement(); setSaleRequest(request); };
 
-  // Déconnexion depuis la Gestion : l'adresse est remise à zéro, le caissier suivant arrive sur la caisse.
-  const logoutFromManagement = () => { closeManagement(); onLogout(); };
+  // Déconnexion (contrat 0.15) : tout est envoyé, puis la session ouverte est libérée pour qu'un autre poste la reprenne.
+  // Si ce n'est pas possible (hors ligne, ventes en attente), la caisse reste à ce poste et l'écran de connexion le dit.
+  const { flush } = sync;
+  const logout = useCallback(async () => {
+    if (leaving) return;
+    setLeaving(true);
+    const block = await releaseOpenSession(session.registerId, flush).catch(() => 'offline' as const);
+    onLogout(block ? releaseNotice(block) : null);
+  }, [leaving, session.registerId, flush, onLogout]);
+  const leave = () => void logout();
 
+  // Déconnexion depuis la Gestion : l'adresse est remise à zéro, le caissier suivant arrive sur la caisse.
+  const logoutFromManagement = () => { closeManagement(); leave(); };
+
+  if (leaving) return <div className="auth-screen"><p className="muted">Déconnexion : envoi des opérations et libération de la caisse…</p></div>;
   if (!cash.loaded) return <div className="auth-screen"><p className="muted">Chargement de la caisse…</p></div>;
   return (
     <ManageContext.Provider value={navigate}>
       {cash.open ? (
         <PosScreen key={cash.open.id} session={session} cashSession={cash.open} sync={sync} unreadableSessions={cash.unreadable}
-          request={saleRequest} onClosed={setClosedNow} onLogout={onLogout} />
+          request={saleRequest} onClosed={setClosedNow} onLogout={leave} />
       ) : (
         <OpeningScreen session={session} sync={sync} lastClosed={cash.lastClosed} closedNow={closedNow}
-          unreadable={sync.outboxUnreadable + cash.unreadable} storageError={cash.storageError || sync.storageError} onLogout={onLogout}
+          unreadable={sync.outboxUnreadable + cash.unreadable} storageError={cash.storageError || sync.storageError} onLogout={leave}
           onChangeRegister={onChangeRegister} />
       )}
       {managing && (

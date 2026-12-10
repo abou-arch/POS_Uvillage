@@ -8,7 +8,7 @@ import {
   denominationLabel, expectedByMethod, expectedCash, isClosing, isLocalMovement, isLocalSession, MAX_COUNTED, MAX_MOVEMENT, MAX_OPENING_CASH,
   MAX_PIECES, methodCounts, movementAmountError, movementError, openedSession, openingError, parseCashCount, sessionReport,
   sessionsToPrune, thresholdError, type Counted, type LocalCashSession,
-  closingNote, closingSteps, gapText, GAP_REASONS, methodsToCheck,
+  closingNote, closingSteps, gapText, GAP_REASONS, methodsToCheck, claimedSession, sessionExpected, OTHER_POST,
 } from './cashSession';
 
 const SESSION = '3b9d6c1e-8f2a-4d5b-9c7e-1a2b3c4d5e6f';
@@ -420,5 +420,36 @@ describe('fermeture guidée', () => {
     const input = { counted, expected: none, cashCount: null };
     expect(closingError({ ...input, note: closingNote(null, '') })).toMatch(/expliquez/);
     expect(closingError({ ...input, note: closingNote('Je ne sais pas', '') })).toBeNull();
+  });
+});
+
+describe('session reprise d’un autre poste (contrat 0.15)', () => {
+  const server = {
+    id: SESSION, store_id: 'st_2', register_id: 'reg_3', status: 'open', opened_by: 'u_7', opened_at: '2026-12-10T08:00:00Z',
+    opening_cash: 50000, opening_note: null, closed_by: null, approved_by: null, closed_at: null, counts: null, cash_count: null,
+    closing_note: null, released_at: null,
+  };
+  const carried = { cash: 57000, card: 8000, mobile: 0, qr: 0 };
+
+  it('gardée avec les attendus du serveur ; ce poste y ajoute seulement ses opérations', () => {
+    const local = claimedSession(server, carried);
+    expect(local).toMatchObject({ id: SESSION, status: 'open', opened_by_name: OTHER_POST, carried });
+    expect(isLocalSession(local)).toBe(true);
+    const s = sale([line('p_1', 1, 1000, 0)], [{ method: 'card', amount: 1000 }], 0);
+    expect(sessionExpected(local!, [s], [{ type: 'out', amount: 2000 }])).toEqual({ cash: 55000, card: 9000, mobile: 0, qr: 0 });
+    // Le rapport compte le fond une seule fois : il est déjà dans les attendus du serveur.
+    expect(sessionReport(local!, [s], []).expected).toEqual({ cash: 57000, card: 9000, mobile: 0, qr: 0 });
+  });
+
+  it('session non reprise : attendus habituels', () => {
+    expect(sessionExpected({ opening_cash: 50000 }, [], [{ type: 'in', amount: 500 }])).toEqual({ cash: 50500, card: 0, mobile: 0, qr: 0 });
+  });
+
+  it('réponse inutilisable refusée', () => {
+    expect(claimedSession({ ...server, status: 'closed' }, carried)).toBeNull();
+    expect(claimedSession(server, { ...carried, qr: undefined })).toBeNull();
+    expect(claimedSession(server, { ...carried, cash: -1 })).toBeNull();
+    expect(claimedSession({ ...server, id: 'x' }, carried)).toBeNull();
+    expect(isLocalSession({ ...claimedSession(server, carried), carried: { cash: 1.5 } })).toBe(false);
   });
 });

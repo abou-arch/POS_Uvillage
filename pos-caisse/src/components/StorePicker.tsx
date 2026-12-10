@@ -52,11 +52,14 @@ export function StorePicker({ auth, onSelect, onLogout }: {
             <div className="choices" key={store.id}>
               {store.registers.map((r) => {
                 const taken = busy(r.id);
+                const status = statuses[r.id];
+                const released = status?.kind === 'released' ? status : null;
                 return (
                   <button key={r.id} className="choice" autoFocus={r === firstFree} disabled={!!taken} onClick={() => onSelect(store.id, r.id)}>
                     <span className="choice-icon"><Icon name="register" /></span>
                     <span className="choice-text"><strong>{r.name}</strong>
                       {taken && <span className="muted">Occupée : session ouverte sur un autre poste le {receiptDate(taken.openedAt, TIME_ZONE)}</span>}
+                      {released && <span className="muted">Session en cours (ouverte le {receiptDate(released.openedAt, TIME_ZONE)}) : à reprendre</span>}
                     </span>
                     <Icon name="chevronRight" />
                   </button>
@@ -64,8 +67,8 @@ export function StorePicker({ auth, onSelect, onLogout }: {
               })}
             </div>
             {store.registers.some((r) => busy(r.id)) && (
-              <p className="muted small">Une caisse occupée se libère quand sa session est clôturée : sur le poste qui l’a ouverte,
-                ou par un responsable dans le back-office (Sessions de caisse › Clôturer).</p>
+              <p className="muted small">Une caisse occupée se libère quand le caissier de l’autre poste se déconnecte, ou quand sa
+                session est clôturée : sur ce poste-là, ou par un responsable dans le back-office (Sessions de caisse › Clôturer).</p>
             )}
             {auth.stores.length > 1 && (
               <button className="link back" onClick={() => setStore(null)}><Icon name="chevronLeft" size={16} />Changer de magasin</button>

@@ -219,6 +219,8 @@ export interface CashSession extends CashSessionOpening {
   counts: MethodCount[] | null;
   cash_count: CashCountLine[] | null;
   closing_note: string | null;
+  /** Contrat 0.15 : date de la libération par le poste qui la tenait (déconnexion), null s'il la tient encore. */
+  released_at?: string | null;
 }
 
 export type CashMovementType = 'in' | 'out';

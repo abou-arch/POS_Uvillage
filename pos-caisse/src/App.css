@@ -377,7 +377,7 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .opening-card .money.big input { height:56px; }
 label small { color:var(--muted); font-weight:400; }
 .btn.big { height:52px; font-size:17px; }
-.alert.column { flex-direction:column; align-items:flex-start; gap:4px; }
+.alert.column, .notice.column { flex-direction:column; align-items:flex-start; gap:4px; }
 .alert.column .link { color:inherit; text-decoration:underline; }
 .alert-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:6px; }
 .notice .link { color:inherit; text-decoration:underline; }

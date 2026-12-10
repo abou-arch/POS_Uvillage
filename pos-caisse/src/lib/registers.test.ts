@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CashSession } from '../types';
-import { registerStatuses } from './registers';
+import { registerStatuses, releaseNotice } from './registers';
 
 const open = (register_id: string, opened_at: string) => ({ id: `s_${register_id}`, register_id, status: 'open', opened_at }) as CashSession;
 
@@ -23,5 +23,17 @@ describe('occupation des caisses', () => {
   });
   it('aucune caisse : rien à vérifier', async () => {
     expect(await registerStatuses([], async () => { throw new Error('jamais appelé'); })).toEqual({});
+  });
+  it('session libérée à la déconnexion de son poste (contrat 0.15) : à reprendre, pas occupée', async () => {
+    const released = { ...open('reg_1', '2026-12-10T08:00:00Z'), released_at: '2026-12-10T14:00:00Z' };
+    expect(await registerStatuses(['reg_1'], async () => released)).toEqual({ reg_1: { kind: 'released', openedAt: '2026-12-10T08:00:00Z' } });
+  });
+});
+
+describe('déconnexion sans libération (contrat 0.15)', () => {
+  it('dit pourquoi la caisse reste réservée à ce poste', () => {
+    expect(releaseNotice('pending')).toContain('pas encore reçues');
+    expect(releaseNotice('held')).toContain('ventes y sont en attente');
+    expect(releaseNotice('offline')).toContain('serveur n’a pas répondu');
   });
 });

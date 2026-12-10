@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.15 (proposé le 10 décembre 2026)** : la déconnexion du caissier libère la caisse.
+  - §9 : champ `released_at` de l'objet session. `POST /api/cash-sessions/{id}/release` : le poste qui tient une
+    session ouverte la lâche à la déconnexion, une fois tout envoyé ; elle reste ouverte. `POST
+    /api/cash-sessions/{id}/claim` : un poste reprend une session libérée et reçoit les montants attendus jusque-là.
 - **0.14 (proposé le 10 décembre 2026)** : arrivage d'un fournisseur en l'absence du responsable du stock.
   - §3 : `POST /api/receptions` et `GET /api/receptions` (tout utilisateur du magasin, caissier compris) : ce qui est rangé
     en rayon entre en stock tout de suite, donc aussi sur BreakLine (miroir).
@@ -578,11 +582,15 @@ Chaque caisse travaille dans une **session** : elle est ouverte avec un fond de 
   "closed_at": null,
   "counts": null,
   "cash_count": null,
-  "closing_note": null
+  "closing_note": null,
+  "released_at": null
 }
 ```
 
 `status` ∈ `open`, `closed`. Les champs de clôture valent `null` tant que la session est ouverte.
+
+`released_at` (0.15) : `null` tant qu'un poste tient la session (celui qui l'a ouverte, ou celui qui l'a reprise) ;
+sinon la date de sa libération (déconnexion). Une session libérée est toujours ouverte : un poste peut la reprendre.
 
 ### `GET /api/cash-sessions/current?register_id=reg_1`
 
@@ -592,7 +600,43 @@ Session ouverte sur cette caisse, ou `null` :
 { "session": { "id": "3b9d6c1e-…", "status": "open", "opened_by": "u_12", "opened_at": "2026-11-12T08:02:00Z", … } }
 ```
 
-La caisse l'appelle quand elle est en ligne, avant de proposer l'ouverture. Si une session est déjà ouverte sur cette caisse et que le poste ne la connaît pas (ouverte sur un autre poste, ou données du poste effacées), la caisse n'en ouvre pas une deuxième.
+La caisse l'appelle quand elle est en ligne, avant de proposer l'ouverture. Si une session est déjà ouverte sur cette caisse et que le poste ne la connaît pas (ouverte sur un autre poste, ou données du poste effacées), la caisse n'en ouvre pas une deuxième. Si cette session est libérée (`released_at` non nul, 0.15), la caisse propose de la reprendre.
+
+### `POST /api/cash-sessions/{id}/release` — libération (0.15)
+
+Sans corps. À la déconnexion volontaire, le poste qui tient la session la lâche pour qu'un autre poste puisse la
+reprendre. La caisse ne l'appelle qu'en ligne et quand toutes les opérations de la session sont envoyées ; sinon elle
+garde la session (hors ligne, rien n'est perdu).
+
+- Session inconnue → `404 NOT_FOUND`. Session clôturée → `409 SESSION_CLOSED`.
+- **Idempotent** : déjà libérée → `200` avec `"status": "duplicate"`.
+
+Réponse `200` :
+
+```json
+{ "id": "3b9d6c1e-…", "status": "released", "released_at": "2026-11-12T14:00:00Z" }
+```
+
+### `POST /api/cash-sessions/{id}/claim` — reprise (0.15)
+
+Sans corps. Le poste reprend une session libérée ; elle n'est plus libérée (`released_at` revient à `null`). Les
+ventes, retours, règlements et mouvements faits sur les postes précédents ne sont pas renvoyés : la réponse donne leurs
+montants attendus, calculés par l'API comme à la clôture (formules ci-dessous, fond de caisse compris).
+
+- Session inconnue → `404 NOT_FOUND`. Session clôturée → `409 SESSION_CLOSED`.
+- Session tenue par un poste (non libérée) → `409 SESSION_HELD`. Deux postes qui reprennent en même temps : un seul
+  réussit.
+
+Réponse `200` :
+
+```json
+{
+  "session": { "id": "3b9d6c1e-…", "status": "open", "released_at": null, … },
+  "expected": { "cash": 57000, "card": 8000, "mobile": 0, "qr": 0 }
+}
+```
+
+La caisse ajoute ensuite à ces montants ce qu'elle fait elle-même pendant la session, pour les attendus de la clôture.
 
 ### `POST /api/cash-sessions` — ouverture
 

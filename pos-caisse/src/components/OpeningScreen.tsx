@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
-import { openCashSession, sessionReceipt, unknownServerSession } from '../db/cashSessions';
+import { claimCashSession, openCashSession, sessionReceipt, unknownServerSession } from '../db/cashSessions';
 import { buildOpening, MAX_TEXT_LENGTH, openingError, type LocalCashSession } from '../lib/cashSession';
 import { receiptDate, signedMad } from '../lib/receipt';
 import { METHOD_LABELS } from '../state/payment';
@@ -26,7 +26,8 @@ type ServerCheck =
   | { status: 'checking' }
   | { status: 'free' }
   | { status: 'unreachable' }
-  | { status: 'conflict'; session: CashSession };
+  | { status: 'conflict'; session: CashSession }
+  | { status: 'released'; session: CashSession }; // libérée à la déconnexion d'un autre poste : à reprendre (0.15)
 
 // Aucune session ouverte sur cette caisse : on l'ouvre avec le fond de caisse. Marche hors ligne ; en ligne, la
 // caisse vérifie d'abord qu'aucune session n'est déjà ouverte ailleurs sur cette caisse (§9).
@@ -54,13 +55,17 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
   const retry = server.status === 'unreachable' && sync.connection === 'online'; // la synchro passe : on revérifie
 
   const amountError = cash.countError ?? (cash.empty && cash.mode === 'direct' && !tried ? null : openingError(cash.cents));
-  const blocked = storageError || server.status === 'conflict' || server.status === 'checking';
+  const blocked = storageError || server.status === 'conflict' || server.status === 'released' || server.status === 'checking';
 
   // Vérifié à l'affichage, quand le réseau revient (ou que la synchro passe après un échec), et sur demande.
   useEffect(() => {
     let cancelled = false;
     unknownServerSession(session.registerId)
-      .then((s) => { if (!cancelled) setServer(s ? { status: 'conflict', session: s } : { status: 'free' }); })
+      .then((s) => {
+        if (cancelled) return;
+        if (!s) setServer({ status: 'free' });
+        else setServer({ status: s.released_at ? 'released' : 'conflict', session: s });
+      })
       .catch(() => { if (!cancelled) setServer({ status: 'unreachable' }); });
     return () => { cancelled = true; };
   }, [session.registerId, reachable, retry, attempt]);
@@ -83,6 +88,21 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
   function recheck() {
     setServer({ status: 'checking' });
     setAttempt((n) => n + 1);
+  }
+
+  // Reprise de la session libérée (0.15) : elle s'ouvre sur ce poste, l'écran de caisse s'affiche tout seul.
+  async function claim(sessionId: string) {
+    if (saving) return;
+    setSaving(true);
+    setFailure(null);
+    try {
+      await claimCashSession(sessionId);
+      sync.sync();
+    } catch (err) {
+      setFailure(err instanceof Error && err.message ? `Reprise impossible : ${err.message}` : 'Reprise impossible. Réessayez.');
+      setSaving(false);
+      recheck(); // reprise par un autre poste entre-temps : l'écran le montre
+    }
   }
 
   async function submit(e: FormEvent) {
@@ -131,6 +151,22 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
               <span className="alert-actions">
                 {onChangeRegister && <button type="button" className="btn" onClick={onChangeRegister}><Icon name="register" size={18} />Choisir une autre caisse</button>}
                 <button type="button" className="link" onClick={recheck}>Vérifier à nouveau</button>
+              </span>
+            </div>
+          )}
+          {server.status === 'released' && (
+            <div className="notice column" role="status">
+              <strong>Une session est en cours sur cette caisse.</strong>
+              <span>
+                {Number.isNaN(Date.parse(server.session.opened_at)) ? 'Ouverte' : `Ouverte le ${receiptDate(server.session.opened_at, TIME_ZONE)}`}
+                , puis libérée à la déconnexion de son poste. Reprenez-la : le fond de caisse et les ventes déjà faites restent
+                dans ses montants attendus.
+              </span>
+              <span className="alert-actions">
+                <button type="button" className="btn validate" disabled={saving} onClick={() => void claim(server.session.id)}>
+                  <Icon name="register" size={18} />{saving ? 'Reprise…' : 'Reprendre la session'}
+                </button>
+                {onChangeRegister && <button type="button" className="btn" onClick={onChangeRegister}>Choisir une autre caisse</button>}
               </span>
             </div>
           )}

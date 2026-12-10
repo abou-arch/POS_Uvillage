@@ -594,6 +594,32 @@ export function posRoutes(db) {
     res.json({ id: session.id, status: 'closed', expected_mismatch: mismatch === 1 });
   });
 
+  // Libération et reprise (0.15) : à la déconnexion, le poste lâche sa session ouverte ; un autre poste la reprend et
+  // reçoit les attendus calculés ici, puisqu'il n'a pas les ventes faites avant lui.
+  function openSessionOf(req) {
+    const session = get(db, 'SELECT * FROM cash_sessions WHERE id = ?', req.params.id);
+    if (!session) fail(404, 'NOT_FOUND', 'Session de caisse introuvable');
+    requireStore(req, session.store_id);
+    if (session.status === 'closed') fail(409, 'SESSION_CLOSED', 'Cette session de caisse est déjà clôturée');
+    return session;
+  }
+
+  r.post('/cash-sessions/:id/release', (req, res) => {
+    const session = openSessionOf(req);
+    if (session.released_at) return res.json({ id: session.id, status: 'duplicate', released_at: session.released_at });
+    const releasedAt = nowIso();
+    run(db, 'UPDATE cash_sessions SET released_at = ? WHERE id = ?', releasedAt, session.id);
+    res.json({ id: session.id, status: 'released', released_at: releasedAt });
+  });
+
+  r.post('/cash-sessions/:id/claim', (req, res) => {
+    const session = openSessionOf(req);
+    // Une seule reprise gagne : la mise à jour ne touche que la session encore libérée.
+    const { changes } = run(db, `UPDATE cash_sessions SET released_at = NULL WHERE id = ? AND status = 'open' AND released_at IS NOT NULL`, session.id);
+    if (changes === 0) fail(409, 'SESSION_HELD', 'Cette session est tenue par un autre poste');
+    res.json({ session: publicSession({ ...session, released_at: null }), expected: expectedByMethod(db, session) });
+  });
+
   // --- Arrivages saisis à la caisse (0.14) ----------------------------------------------------------------------
   receptionPosRoutes(r, db);
 
@@ -615,7 +641,7 @@ export function customerFields(b) {
 }
 
 const SESSION_FIELDS = ['id', 'store_id', 'register_id', 'status', 'opened_by', 'opened_at', 'opening_cash', 'opening_note',
-  'closed_by', 'approved_by', 'closed_at', 'counts', 'cash_count', 'closing_note'];
+  'closed_by', 'approved_by', 'closed_at', 'counts', 'cash_count', 'closing_note', 'released_at'];
 const JSON_FIELDS = new Set(['counts', 'cash_count']);
 
 export function publicSession(s) {

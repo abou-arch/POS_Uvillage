@@ -8,7 +8,7 @@
 // - le montant d'un article est la part réellement payée de sa ligne (remise globale et autres charges réparties, §7) ;
 // - les espèces d'une vente sont déjà nettes du rendu de monnaie (§5).
 import type { LocalCashMovement, LocalCashSession } from './cashSession';
-import { expectedCash, movementTotals } from './cashSession';
+import { movementTotals, sessionExpected } from './cashSession';
 import type { CustomerPayment } from '../types';
 import type { ReceiptData } from './receipt';
 import { paidByLine, vatBreakdownOfLines } from './totals.js';
@@ -286,7 +286,7 @@ export function sessionRows(
         net: ok.reduce((s, x) => s + x.totals.ttc, 0) - rf.reduce((s, x) => s + x.totals.ttc, 0),
         cashIn: moves.in,
         cashOut: moves.out,
-        expectedCash: expectedCash(session.opening_cash, ok, moveList, rf, paymentsOf.get(session.id) ?? []),
+        expectedCash: sessionExpected(session, ok, moveList, rf, paymentsOf.get(session.id) ?? []).cash,
         difference: session.status === 'closed' && session.counts ? session.counts.reduce((s, c) => s + c.difference, 0) : null,
       };
     })

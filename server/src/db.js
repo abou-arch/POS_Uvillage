@@ -140,7 +140,8 @@ CREATE TABLE IF NOT EXISTS cash_sessions (
   api_expected TEXT,
   approval_warning INTEGER NOT NULL DEFAULT 0,
   forced INTEGER NOT NULL DEFAULT 0,
-  received_at TEXT NOT NULL
+  received_at TEXT NOT NULL,
+  released_at TEXT
 );
 CREATE INDEX IF NOT EXISTS cash_sessions_register ON cash_sessions(register_id, status);
 CREATE TABLE IF NOT EXISTS cash_movements (
@@ -310,6 +311,8 @@ function migrate(db) {
   add('customer_payments', 'session_closed', 'INTEGER NOT NULL DEFAULT 0');
   add('customer_payments', 'balance_exceeded', 'INTEGER NOT NULL DEFAULT 0');
   db.exec('CREATE INDEX IF NOT EXISTS customer_payments_session ON customer_payments(session_id)');
+  // Contrat 0.15 : session lâchée par son poste à la déconnexion, reprise par un autre (§9).
+  add('cash_sessions', 'released_at', 'TEXT');
   // Client spécial : remise en % appliquée à tous ses tickets, fixée par un responsable.
   add('customers', 'discount_percent', 'INTEGER');
   // Paiement par QR code : la contrainte CHECK de customer_payments doit accepter 'qr' (table recréée).
