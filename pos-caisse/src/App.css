@@ -562,3 +562,30 @@ label small { color:var(--muted); font-weight:400; }
 .customer-balance { color:var(--warn); font-weight:600; }
 @media (max-width: 520px) { .segmented.three { grid-template-columns:1fr; } }
 .btn.danger-text { color:var(--bad); } .btn.danger-text:hover:not(:disabled) { border-color:var(--bad); }
+
+/* Connexion, demande de compte, mot de passe oublié (0.13) */
+.success { display:flex; align-items:center; gap:8px; margin:0; padding:10px 12px; border-radius:var(--r-md); background:var(--ok-soft); color:var(--ok); font-size:14px; }
+.login .field-hint { font-size:12px; font-weight:500; color:var(--muted); }
+.login .code-input { letter-spacing:.35em; font-variant-numeric:tabular-nums; font-size:18px; text-align:center; }
+.auth-links { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; font-size:14px; }
+.auth-links .link .icon { transform:rotate(90deg); }
+.password-field { display:grid; gap:6px; }
+.password-field > label { font-size:13px; font-weight:600; }
+.password-input { position:relative; }
+.password-input input { width:100%; height:46px; padding-right:48px; box-sizing:border-box; }
+.password-eye { position:absolute; top:50%; right:4px; transform:translateY(-50%); display:grid; place-items:center; width:40px; height:38px; padding:0; border:0; border-radius:var(--r-sm); background:none; color:var(--muted); cursor:pointer; }
+.password-eye:hover { background:var(--surface-2); color:var(--ink); }
+.password-help { display:grid; gap:6px; }
+.password-help:empty { display:none; }
+.password-caps { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; font-weight:600; color:var(--warn); }
+.password-meter { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; }
+.password-meter span { height:4px; border-radius:var(--r-full); background:var(--line); transition:background var(--dur-fast) var(--ease); }
+.password-meter.s1 span:nth-child(1) { background:var(--bad); }
+.password-meter.s2 span:nth-child(-n+2) { background:var(--warn); }
+.password-meter.s3 span { background:var(--ok); }
+.password-strength { margin:0; font-size:12px; color:var(--muted); }
+.password-rules { display:grid; gap:2px; margin:0; padding:0; list-style:none; font-size:12px; color:var(--muted); }
+.password-rules li { display:flex; align-items:center; gap:6px; }
+.password-rules li.ok { color:var(--ok); }
+button.who { padding:4px 8px 4px 4px; border:0; border-radius:var(--r-full); background:none; color:inherit; font:inherit; cursor:pointer; }
+button.who:hover { background:var(--surface-2); }

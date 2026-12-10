@@ -23,7 +23,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { StockPage } from './pages/StockPage'
 import { StoresPage } from './pages/StoresPage'
 import { SupplierPage, SuppliersPage } from './pages/SuppliersPage'
-import { UsersPage } from './pages/UsersPage'
+import { ChangePasswordForm, UsersPage } from './pages/UsersPage'
 
 interface NavItem { path: string; label: string; icon: IconName; admin?: boolean }
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -50,7 +50,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Clients', items: [{ path: 'clients', label: 'Clients', icon: 'users' }] },
   { group: 'Administration', items: [
-    { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user', admin: true },
+    { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user' },
     { path: 'magasins', label: 'Magasins et caisses', icon: 'store', admin: true },
     { path: 'reglages', label: 'Réglages', icon: 'settings' },
   ] },
@@ -110,6 +110,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
   const [period, setPeriod] = useState<Period>(() => presetPeriod('today', new Date(), timeZone))
   const [toast, setToast] = useState<{ message: string; tone: 'ok' | 'error'; id: number } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const notify = useCallback((message: string, tone: 'ok' | 'error' = 'ok') => setToast({ message, tone, id: Date.now() }), [])
   useEffect(() => {
     if (!toast) return
@@ -159,15 +160,16 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
               </select>
             </label>
             <div className="spacer" />
-            <span className="who">
+            <button type="button" className="who who-button" title="Changer mon mot de passe" onClick={() => setPasswordOpen(true)}>
               <span className="avatar" aria-hidden="true">{me.user.name.slice(0, 1).toUpperCase()}</span>
               <span className="who-text"><strong>{me.user.name}</strong><small className="muted">{ROLE_LABELS[me.user.role]}</small></span>
-            </span>
+            </button>
             <Button icon="logout" variant="ghost" small title="Se déconnecter" onClick={onLogout} />
           </header>
           <main className="content">{page(route, isAdmin)}</main>
         </div>
       </div>
+      {passwordOpen && <ChangePasswordForm onClose={() => setPasswordOpen(false)} />}
       {toast && <div key={toast.id} className={`toast ${toast.tone}`} role="status"><Icon name={toast.tone === 'ok' ? 'check' : 'alert'} />{toast.message}</div>}
     </AppContext.Provider>
   )
@@ -189,7 +191,7 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
     case 'fournisseurs': return id ? <SupplierPage id={id} /> : <SuppliersPage />
     case 'achats': return id ? <PurchasePage id={id} /> : <PurchasesPage />
     case 'depenses': return <ExpensesPage />
-    case 'utilisateurs': return isAdmin ? <UsersPage /> : <Forbidden />
+    case 'utilisateurs': return <UsersPage /> // responsable : ses caissiers, pour les codes de mot de passe oublié
     case 'magasins': return isAdmin ? <StoresPage /> : <Forbidden />
     case 'reglages': return <SettingsPage />
     default: return <div className="empty"><Icon name="info" />Page introuvable. <a href="#/tableau-de-bord">Tableau de bord</a></div>

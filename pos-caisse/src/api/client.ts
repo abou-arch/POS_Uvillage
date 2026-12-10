@@ -74,6 +74,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  /** Demande de compte (0.13) : inactif jusqu'à l'accord d'un administrateur. */
+  register: (body: { name: string; username: string; password: string }) =>
+    request<{ status: 'pending'; message: string }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+  /** Mot de passe oublié (0.13) : code de 6 chiffres donné par un responsable. */
+  resetPassword: (body: { username: string; code: string; password: string }) =>
+    request<{ status: 'ok'; message: string }>('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
+  /** Changer son mot de passe (0.13). */
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ status: 'ok' }>('/auth/password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
   categories: () => request<Category[]>('/categories'),
   brands: () => request<Brand[]>('/brands'),
   products: (storeId: string, updatedSince?: string) =>

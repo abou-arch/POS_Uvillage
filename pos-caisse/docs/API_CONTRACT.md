@@ -118,6 +118,24 @@ Rôles attendus côté caisse : `admin`, `manager`, `cashier`. Un caissier ne vo
 
 `cashier_max_discount_percent` (entier de 0 à 100) et `cashier_max_discount` (centimes, entier ≥ 0) : remise qu'un caissier peut faire seul dans ce magasin, sur une ligne ou sur la vente. `null` veut dire qu'il n'y a pas de plafond de ce type. Au-delà de l'un des deux, il faut l'autorisation d'un responsable (§11). La caisse garde ces valeurs avec la connexion, comme le seuil d'écart.
 
+### Comptes (0.13)
+
+Une caisse tient de l'argent : personne ne s'ouvre seul un accès, et le POS n'envoie ni e-mail ni SMS.
+
+- `POST /api/auth/register` (sans connexion) : `{ "name", "username", "password" }` → `201 { "status": "pending", "message" }`.
+  Le compte reste inactif (connexion refusée) jusqu'à ce qu'un administrateur l'approuve au back-office et choisisse son
+  rôle et son magasin. Erreurs : `INVALID_USERNAME` (3 à 40 lettres, chiffres, `.`, `_`, `-`), `WEAK_PASSWORD`,
+  `USERNAME_TAKEN` (409), `TOO_MANY_ATTEMPTS` (429 : 5 demandes par heure et par poste).
+- `POST /api/auth/reset-password` (sans connexion) : `{ "username", "code", "password" }` → `200`. Le code de 6 chiffres
+  est donné par un responsable au back-office, valable 15 minutes et 5 essais. Le nouveau mot de passe coupe les
+  connexions ouvertes. Erreurs : `INVALID_CODE` (400, même message que le code soit faux, expiré ou le compte inconnu),
+  `WEAK_PASSWORD`, `TOO_MANY_ATTEMPTS` (429).
+- `POST /api/auth/password` (connecté) : `{ "current_password", "new_password" }` → `200`. Erreurs : `BAD_PASSWORD`,
+  `WEAK_PASSWORD`, `SAME_PASSWORD`. Les autres postes connectés avec ce compte sont déconnectés.
+
+Mot de passe accepté : 8 caractères au moins, pas un mot de passe courant, sans l'identifiant. La caisse affiche ces
+règles pendant la saisie (`src/lib/password.ts`, mêmes règles que le serveur).
+
 ## 3. Catalogue (lecture seule pour la caisse)
 
 ### `GET /api/categories`

@@ -7,6 +7,7 @@ import { publicStore, storeIdsOf } from './core.js';
 import { all, get, nowIso, run } from './db.js';
 import { adminRoutes } from './routes/admin.js';
 import { posRoutes } from './routes/pos.js';
+import { accountRoutes, publicAccountRoutes } from './routes/accounts.js';
 import { newToken, tokenHash, verifyPassword } from './security.js';
 import { fail, HttpError } from './validate.js';
 
@@ -120,6 +121,9 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
     });
   });
 
+  // Demande de compte et mot de passe oublié : sans connexion (routes/accounts.js).
+  app.use('/api', publicAccountRoutes(db));
+
   // Toutes les autres routes : token valide, non expiré, d'un utilisateur actif.
   app.use('/api', (req, _res, next) => {
     const header = req.headers.authorization ?? '';
@@ -137,6 +141,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
     res.status(204).end();
   });
 
+  app.use('/api', accountRoutes(db));
   app.use('/api/admin', adminRoutes(db, { pinIterations }));
   app.use('/api', posRoutes(db));
 

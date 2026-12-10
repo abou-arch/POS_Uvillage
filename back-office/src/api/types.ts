@@ -124,6 +124,8 @@ export interface CustomerDetail {
 
 export interface AdminUser {
   id: string; username: string; name: string; role: Role; active: boolean; has_pin: boolean; store_ids: string[]; created_at: string
+  /** Demande de compte faite depuis l'écran de connexion, pas encore approuvée (0.13). */
+  pending: boolean
 }
 
 export interface Summary {

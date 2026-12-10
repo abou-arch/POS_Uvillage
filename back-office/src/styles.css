@@ -386,3 +386,26 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 .scanner-history .grow { flex:1; min-width:0; }
 .scanner-plus { min-width:44px; font-weight:700; color:var(--ok); font-variant-numeric:tabular-nums; }
 .scanner-plus.minus { color:var(--bad); }
+
+/* Mots de passe, demande de compte, code de réinitialisation (0.13) */
+.password-input { position:relative; }
+.password-input input { width:100%; padding-right:44px; box-sizing:border-box; }
+.password-eye { position:absolute; top:50%; right:3px; transform:translateY(-50%); display:grid; place-items:center; width:36px; height:32px; padding:0; border:0; border-radius:var(--r-sm, 8px); background:none; color:var(--muted); cursor:pointer; }
+.password-eye:hover { background:var(--surface-2); color:var(--ink); }
+.password-caps { display:flex; align-items:center; gap:6px; font-size:var(--fs-xs); font-weight:600; color:var(--warn); }
+.password-meter { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; }
+.password-meter span { height:4px; border-radius:999px; background:var(--line); }
+.password-meter.s1 span:nth-child(1) { background:var(--bad); }
+.password-meter.s2 span:nth-child(-n+2) { background:var(--warn); }
+.password-meter.s3 span { background:var(--ok); }
+.password-rules { display:grid; gap:2px; margin:0; padding:0; list-style:none; font-size:var(--fs-xs); color:var(--muted); }
+.password-rules li { display:flex; align-items:center; gap:6px; }
+.password-rules li.ok { color:var(--ok); }
+.auth-links { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--sp-1) var(--sp-3); font-size:var(--fs-sm); }
+.success { display:flex; align-items:center; gap:var(--sp-2); margin:0; padding:10px 12px; border-radius:var(--r-md, 10px); background:var(--ok-soft); color:var(--ok); font-size:var(--fs-sm); }
+.reset-code { margin:var(--sp-2) 0; font-size:34px; font-weight:700; letter-spacing:.3em; text-align:center; font-variant-numeric:tabular-nums; }
+.pending-row td { background:var(--warn-soft); }
+.who-button { display:inline-flex; align-items:center; gap:var(--sp-2); padding:4px 8px 4px 4px; border:0; border-radius:999px; background:none; color:inherit; font:inherit; cursor:pointer; text-align:left; }
+.who-button:hover { background:var(--surface-2); }
+.actions-cell { display:flex; justify-content:flex-end; gap:var(--sp-1); white-space:nowrap; }
+.reset-input { letter-spacing:.35em; font-size:18px; text-align:center; font-variant-numeric:tabular-nums; }

@@ -352,6 +352,16 @@ function migrate(db) {
     // Date inconnue pour les articles existants : leur premier mouvement de stock, sinon leur dernière modification.
     db.exec(`UPDATE products SET created_at = COALESCE((SELECT MIN(created_at) FROM stock_moves m WHERE m.product_id = products.id), updated_at)`);
   }
+  // Demande de compte faite depuis l'écran de connexion : compte inactif jusqu'à l'accord d'un administrateur.
+  add('users', 'pending', 'INTEGER NOT NULL DEFAULT 0');
+  // Mot de passe oublié : code à 6 chiffres donné par un responsable, valable 15 minutes, gardé en empreinte.
+  db.exec(`CREATE TABLE IF NOT EXISTS password_resets (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    code_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )`);
   // Stock non suivi (pain du jour, produits faits sur place) : jamais en rupture, aucun mouvement de stock.
   add('products', 'stock_tracked', 'INTEGER NOT NULL DEFAULT 1');
   // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.

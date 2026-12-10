@@ -15,6 +15,7 @@ import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
 import { customerFields, expectedByMethod, publicSession } from './pos.js';
 import { inventoryRoutes } from './inventories.js';
 import { overview, purchaseRoutes } from './purchases.js';
+import { adminAccountRoutes } from './accounts.js';
 
 const bool = (v) => v === true || v === 1;
 
@@ -521,9 +522,17 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   // --- Utilisateurs (administrateur) ---------------------------------------------------------------------------
 
   r.get('/users', (req, res) => {
-    adminOnly(req);
-    res.json(all(db, 'SELECT * FROM users ORDER BY active DESC, name').map((u) => userRow(db, u)));
+    if (req.user.role === 'admin') {
+      return res.json(all(db, 'SELECT * FROM users ORDER BY pending DESC, active DESC, name').map((u) => userRow(db, u)));
+    }
+    // Responsable : les caissiers de ses magasins (pour leur donner un code s'ils ont oublié leur mot de passe).
+    const ids = req.user.store_ids;
+    const rows = ids.length ? all(db, `SELECT DISTINCT u.* FROM users u JOIN user_stores us ON us.user_id = u.id
+      WHERE u.role = 'cashier' AND u.pending = 0 AND us.store_id IN (${inList(ids)}) ORDER BY u.active DESC, u.name`, ...ids) : [];
+    res.json(rows.map((u) => userRow(db, u)));
   });
+
+  adminAccountRoutes(r, db, { adminOnly, userRow });
 
   r.post('/users', (req, res) => {
     adminOnly(req);
@@ -532,7 +541,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) fail(400, 'INVALID_USERNAME', 'Identifiant : 3 à 40 lettres, chiffres, point, tiret');
     if (get(db, 'SELECT id FROM users WHERE username = ?', username)) fail(409, 'USERNAME_TAKEN', 'Identifiant déjà utilisé');
     const fields = userFields(db, b, null, pinIterations);
-    const problem = passwordProblem(b.password);
+    const problem = passwordProblem(b.password, username);
     if (problem) fail(400, 'WEAK_PASSWORD', problem);
     const id = newId('u');
     tx(db, () => {
@@ -555,7 +564,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     const fields = userFields(db, { name: u.name, role: u.role, active: u.active === 1, store_ids: currentStores, ...b }, u, pinIterations);
     let passwordHash = null;
     if (b.password !== undefined) {
-      const problem = passwordProblem(b.password);
+      const problem = passwordProblem(b.password, u.username);
       if (problem) fail(400, 'WEAK_PASSWORD', problem);
       passwordHash = hashPassword(b.password);
     }
@@ -783,7 +792,8 @@ function storeList(db, ids, withDetails = false) {
 
 function userRow(db, u) {
   return {
-    id: u.id, username: u.username, name: u.name, role: u.role, active: u.active === 1, has_pin: Boolean(u.pin_hash), created_at: u.created_at,
+    id: u.id, username: u.username, name: u.name, role: u.role, active: u.active === 1, pending: u.pending === 1,
+    has_pin: Boolean(u.pin_hash), created_at: u.created_at,
     store_ids: all(db, 'SELECT store_id FROM user_stores WHERE user_id = ? ORDER BY store_id', u.id).map((x) => x.store_id),
   };
 }

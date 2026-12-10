@@ -72,11 +72,31 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
+// Comptes (0.13) : la fausse API accepte la demande et refuse tout code (pas de back-office pour en donner un).
+app.post('/api/auth/register', (req, res) => {
+  const { name, username, password } = req.body ?? {};
+  if (!name || !/^[A-Za-z0-9._-]{3,40}$/.test(username ?? '')) return err(res, 400, 'INVALID_USERNAME', 'Identifiant invalide');
+  if (typeof password !== 'string' || password.length < 8) return err(res, 400, 'WEAK_PASSWORD', 'Le mot de passe doit faire au moins 8 caractères.');
+  if (users.some((u) => u.username === username)) return err(res, 409, 'USERNAME_TAKEN', 'Cet identifiant est déjà pris : choisissez-en un autre.');
+  res.status(201).json({ status: 'pending', message: 'Demande envoyée. Un administrateur doit l’approuver avant votre première connexion.' });
+});
+app.post('/api/auth/reset-password', (_req, res) =>
+  err(res, 400, 'INVALID_CODE', 'Code invalide ou expiré : demandez-en un nouveau à votre responsable.'));
+
 app.use('/api', (req, res, next) => {
   const user = userFromToken(req.headers.authorization?.replace('Bearer ', ''));
   if (!user) return err(res, 401, 'UNAUTHENTICATED', 'Connexion requise');
   req.user = user;
   next();
+});
+
+app.post('/api/auth/password', (req, res) => {
+  const { current_password, new_password } = req.body ?? {};
+  const user = users.find((u) => u.id === req.user.id);
+  if (!user || user.password !== current_password) return err(res, 400, 'BAD_PASSWORD', 'Mot de passe actuel incorrect.');
+  if (typeof new_password !== 'string' || new_password.length < 8) return err(res, 400, 'WEAK_PASSWORD', 'Le mot de passe doit faire au moins 8 caractères.');
+  user.password = new_password;
+  res.json({ status: 'ok' });
 });
 
 app.get('/api/categories', (_req, res) => res.json(categories));
