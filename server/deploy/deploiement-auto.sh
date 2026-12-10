@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Déploiement automatique sur le VPS, lancé toutes les 5 minutes par uvillage-deploiement.timer.
+# Déploiement automatique sur le VPS, lancé toutes les minutes par uvillage-deploiement.timer.
 # Pour chaque application, si la branche Abou a avancé sur GitHub :
 #   1. sauvegarde (sauvegarde-vps.sh) ;  2. récupère le code ;  3. construit les images (le site en marche n'est pas
 #   touché si la construction échoue) ;  4. remplace les conteneurs ;  5. vérifie la santé ; sinon revient à la version

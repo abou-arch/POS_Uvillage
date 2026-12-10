@@ -20,7 +20,7 @@ l'installation sont dans `/opt/uvillage/comptes.txt` (600). Après un changement
 dans le même dossier.
 
 **Déploiement automatique** : `uvillage-deploiement.timer` lance `server/deploy/deploiement-auto.sh` toutes les
-5 minutes ; si la branche Abou a avancé sur GitHub : sauvegarde, construction, remplacement, contrôle de santé, et
+minutes ; si la branche Abou a avancé sur GitHub : sauvegarde, construction, remplacement, contrôle de santé, et
 retour à la version d'avant si elle ne répond pas. Suspendre : `touch /opt/uvillage/PAUSE-DEPLOIEMENT`. Journal :
 `journalctl -u uvillage-deploiement`. Guide pas à pas : [GUIDE_PRODUCTION.md](../../GUIDE_PRODUCTION.md).
 

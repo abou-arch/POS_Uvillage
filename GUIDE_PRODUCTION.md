@@ -205,9 +205,9 @@ l'admin Django → Users → le compte → Email address.
 
 ### 5.1 Automatique (le cas normal)
 
-**Toute modification poussée sur la branche `Abou` de GitHub part en production toute seule** en 5 minutes au plus :
+**Toute modification poussée sur la branche `Abou` de GitHub part en production toute seule** en 1 minute au plus, plus le temps de construction (2 à 5 minutes) :
 
-1. le VPS regarde GitHub toutes les 5 minutes (il ne fait que lire : aucun secret n'est confié à GitHub) ;
+1. le VPS regarde GitHub toutes les minutes (il ne fait que lire : aucun secret n'est confié à GitHub) ;
 2. si la branche a avancé : sauvegarde, récupération du code, construction ;
 3. si la construction échoue, **la version en ligne n'est pas touchée** ;
 4. sinon les conteneurs sont remplacés et la santé est vérifiée ; si l'application ne répond pas en 3 minutes, **retour
@@ -217,7 +217,7 @@ Donc : **ne pousser sur `Abou` que ce qui est prêt et testé**. Travailler sur 
 
 ```bash
 journalctl -u uvillage-deploiement -n 50 --no-pager      # ce qui a été déployé, et quand
-systemctl start uvillage-deploiement.service             # déployer tout de suite sans attendre 5 minutes
+systemctl start uvillage-deploiement.service             # déployer tout de suite sans attendre la prochaine minute
 touch /opt/uvillage/PAUSE-DEPLOIEMENT                     # suspendre (ex. pendant les heures d'ouverture)
 rm /opt/uvillage/PAUSE-DEPLOIEMENT                        # reprendre
 ```
@@ -305,4 +305,4 @@ Redémarrer une application : `cd` dans son dossier `deploy` puis `docker compos
 6. **Pare-feu** `ufw` : seuls SSH, 80 et 443 entrent. Attention : un port **publié par Docker** (comme le 32768 du
    conteneur VS Code) passe quand même ; ne publier aucun port dans les `compose.yaml`, Traefik suffit.
 7. **Tâches automatiques** (systemd) : `uvillage-sauvegarde.timer` (3 h 30) et `uvillage-deploiement.timer`
-   (toutes les 5 minutes). Liste : `systemctl list-timers 'uvillage-*'`.
+   (toutes les minutes). Liste : `systemctl list-timers 'uvillage-*'`.
