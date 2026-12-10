@@ -352,6 +352,19 @@ function migrate(db) {
     // Date inconnue pour les articles existants : leur premier mouvement de stock, sinon leur dernière modification.
     db.exec(`UPDATE products SET created_at = COALESCE((SELECT MIN(created_at) FROM stock_moves m WHERE m.product_id = products.id), updated_at)`);
   }
+  // Stock non suivi (pain du jour, produits faits sur place) : jamais en rupture, aucun mouvement de stock.
+  add('products', 'stock_tracked', 'INTEGER NOT NULL DEFAULT 1');
+  // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.
+  // Une base qui contient déjà des doublons garde l'ancien index ; ils sont listés pour être corrigés au back-office.
+  db.exec("UPDATE products SET barcode = NULL WHERE barcode = ''");
+  try {
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_unique ON products(barcode) WHERE barcode IS NOT NULL");
+  } catch {
+    const dup = db.prepare(`SELECT barcode, group_concat(code, ', ') AS codes FROM products WHERE barcode IS NOT NULL
+      GROUP BY barcode HAVING COUNT(*) > 1 ORDER BY barcode`).all();
+    console.warn(`Codes-barres en double (${dup.length}) : l'unicité n'est pas encore garantie. À corriger :\n`
+      + dup.slice(0, 20).map((d) => `  ${d.barcode} : ${d.codes}`).join('\n'));
+  }
 }
 
 /** Exécute fn dans une transaction : tout ou rien. */

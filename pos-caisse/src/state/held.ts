@@ -2,7 +2,7 @@
 // Elles vivent dans IndexedDB (table held) ; loadHeld/saveHeld lisent l'ancien emplacement localStorage, pour la migration.
 import { browserStorage, isId, isRecord, readText, writeJson } from '../lib/storage';
 import type { CartLine, Customer, Product } from '../types';
-import { MAX_QUANTITY, type CartState } from './cart';
+import { availableStock, MAX_QUANTITY, type CartState } from './cart';
 
 /** Un panier mis de côté, avec l'heure et la note facultative du caissier. */
 export interface HeldSale { id: string; held_at: string; note: string; cart: CartState }
@@ -86,7 +86,7 @@ export function refreshFromCatalog(cart: CartState, products: Product[]):
     }
     const reserved = cart.pickup?.lines.find((x) => x.product_id === l.product_id)?.quantity ?? 0;
     return { ...l, name: p.name, unit: p.unit === 'kg' ? 'kg' as const : 'unit' as const, unit_price_ttc: price, tva_rate: p.tva_rate,
-      stock: p.stock + reserved };
+      stock: availableStock(p) + reserved };
   });
   return { cart: { ...cart, lines }, changes, missing, checked: true };
 }

@@ -92,9 +92,9 @@ export function posRoutes(db) {
     const id = newId('p');
     tx(db, () => {
       run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
-        stock_alert, expiry_date, active, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        stock_alert, expiry_date, active, stock_tracked, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, stampNow(), nowIso());
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, fields.stock_tracked ? 1 : 0, stampNow(), nowIso());
       productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
     });
     res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));

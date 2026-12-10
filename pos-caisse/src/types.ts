@@ -84,6 +84,8 @@ export interface Product {
   expiry_date: string | null;
   active: boolean;
   updated_at: string;
+  /** false : stock non suivi (pain du jour, fait sur place), jamais en rupture. Absent d'un serveur plus ancien : suivi. */
+  stock_tracked?: boolean;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).

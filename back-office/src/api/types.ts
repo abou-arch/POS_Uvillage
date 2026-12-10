@@ -32,6 +32,8 @@ export interface Product {
   category_id: string | null; category_name: string | null; brand_id: string | null; brand_name: string | null
   price_ttc: number; cost_price: number | null; tva_rate: number; unit: Unit; image_url: string | null
   stock_alert: number; expiry_date: string | null; active: boolean; updated_at: string
+  /** false : stock non suivi (pain du jour), jamais en rupture ni décompté. */
+  stock_tracked: boolean
   stock_by_store: Record<string, number>; stock_total: number
   /** BreakLine : 'breakline' (venu de BreakLine), 'linked' (créé au POS et relié), null (caisse seulement). */
   source?: 'breakline' | 'linked' | null; breakline_id?: string | null

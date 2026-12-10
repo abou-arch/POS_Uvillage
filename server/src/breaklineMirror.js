@@ -73,6 +73,7 @@ function productRow(r) {
     unit: r.unit,
     stock: stockUnits(r.stock, r.unit),
     active: r.active === 1,
+    stock_tracked: r.stock_tracked !== 0,
     image_url: https(r.image_url),
     updated_at: r.updated_at,
   };

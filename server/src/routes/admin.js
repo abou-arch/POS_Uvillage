@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline } from '../breakline.js';
-import { customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
+import { customerBalance, isResponsible, moveStock, nextInternalBarcode, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
 import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
@@ -141,9 +141,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     const id = newId('p');
     tx(db, () => {
       run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
-        stock_alert, expiry_date, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        stock_alert, expiry_date, active, stock_tracked, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, stampNow());
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, fields.stock_tracked ? 1 : 0, stampNow());
       run(db, 'UPDATE products SET created_at = ? WHERE id = ?', nowIso(), id);
       productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
     });
@@ -159,7 +159,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       const managed = BREAKLINE_FIELDS.filter((k) => k in b && b[k] !== current[k]);
       if (managed.length) fail(409, 'BREAKLINE_MANAGED', 'Cet article se modifie dans BreakLine (nom, prix, catégorie, photo)', { fields: managed });
     }
-    const fields = productFields(db, { ...current, active: current.active === 1, ...req.body }, current.id);
+    const fields = productFields(db, { ...current, active: current.active === 1, stock_tracked: current.stock_tracked !== 0, ...req.body }, current.id);
     if (fields.unit === 'kg' && current.unit === 'unit') {
       const problem = toKgProblem(db, current);
       if (problem) fail(422, 'UNIT_CHANGE_REFUSED', problem);
@@ -169,9 +169,10 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       if (odd) fail(422, 'UNIT_CHANGE_REFUSED', 'Le stock de cet article n’est pas en pièces entières : corrigez-le avant de changer l’unité');
     }
     run(db, `UPDATE products SET code = ?, barcode = ?, name = ?, name_ar = ?, category_id = ?, brand_id = ?, price_ttc = ?, cost_price = ?,
-      tva_rate = ?, unit = ?, image_url = ?, stock_alert = ?, expiry_date = ?, active = ?, updated_at = ? WHERE id = ?`,
+      tva_rate = ?, unit = ?, image_url = ?, stock_alert = ?, expiry_date = ?, active = ?, stock_tracked = ?, updated_at = ? WHERE id = ?`,
     fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-    fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, stampNow(), current.id);
+    fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, fields.stock_tracked ? 1 : 0,
+    stampNow(), current.id);
     const stock = stockByProduct(db, req.user.store_ids, current.id).get(current.id) ?? {};
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });
@@ -904,10 +905,10 @@ export function productFields(db, b, exceptId = '') {
   const kept = exceptId ? get(db, 'SELECT barcode FROM products WHERE id = ?', exceptId)?.barcode ?? null : null;
   const scanned = normalizeBarcode(b.barcode);
   if (!scanned.ok && !(kept !== null && String(b.barcode).trim() === kept)) fail(400, 'INVALID_BARCODE', scanned.error);
-  const barcode = scanned.ok ? scanned.code : kept;
-  if (barcode && get(db, 'SELECT id FROM products WHERE barcode = ? AND id <> ? AND active = 1', barcode, exceptId)) {
-    fail(409, 'BARCODE_TAKEN', 'Code-barres déjà utilisé');
-  }
+  // Un code-barres = un article (index unique en base) ; sans code fabricant, un code interne « 29… » est attribué.
+  const barcode = (scanned.ok ? scanned.code : kept) || nextInternalBarcode(db);
+  const owner = get(db, 'SELECT id, code, name FROM products WHERE barcode = ? AND id <> ?', barcode, exceptId);
+  if (owner) fail(409, 'BARCODE_TAKEN', `Code-barres déjà utilisé par ${owner.code} ${owner.name}`, { product_id: owner.id, code: owner.code });
   const name = clean(b.name, 120);
   if (!name) fail(400, 'NAME_REQUIRED', 'Le nom est obligatoire');
   const optRef = (v, table, label) => {
@@ -929,6 +930,7 @@ export function productFields(db, b, exceptId = '') {
     code, barcode, name, name_ar: clean(b.name_ar, 120), category_id: optRef(b.category_id, 'categories', 'Catégorie'),
     brand_id: optRef(b.brand_id, 'brands', 'Marque'), price_ttc: b.price_ttc, cost_price: cost, tva_rate: b.tva_rate, unit: b.unit,
     image_url: image, stock_alert: b.stock_alert ?? 0, expiry_date: expiry, active: b.active === undefined ? true : bool(b.active),
+    stock_tracked: b.stock_tracked === undefined ? true : bool(b.stock_tracked),
   };
 }
 

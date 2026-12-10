@@ -62,8 +62,9 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct 
       {/* La clé change avec le filtre : les vignettes réapparaissent en cascade à chaque catégorie. */}
       <div className="grid" key={`${categoryId}|${brandId}`}>
         {visible.map((p) => {
-          const level = p.stock <= 0 ? 'out' : p.stock <= p.stock_alert ? 'low' : '';
-          const stock = formatQuantity(p.stock, p.unit); // au poids : en kg
+          const tracked = p.stock_tracked !== false;
+          const level = !tracked ? '' : p.stock <= 0 ? 'out' : p.stock <= p.stock_alert ? 'low' : '';
+          const stock = tracked ? formatQuantity(p.stock, p.unit) : 'Sans stock'; // au poids : en kg
           const category = p.category_id ? categoryById.get(p.category_id) : undefined;
           return (
             <button key={p.id} type="button" className={`tile ${level}`} title={p.code}

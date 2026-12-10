@@ -41,11 +41,26 @@ const textOf = (xml) => decode([...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/
 /** Index de colonne d'une référence de cellule : « A3 » → 0, « J3 » → 9, « AA1 » → 26. */
 export const columnOf = (ref) => [...ref.match(/^[A-Z]+/)[0]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 
-/** Lignes de la première feuille, chaque ligne un tableau de textes ('' pour une cellule vide). */
-export function readSheet(buf) {
+/** Chemin de la feuille nommée `name` dans l'archive (« xl/worksheets/sheet2.xml ») ; null si elle n'existe pas. */
+function sheetPath(files, name) {
+  const book = files.get('xl/workbook.xml')?.toString('utf8') ?? '';
+  const rels = files.get('xl/_rels/workbook.xml.rels')?.toString('utf8') ?? '';
+  for (const m of book.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    if (decode(m[1].match(/\bname="([^"]*)"/)?.[1] ?? '') !== name) continue;
+    const id = m[1].match(/\br:id="([^"]*)"/)?.[1];
+    const rel = [...rels.matchAll(/<Relationship\b([^>]*)\/?>/g)].find((r) => r[1].includes(`Id="${id}"`));
+    const target = rel?.[1].match(/\bTarget="([^"]*)"/)?.[1];
+    if (target) return target.startsWith('/') ? target.slice(1) : `xl/${target}`;
+  }
+  return null;
+}
+
+/** Lignes d'une feuille (la première, ou celle nommée `name`), chaque ligne un tableau de textes ('' pour une cellule vide). */
+export function readSheet(buf, name = null) {
   const files = unzip(buf);
-  const sheet = files.get('xl/worksheets/sheet1.xml');
-  if (!sheet) throw new Error('Feuille introuvable dans le .xlsx');
+  const path = name ? sheetPath(files, name) : 'xl/worksheets/sheet1.xml';
+  const sheet = path ? files.get(path) : null;
+  if (!sheet) throw new Error(name ? `Feuille « ${name} » introuvable dans le .xlsx` : 'Feuille introuvable dans le .xlsx');
   const shared = files.has('xl/sharedStrings.xml')
     ? [...files.get('xl/sharedStrings.xml').toString('utf8').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1]))
     : [];
