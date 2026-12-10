@@ -10,6 +10,7 @@ import {
 } from '../core.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
+import { receptionPosRoutes } from './receptions.js';
 import { newId } from './common.js';
 import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
@@ -580,6 +581,9 @@ export function posRoutes(db) {
     clean(b.closing_note), mismatch, JSON.stringify(recomputed), approvalWarning(db, b.approved_by, session.store_id), session.id);
     res.json({ id: session.id, status: 'closed', expected_mismatch: mismatch === 1 });
   });
+
+  // --- Arrivages saisis à la caisse (0.14) ----------------------------------------------------------------------
+  receptionPosRoutes(r, db);
 
   return r;
 }

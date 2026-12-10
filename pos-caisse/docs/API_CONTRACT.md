@@ -5,6 +5,12 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.14 (proposé le 10 décembre 2026)** : arrivage d'un fournisseur en l'absence du responsable du stock.
+  - §3 : `POST /api/receptions` et `GET /api/receptions` (tout utilisateur du magasin, caissier compris) : ce qui est rangé
+    en rayon entre en stock tout de suite, donc aussi sur BreakLine (miroir).
+  - §12 : `GET /api/admin/receptions`, `POST /api/admin/receptions/{id}/close`, `reception_ids` dans
+    `POST /api/admin/purchases` (seuls les écarts facture − arrivage bougent le stock), `receptions_open` dans les
+    signalements du tableau de bord.
 - **0.11 (approuvé le 8 décembre 2026)** : préparation de la beta « Supérette 2.0 ».
   - §2 et §3 : vente d'un article hors stock, réglage par magasin `allow_out_of_stock` (désactivé par défaut), dans la
     réponse du login et dans la nouvelle route `GET /api/stores/{store_id}/settings`, relue à chaque synchro.
@@ -266,6 +272,29 @@ Réglages du magasin que la caisse relit à chaque synchro (un changement fait a
 
 - `allow_out_of_stock` : voir §2.
 - Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN` ; magasin inconnu → `404 NOT_FOUND`.
+
+### `POST /api/receptions` (0.14, proposé)
+
+Arrivage d'un fournisseur saisi à la caisse quand le responsable du stock n'est pas là. Ouvert à tout utilisateur du
+magasin, caissier compris : sans cela, la marchandise rangée en rayon reste en rupture à la caisse et sur BreakLine.
+
+```json
+{ "id": "…uuid v4 de la caisse…", "store_id": "st_1", "supplier_name": "Centrale Laitière",
+  "note": null, "lines": [{ "product_id": "p_14", "quantity": 24 }, { "product_id": "p_20", "quantity": 2.5 }] }
+```
+
+- Le stock monte tout de suite (mouvement `receipt`, `ref_id` = l'arrivage) ; la caisse le relit à sa synchro suivante.
+- Numéro `ARR-000001` attribué par l'API. Idempotent par `id` : renvoyé tel quel avec `status: "duplicate"`, sans
+  recompter le stock.
+- 1 à 200 lignes, un article une seule fois ; quantité entière pour un article à la pièce, 3 décimales au kg, 1000 au
+  plus (`400 INVALID_QUANTITY`) ; article inconnu ou désactivé `422 PRODUCT_UNKNOWN` ; article sans suivi de stock
+  `422 STOCK_NOT_TRACKED`. Un article nouveau se crée d'abord (`POST /api/products`).
+- Réponse `201` : `{ reception, lines, status: "created" }`. `reception.status` : `open` (à rattacher), `linked`, `closed`.
+
+### `GET /api/receptions?store_id=st_1` (0.14, proposé)
+
+Arrivages du magasin des dernières 24 h (50 au plus), avec leurs lignes : la caisse les montre pour éviter de saisir
+deux fois la même livraison.
 
 ## 4. Clients
 
@@ -983,6 +1012,9 @@ Jours au format `AAAA-MM-JJ` (fuseau des réglages), jamais dans le futur (le le
 | `GET /api/admin/purchases?store_id&supplier_id&from&to&due&search` | Factures d'achat (numéro, référence du fournisseur, total, réglé, reste dû) et totaux de la sélection. |
 | `GET /api/admin/purchases/{id}` | Facture, lignes (article, quantité, prix d'achat unitaire, total), règlements. |
 | `POST /api/admin/purchases` | `{ id?, supplier_id, store_id, invoice_date, invoice_ref?, note?, lines: [{ product_id, quantity, unit_cost }], payment?: { amount, method, paid_on? } }`. Idempotent par `id` (UUID) : renvoyée telle quelle avec `status: "duplicate"`. Numéro `ACH-000001` attribué par l'API. Total d'une ligne = arrondi au centime de quantité × `unit_cost`. Tout ou rien : la marchandise entre en stock (mouvement `receipt` avec `ref_id` = la facture), un `unit_cost` > 0 devient le prix d'achat de l'article. Erreurs : `422 SUPPLIER_UNKNOWN`, `422 PRODUCT_UNKNOWN`, `400 INVALID_QUANTITY`, `422 PAYMENT_EXCEEDS_DUE`. |
+| `GET /api/admin/receptions?store_id&status` (0.14) | Arrivages saisis à la caisse, avec leurs lignes (article, quantité, prix d'achat connu). `status=open` (défaut) : tous ceux à rattacher, sans limite de date ; `linked`, `closed` ou `all` : sur la période `from`/`to`. |
+| `POST /api/admin/receptions/{id}/close` (0.14) | Clôture sans facture, `{ note }` obligatoire (`400 NOTE_REQUIRED`). Le stock ne bouge pas. Déjà rattaché ou clôturé : `409 RECEPTION_NOT_OPEN`. |
+| `POST /api/admin/purchases` avec `reception_ids` (0.14) | Jusqu'à 20 arrivages ouverts du même magasin (`422 RECEPTION_UNKNOWN`, `409 RECEPTION_NOT_OPEN`). Leur marchandise est déjà en stock : pour chaque article, seul l'écart quantité facturée − quantité reçue bouge le stock (mouvement `adjustment`) ; un article reçu mais absent de la facture en sort. Les arrivages passent à `linked` ; le détail de la facture les liste (`receptions`). |
 | `POST /api/admin/purchases/{id}/payments` | `{ id?, amount, method, paid_on?, note? }`. Idempotent par `id`. Jamais plus que le reste dû (`422 PAYMENT_EXCEEDS_DUE`, `details.due`). |
 | `GET /api/admin/expenses?store_id&category&from&to` | Dépenses, total, total par catégorie. |
 | `POST /api/admin/expenses` | `{ id?, store_id, category, amount, method, spent_on, note? }`, idempotent par `id`. `category` ∈ `rent`, `electricity`, `water`, `salaries`, `transport`, `supplies`, `maintenance`, `taxes`, `other` ; `other` exige une note (`400 NOTE_REQUIRED`). |

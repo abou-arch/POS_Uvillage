@@ -364,6 +364,29 @@ function migrate(db) {
   )`);
   // Stock non suivi (pain du jour, produits faits sur place) : jamais en rupture, aucun mouvement de stock.
   add('products', 'stock_tracked', 'INTEGER NOT NULL DEFAULT 1');
+  // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
+  // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
+  db.exec(`CREATE TABLE IF NOT EXISTS receptions (
+    id TEXT PRIMARY KEY,
+    number TEXT NOT NULL UNIQUE,
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    supplier_name TEXT,
+    note TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    purchase_id TEXT REFERENCES purchases(id),
+    closed_at TEXT,
+    closed_by TEXT,
+    closed_note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS receptions_open ON receptions(store_id, purchase_id, closed_at, created_at);
+  CREATE TABLE IF NOT EXISTS reception_lines (
+    reception_id TEXT NOT NULL REFERENCES receptions(id),
+    line INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES products(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    PRIMARY KEY (reception_id, line)
+  );`);
   // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.
   // Une base qui contient déjà des doublons garde l'ancien index ; ils sont listés pour être corrigés au back-office.
   db.exec("UPDATE products SET barcode = NULL WHERE barcode = ''");

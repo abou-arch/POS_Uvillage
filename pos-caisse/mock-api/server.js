@@ -525,6 +525,45 @@ app.post('/api/cash-sessions/:id/close', (req, res) => {
 // Pratique pour vérifier pendant le dev, hors contrat (comme GET /api/sales).
 app.get('/api/cash-sessions', (_req, res) => res.json([...cashSessions.values()]));
 app.get('/api/cash-movements', (_req, res) => res.json([...cashMovements.values()]));
+// Arrivage saisi à la caisse (contrat 0.14) : le stock monte tout de suite ; idempotent par id.
+const receptions = new Map();
+const receptionOut = (r) => ({ ...r, lines_count: r.lines.length });
+app.get('/api/receptions', (req, res) => {
+  const storeId = String(req.query.store_id ?? '');
+  if (!req.user.store_ids.includes(storeId)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const since = Date.now() - 86_400_000;
+  res.json([...receptions.values()].filter((r) => r.store_id === storeId && Date.parse(r.created_at) >= since).reverse().map(receptionOut));
+});
+app.post('/api/receptions', (req, res) => {
+  const b = req.body ?? {};
+  const known = receptions.get(b.id);
+  if (known) return res.json({ reception: receptionOut(known), lines: known.lines, status: 'duplicate' });
+  if (!UUID.test(b.id ?? '')) return err(res, 400, 'INVALID_DATA', 'id : UUID généré par la caisse');
+  if (!req.user.store_ids.includes(b.store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  if (!Array.isArray(b.lines) || b.lines.length === 0 || b.lines.length > 200) return err(res, 400, 'INVALID_DATA', 'Entre 1 et 200 lignes');
+  const lines = [];
+  for (const [i, l] of b.lines.entries()) {
+    const product = products.find((p) => p.id === l?.product_id && p.active);
+    if (!product) return err(res, 422, 'PRODUCT_UNKNOWN', 'Article inconnu ou désactivé');
+    const q = l.quantity;
+    if (typeof q !== 'number' || q <= 0 || q > 1000 || (product.unit === 'unit' && !Number.isInteger(q))) {
+      return err(res, 400, 'INVALID_QUANTITY', 'Quantité invalide');
+    }
+    lines.push({ line: i + 1, product_id: product.id, code: product.code, name: product.name, unit: product.unit, quantity: q, product });
+  }
+  for (const { product, quantity } of lines) {
+    product.stock_by_store[b.store_id] = round3((product.stock_by_store[b.store_id] ?? 0) + quantity);
+    product.updated_at = new Date().toISOString();
+  }
+  const reception = {
+    id: b.id, number: `ARR-${String(receptions.size + 1).padStart(6, '0')}`, store_id: b.store_id, supplier_name: b.supplier_name ?? null,
+    note: b.note ?? null, created_by_name: users.find((u) => u.id === req.user.id)?.name ?? req.user.id, created_at: new Date().toISOString(),
+    status: 'open', lines: lines.map(({ product: _p, ...l }) => l),
+  };
+  receptions.set(b.id, reception);
+  res.status(201).json({ reception: receptionOut(reception), lines: reception.lines, status: 'created' });
+});
+
 app.get('/api/refunds', (_req, res) => res.json([...refunds.values()]));
 
 // Sur ce poste seulement : ses tokens se fabriquent à la main (tok.u_1.x = administrateur) et elle sert les clients

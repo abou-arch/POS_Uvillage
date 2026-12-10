@@ -2,7 +2,7 @@
 // payer au fournisseur est suivi règlement par règlement.
 import { useMemo, useState } from 'react'
 import { api, ApiError, qs } from '../api/client'
-import { PAY_METHOD_LABELS, type PayMethod, type Product, type Purchase, type PurchaseDetail, type PurchaseList, type Supplier } from '../api/types'
+import { PAY_METHOD_LABELS, type PayMethod, type Product, type Purchase, type PurchaseDetail, type PurchaseList, type Reception, type ReceptionList, type Supplier } from '../api/types'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
@@ -20,11 +20,15 @@ export function PurchasesPage() {
   const [due, setDue] = useState(false)
   const [offset, setOffset] = useState(0)
   const [creating, setCreating] = useState(false)
+  const [linking, setLinking] = useState<Reception | null>(null) // arrivage de la caisse à rattacher à une facture
+  const [closing, setClosing] = useState<Reception | null>(null) // arrivage à clôturer sans facture
   const q = useDebounced(search)
   const range = periodRange(period, timeZone)
   const key = JSON.stringify([storeId, range, q, due, offset])
   const { data, error, loading, reload } = useLoad(
     () => api.get<PurchaseList>(`/admin/purchases${qs({ store_id: storeId, ...range, search: q, due, limit: PAGE_SIZE, offset })}`), key)
+  // Arrivages saisis à la caisse (contrat 0.14), quelle que soit leur date : tant qu'ils sont là, une facture manque.
+  const receptions = useLoad(() => api.get<ReceptionList>(`/admin/receptions${qs({ store_id: storeId, limit: 50 })}`), `receptions-${storeId}`)
 
   async function exportCsv() {
     const all = await api.get<PurchaseList>(`/admin/purchases${qs({ store_id: storeId, ...range, search: q, due, limit: 500 })}`)
@@ -38,6 +42,27 @@ export function PurchasesPage() {
         <Button icon="download" disabled={!data?.count} onClick={exportCsv}>Exporter</Button>
         <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvelle facture</Button>
       </>} />
+      {receptions.data && receptions.data.total > 0 && (
+        <Panel title={`Arrivages saisis à la caisse, à rattacher (${receptions.data.total})`}>
+          <p className="muted small">
+            La marchandise est déjà en stock (caisse et BreakLine). Rattachez chaque arrivage à la facture du fournisseur :
+            seuls les écarts que vous saisissez bougent le stock.
+          </p>
+          <ul className="list">
+            {receptions.data.rows.map((r) => (
+              <li key={r.id}>
+                <Icon name="box" />
+                <span className="grow"><strong>{r.number}</strong> · {formatDateTime(r.created_at, timeZone)} · {r.created_by_name}
+                  {r.supplier_name ? ` · ${r.supplier_name}` : ''}
+                  <span className="sub muted small">{r.lines.map((l) => `${l.name} × ${formatQuantity(l.quantity, l.unit)}`).join(' · ')}</span>
+                </span>
+                <Button small icon="plus" variant="primary" onClick={() => setLinking(r)}>Rattacher à une facture</Button>
+                <Button small onClick={() => setClosing(r)}>Sans facture</Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       <PeriodPicker />
       <div className="toolbar">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setOffset(0) }} placeholder="N° de facture, référence ou fournisseur" />
@@ -69,6 +94,8 @@ export function PurchasesPage() {
         )}
       </Panel>
       {creating && <PurchaseForm onClose={() => setCreating(false)} onSaved={(id) => { setCreating(false); go(`/achats/${id}`) }} />}
+      {linking && <PurchaseForm reception={linking} onClose={() => setLinking(null)} onSaved={(id) => { setLinking(null); go(`/achats/${id}`) }} />}
+      {closing && <CloseReceptionForm reception={closing} onClose={() => setClosing(null)} onSaved={() => { setClosing(null); receptions.reload() }} />}
     </>
   )
 }
@@ -135,25 +162,37 @@ export function PurchasePage({ id }: { id: string }) {
           </ul>
         )}
       </Panel>
-      <p className="muted small">Saisie par {p.created_by_name ?? '—'} le {formatDateTime(p.created_at, timeZone)}. La marchandise est entrée en stock à l’enregistrement.</p>
+      <p className="muted small">
+        Saisie par {p.created_by_name ?? '—'} le {formatDateTime(p.created_at, timeZone)}.{' '}
+        {data.receptions && data.receptions.length > 0
+          ? `Marchandise déjà entrée en stock à la caisse (${data.receptions.map((r) => r.number).join(', ')}) : seuls les écarts ont bougé le stock.`
+          : 'La marchandise est entrée en stock à l’enregistrement.'}
+      </p>
       {paying && <PaymentForm purchase={p} onClose={() => setPaying(false)} onSaved={() => { setPaying(false); reload() }} />}
     </>
   )
 }
 
-interface Line { product: Product; quantity: string; cost: string }
+interface Line { product: Product; quantity: string; cost: string; received?: number }
 
 /** Nouvelle facture : fournisseur, magasin, articles reçus, premier règlement facultatif. Idempotente (id fixé à l'ouverture). */
-export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: string; onClose: () => void; onSaved: (id: string) => void }) {
+export function PurchaseForm({ supplierId, reception, onClose, onSaved }: {
+  supplierId?: string
+  /** Arrivage saisi à la caisse (0.14) : magasin et lignes repris, déjà en stock. */
+  reception?: Reception
+  onClose: () => void
+  onSaved: (id: string) => void
+}) {
   const { me, storeId, timeZone, notify } = useApp()
   const [purchaseId] = useState(() => crypto.randomUUID())
   const [supplier, setSupplier] = useState(supplierId ?? '')
-  const [store, setStore] = useState(storeId || me.stores[0]?.id || '')
+  const [store, setStore] = useState(reception?.store_id ?? (storeId || me.stores[0]?.id || ''))
   const [today] = useState(() => dayIn(new Date(), timeZone))
   const [date, setDate] = useState(today)
   const [ref, setRef] = useState('')
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<Line[]>([])
+  const [prefilled, setPrefilled] = useState(false)
   const [search, setSearch] = useState('')
   const [paid, setPaid] = useState('')
   const [method, setMethod] = useState<PayMethod>('cash')
@@ -167,6 +206,20 @@ export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: st
     return products.data.filter((p) => !lines.some((l) => l.product.id === p.id)
       && (p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || (p.barcode ?? '') === q)).slice(0, 8)
   }, [search, products.data, lines])
+
+  // Arrivage : ses lignes sont reprises dès que le catalogue est chargé, quantité de la caisse et dernier prix d'achat.
+  // Mise à jour pendant le rendu (et non dans un effet) : React recalcule tout de suite, sans rendu intermédiaire vide.
+  if (reception && !prefilled && products.data && suppliers.data) {
+    const byId = new Map(products.data.map((p) => [p.id, p]))
+    setLines(reception.lines.flatMap((l) => {
+      const product = byId.get(l.product_id)
+      return product ? [{ product, quantity: String(l.quantity).replace('.', ','), cost: product.cost_price ? centsToInput(product.cost_price) : '', received: l.quantity }] : []
+    }))
+    const named = reception.supplier_name?.toLowerCase()
+    const known = named ? suppliers.data.find((s) => s.name.toLowerCase() === named) : undefined
+    if (known && !supplier) setSupplier(known.id)
+    setPrefilled(true)
+  }
 
   const parsed = lines.map((l) => ({ quantity: parseQuantity(l.quantity, l.product.unit), unitCost: parseMad(l.cost) }))
   const total = purchaseTotal(parsed)
@@ -190,9 +243,12 @@ export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: st
       await api.post<PurchaseDetail>('/admin/purchases', {
         id: purchaseId, supplier_id: supplier, store_id: store, invoice_date: date, invoice_ref: ref.trim() || null, note: note.trim() || null,
         lines: lines.map((l, i) => ({ product_id: l.product.id, quantity: parsed[i].quantity, unit_cost: parsed[i].unitCost })),
+        ...(reception ? { reception_ids: [reception.id] } : {}),
         ...(paidCents ? { payment: { amount: paidCents, method } } : {}),
       })
-      notify(`Facture enregistrée. Stock mis à jour pour ${plural(lines.length, 'article')}.`)
+      notify(reception
+        ? `Facture enregistrée et rattachée à l’arrivage ${reception.number}.`
+        : `Facture enregistrée. Stock mis à jour pour ${plural(lines.length, 'article')}.`)
       onSaved(purchaseId)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Enregistrement impossible.')
@@ -202,11 +258,17 @@ export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: st
   }
 
   return (
-    <Modal wide title="Nouvelle facture d’achat" onClose={onClose} footer={<>
+    <Modal wide title={reception ? `Facture de l’arrivage ${reception.number}` : 'Nouvelle facture d’achat'} onClose={onClose} footer={<>
       <span className="grow muted">Total <strong>{total === null ? '—' : formatMad(total)}</strong>{due !== null && total ? ` · reste dû ${formatMad(due)}` : ''}</span>
       <Button onClick={onClose}>Annuler</Button>
       <Button variant="primary" icon="check" busy={busy} disabled={invalid} onClick={submit}>Enregistrer</Button>
     </>}>
+      {reception && (
+        <p className="notice"><Icon name="info" />
+          Saisi à la caisse par {reception.created_by_name}{reception.supplier_name ? ` (fournisseur indiqué : ${reception.supplier_name})` : ''}.
+          Ces quantités sont déjà en stock : corrigez-les seulement si la facture dit autre chose, l’écart sera ajusté.
+        </p>
+      )}
       <div className="form">
         <Field label="Fournisseur" hint={suppliers.data && suppliers.data.length === 0 ? 'Créez d’abord un fournisseur.' : undefined}>
           <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
@@ -215,7 +277,7 @@ export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: st
           </select>
         </Field>
         <Field label="Magasin (reçoit le stock)">
-          <select value={store} onChange={(e) => setStore(e.target.value)}>{me.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <select value={store} disabled={!!reception} onChange={(e) => setStore(e.target.value)}>{me.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </Field>
         <Field label="Date de la facture" error={dateOk ? null : 'Date invalide ou future'}>
           <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
@@ -243,11 +305,15 @@ export function PurchaseForm({ supplierId, onClose, onSaved }: { supplierId?: st
                 <tr key={l.product.id}>
                   <td>{l.product.name}<span className="sub">{l.product.code} · {l.product.unit === 'kg' ? 'kg, 3 décimales' : 'pièces'}</span></td>
                   <td><input value={l.quantity} inputMode="decimal" aria-label="Quantité" aria-invalid={!!l.quantity && parsed[i].quantity === null}
-                    onChange={(e) => update(i, { quantity: e.target.value })} /></td>
+                    onChange={(e) => update(i, { quantity: e.target.value })} />
+                    {l.received !== undefined && parsed[i].quantity !== l.received && (
+                      <span className="sub"><Badge tone="amber">caisse : {formatQuantity(l.received, l.product.unit)}</Badge></span>
+                    )}</td>
                   <td><input value={l.cost} inputMode="decimal" aria-label="Prix d’achat" aria-invalid={!!l.cost && parsed[i].unitCost === null}
                     onChange={(e) => update(i, { cost: e.target.value })} placeholder="0,00" /></td>
                   <td className="num">{parsed[i].quantity !== null && parsed[i].unitCost !== null ? formatMad(lineTotal(parsed[i].quantity!, parsed[i].unitCost!)) : '—'}</td>
-                  <td><Button small variant="ghost" icon="trash" title="Retirer" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} /></td>
+                  <td><Button small variant="ghost" icon="trash" title={l.received !== undefined ? 'Retirer (sort du stock : pas sur la facture)' : 'Retirer'}
+                    onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} /></td>
                 </tr>
               ))}
             </tbody>
@@ -318,6 +384,40 @@ function PaymentForm({ purchase, onClose, onSaved }: { purchase: Purchase; onClo
         <Field label="Note (facultatif)"><input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="N° de chèque, virement…" /></Field>
         <div className="form-actions"><Button small onClick={() => setAmount(centsToInput(purchase.due))}>Tout le reste dû</Button></div>
       </div>
+      {error && <p className="alert"><Icon name="alert" />{error}</p>}
+    </Modal>
+  )
+}
+
+/** Arrivage clôturé sans facture (bon de livraison seul, facture en fin de mois…) : motif obligatoire, stock inchangé. */
+function CloseReceptionForm({ reception, onClose, onSaved }: { reception: Reception; onClose: () => void; onSaved: () => void }) {
+  const { notify } = useApp()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function submit() {
+    if (!note.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.post(`/admin/receptions/${encodeURIComponent(reception.id)}/close`, { note: note.trim() })
+      notify(`Arrivage ${reception.number} clôturé sans facture.`)
+      onSaved()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Enregistrement impossible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={`Clôturer ${reception.number} sans facture`} onClose={onClose} footer={<>
+      <Button onClick={onClose}>Annuler</Button>
+      <Button variant="primary" icon="check" busy={busy} disabled={!note.trim()} onClick={submit}>Clôturer</Button>
+    </>}>
+      <p className="muted small">Le stock ne bouge pas. Une quantité fausse se corrige à part, par un ajustement de stock motivé.</p>
+      <Field label="Motif (obligatoire)" wide>
+        <input autoFocus value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Ex. : bon de livraison seul, facture en fin de mois" />
+      </Field>
       {error && <p className="alert"><Icon name="alert" />{error}</p>}
     </Modal>
   )

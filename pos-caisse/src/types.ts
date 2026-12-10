@@ -289,3 +289,27 @@ export interface SaleLookup {
   customer: { id: string; name: string } | null;
   refunds: Refund[];
 }
+
+/** Ligne d'un arrivage enregistré (contrat 0.14). */
+export interface ReceptionLineSaved {
+  line: number;
+  product_id: string;
+  code: string;
+  name: string;
+  unit: Unit;
+  quantity: number;
+}
+
+/** Arrivage saisi à la caisse (contrat 0.14) : à rattacher par un responsable à la facture du fournisseur. */
+export interface Reception {
+  id: string;
+  number: string;
+  store_id: string;
+  supplier_name: string | null;
+  note: string | null;
+  created_by_name: string;
+  created_at: string;
+  status: 'open' | 'linked' | 'closed';
+  lines_count: number;
+  lines?: ReceptionLineSaved[];
+}

@@ -15,6 +15,7 @@ import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
 import { customerFields, expectedByMethod, publicSession } from './pos.js';
 import { inventoryRoutes } from './inventories.js';
 import { overview, purchaseRoutes } from './purchases.js';
+import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
 
 const bool = (v) => v === true || v === 1;
@@ -73,6 +74,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11).
         out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
           AND resolved_at IS NULL`, ...storeIds).n,
+        // Arrivages saisis à la caisse, pas encore rattachés à une facture (contrat 0.14).
+        receptions_open: get(db, `SELECT COUNT(*) AS n FROM receptions WHERE store_id IN (${inList(storeIds)})
+          AND purchase_id IS NULL AND closed_at IS NULL`, ...storeIds).n,
       },
       customers_due: { count: debtors.length, total: debtors.reduce((n, c) => n + c.balance, 0), top: debtors.slice(0, 5) },
       overview: overview(db, { storeIds, from, to, timeZone: tz, year: req.query.year }),
@@ -517,6 +521,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
   // --- Fournisseurs, factures d'achat, dépenses (routes/purchases.js) -------------------------------------------
 
   purchaseRoutes(r, db);
+  receptionAdminRoutes(r, db);
   inventoryRoutes(r, db);
 
   // --- Utilisateurs (administrateur) ---------------------------------------------------------------------------

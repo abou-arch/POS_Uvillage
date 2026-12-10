@@ -169,7 +169,7 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number }
   customers_due: { count: number; total: number; top: Customer[] }
   overview: Overview
 }
@@ -208,7 +208,21 @@ export interface PurchaseLine { line: number; product_id: string; code: string; 
 export interface SupplierPayment {
   id: string; purchase_id: string; method: PayMethod; amount: number; paid_on: string; note: string | null; user_name: string | null; created_at: string
 }
-export interface PurchaseDetail { purchase: Purchase; lines: PurchaseLine[]; payments: SupplierPayment[] }
+export interface PurchaseDetail {
+  purchase: Purchase; lines: PurchaseLine[]; payments: SupplierPayment[]
+  /** Arrivages saisis à la caisse rattachés à cette facture (contrat 0.14). */
+  receptions?: { id: string; number: string; created_at: string }[]
+}
+
+/** Arrivage saisi à la caisse en l'absence du responsable du stock (contrat 0.14) : déjà entré en stock. */
+export interface Reception {
+  id: string; number: string; store_id: string; store_name: string; supplier_name: string | null; note: string | null
+  created_by_name: string; created_at: string; status: 'open' | 'linked' | 'closed'; purchase_id: string | null
+  purchase_number: string | null; closed_at: string | null; closed_by_name: string | null; closed_note: string | null
+  lines_count: number
+  lines: { line: number; product_id: string; code: string; name: string; unit: 'unit' | 'kg'; quantity: number; cost_price: number | null }[]
+}
+export interface ReceptionList { total: number; rows: Reception[] }
 export interface PurchaseList { count: number; total: number; paid: number; due: number; items: Purchase[] }
 export interface SupplierDetail { supplier: Supplier; purchases: Purchase[] }
 

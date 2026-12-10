@@ -1,9 +1,10 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
   Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer,
-  CustomerPayment, Product, Refund, Sale, SaleLookup, StoreSettings,
+  CustomerPayment, Product, Reception, ReceptionLineSaved, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
+import type { ReceptionBody } from '../state/reception';
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api';
 const TIMEOUT_MS = 10_000; // la caisse ne doit pas rester bloquée quand le réseau ne répond plus
@@ -102,6 +103,13 @@ export const api = {
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
   /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
   storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
+  /** Arrivages du magasin des dernières 24 h (contrat 0.14) : montrés pour ne pas saisir deux fois une livraison. */
+  receptions: (storeId: string) => request<Reception[]>(`/receptions?store_id=${encodeURIComponent(storeId)}`),
+  /** Arrivage saisi à la caisse (0.14) : le stock monte tout de suite. Idempotent par id. */
+  createReception: (body: ReceptionBody) =>
+    request<{ reception: Reception; lines: ReceptionLineSaved[]; status: 'created' | 'duplicate' }>(
+      '/receptions', { method: 'POST', body: JSON.stringify(body) },
+    ),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>
     request<Customer>('/customers', { method: 'POST', body: JSON.stringify(c) }),

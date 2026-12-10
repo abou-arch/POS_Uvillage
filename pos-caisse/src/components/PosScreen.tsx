@@ -46,6 +46,7 @@ import { CloseSessionModal } from './CloseSessionModal';
 import { HeldListModal } from './HeldListModal';
 import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
+import { ReceptionModal } from './ReceptionModal';
 import { ProductGrid } from './ProductGrid';
 import { SessionModal } from './SessionModal';
 import { PrintSheet } from './Ticket';
@@ -77,6 +78,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [cart, dispatch] = useReducer(cartReducer, emptyCart);
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [showHeld, setShowHeld] = useState(false);
+  const [receiving, setReceiving] = useState(false); // arrivage d'un fournisseur (contrat 0.14)
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [refunding, setRefunding] = useState<string | null>(null); // numéro du ticket à retourner ('' : à taper)
@@ -502,6 +504,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           aria-label="Session de caisse : entrées et sorties d’espèces, rapport X, clôture" title="Entrée / sortie d’espèces, rapport X, clôture">
           <Icon name="cash" size={18} /><span className="label">Session</span>
         </button>
+        <button className="held-button" onClick={() => setReceiving(true)} aria-label="Arrivage d’un fournisseur : mettre le stock à jour"
+          title="Arrivage d’un fournisseur : les articles rangés en rayon entrent en stock (caisse et BreakLine)">
+          <Icon name="box" size={18} /><span className="label">Arrivage</span>
+        </button>
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
@@ -573,6 +579,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
             document.getElementById('scan')?.focus(); // la douchette reste prête après un clic sur une tuile
           }} />
       </main>
+      {receiving && (
+        <ReceptionModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules}
+          online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setReceiving(false)} />
+      )}
       {creatingProduct && (
         <NewProductModal storeId={session.storeId} categories={categories} initialBarcode={creatingProduct.barcode}
           online={sync.connection !== 'offline'}
