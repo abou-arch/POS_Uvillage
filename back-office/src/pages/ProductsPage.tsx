@@ -380,10 +380,10 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
       <Button type="submit" form="product-form" variant="primary" icon="check" busy={busy} disabled={invalid}>Enregistrer</Button>
     </>}>
       <form id="product-form" className="form" onSubmit={submit}>
-        <Field label="Code article"><input value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" /></Field>
+        <Field label="Code article"><input data-scan="code" value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" /></Field>
         <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN (clé de contrôle vérifiée) ou QR code. Vide : un code interne 29… est attribué.'}
           error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide (3 à 128 caractères, sans accent)' : null}>
-          <input value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />
+          <input data-scan="code" value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />
         </Field>
         <Field label="Nom (français)" hint={managedHint} wide><input value={f.name} maxLength={120} required disabled={managed} onChange={(e) => set('name')(e.target.value)} /></Field>
         <Field label="Nom (arabe, facultatif)" wide><input dir="rtl" value={f.name_ar} maxLength={120} onChange={(e) => set('name_ar')(e.target.value)} /></Field>

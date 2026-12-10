@@ -130,7 +130,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         <form className="scan" onSubmit={scan}>
           <div className="field">
             <Icon name="barcode" />
-            <input id="scan" ref={scanRef} autoFocus autoComplete="off" onInput={() => { setScanError(null); setUnknownCode(null); }}
+            <input id="scan" ref={scanRef} autoFocus autoComplete="off" data-scan="manual" onInput={() => { setScanError(null); setUnknownCode(null); }}
               onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, performance.now())}
               placeholder="Scanner ou taper un code, un nom" title="Scanner un code-barres, ou taper un code ou un nom (Ctrl+Maj+S)" aria-label="Scanner ou rechercher un article" />
             <kbd>Ctrl+Maj+S</kbd>

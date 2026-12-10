@@ -42,7 +42,7 @@ export function AttachBarcodeModal({ code, storeId, products, online, onAttached
       <p className="muted">Choisissez l’article qui porte ce code. Les articles sans code-barres sont en premier.</p>
       <label>
         <span>Nom ou code de l’article</span>
-        <input data-autofocus autoComplete="off" value={query} placeholder="ex. pain, IT0042" onChange={(e) => setQuery(e.target.value)} />
+        <input data-autofocus data-scan="search" autoComplete="off" value={query} placeholder="ex. pain, IT0042" onChange={(e) => setQuery(e.target.value)} />
       </label>
       {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne.</p>}
       {failure && <p className="alert" role="alert"><Icon name="alert" size={18} />{failure}</p>}

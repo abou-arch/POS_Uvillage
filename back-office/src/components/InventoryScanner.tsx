@@ -96,7 +96,7 @@ export function InventoryScanner({ inventoryId, rows, onCounted }: {
     <section className="scanner" aria-label="Comptage à la douchette">
       <form className="scanner-bar" onSubmit={onScan}>
         <span className="scanner-icon"><Icon name="scan" size={22} /></span>
-        <input ref={input} autoFocus value={code} onChange={(e) => setCode(e.target.value)}
+        <input ref={input} autoFocus data-scan="code" value={code} onChange={(e) => setCode(e.target.value)}
           placeholder="Scannez un article (ou tapez son code-barres puis Entrée)" aria-label="Code-barres scanné" autoComplete="off" />
         <label className="scanner-qty">
           <span>× par scan</span>
