@@ -207,8 +207,11 @@ describe('fonctions pures', () => {
     assert.equal(barcodeRules([]).length, 0);
   });
 
-  test('jour local : une vente à 23h30 UTC compte le lendemain à Casablanca (UTC+1)', () => {
-    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'Africa/Casablanca'), { day: '2026-11-13', hour: 0 });
+  // Fuseau à décalage fixe : le résultat ne dépend pas de la version des données horaires (tzdata 2026 met
+  // Africa/Casablanca à UTC+0, ce qui faisait échouer ce test sans que le code soit en cause).
+  test('jour local : une vente à 23h30 UTC compte le lendemain dans un fuseau UTC+1', () => {
+    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'Etc/GMT-1'), { day: '2026-11-13', hour: 0 });
+    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'UTC'), { day: '2026-11-12', hour: 23 });
   });
 
   test('rapport : retours déduits par taux et par article, annulées à part', () => {
