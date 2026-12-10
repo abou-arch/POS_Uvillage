@@ -29,6 +29,6 @@ describe('nouvel article créé à la caisse (contrat 0.9)', () => {
     const r = buildProduct(form({ name: 'Nutella', price: '32,5' }), 'st_1', { imageUrl: 'https://images.openfoodfacts.org/x.jpg', online: true });
     expect(r.ok && r.product).toMatchObject({ image_url: 'https://images.openfoodfacts.org/x.jpg', is_online: true });
     const kg = buildProduct(form({ name: 'Olives', price: '25', unit: 'kg' }), 'st_1', { online: true });
-    expect(kg.ok && kg.product.is_online).toBe(false);
+    expect(kg.ok && kg.product.is_online).toBe(true); // au poids : commandable en ligne aussi
   });
 });

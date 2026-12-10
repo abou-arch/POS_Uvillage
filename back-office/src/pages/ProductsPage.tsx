@@ -11,7 +11,7 @@ import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 
-type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice'
+type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg'
 
 /** Code-barres accepté (EAN, QR code, code maison) ; la clé de contrôle d'un EAN est vérifiée par le serveur. */
 const barcodeShape = (v: string) => /^[\x21-\x7E]{3,128}$/.test(v.replace(/\s+/g, ''))
@@ -45,7 +45,7 @@ export function ProductsPage() {
   const [bulk, setBulk] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
   const q = useDebounced(search)
-  const apiStatus = status === 'low' ? 'active' : status === 'noprice' ? 'all' : status
+  const apiStatus = status === 'low' || status === 'kg' ? 'active' : status === 'noprice' ? 'all' : status
   const { data, error, loading, reload } = useLoad(
     () => api.get<Product[]>(`/admin/products${qs({ search: q, status: apiStatus, category_id: category })}`),
     JSON.stringify([q, apiStatus, category]),
@@ -53,7 +53,8 @@ export function ProductsPage() {
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
   const stockOf = (p: Product) => (storeId ? p.stock_by_store[storeId] ?? 0 : p.stock_total)
   const alertOf = (p: Product) => (storeId ? p.stock_alert : p.stock_alert * me.stores.length)
-  const rows = (data ?? []).filter((p) => (status !== 'low' || stockOf(p) <= alertOf(p)) && (status !== 'noprice' || p.price_ttc === 0))
+  const rows = (data ?? []).filter((p) => (status !== 'low' || stockOf(p) <= alertOf(p)) && (status !== 'noprice' || p.price_ttc === 0)
+    && (status !== 'kg' || p.unit === 'kg'))
   const page = rows.slice(offset, offset + PAGE_SIZE)
   const allOnPage = page.length > 0 && page.every((p) => selected.has(p.id))
   const filterBy = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setOffset(0); setSelected(new Set()) }
@@ -105,7 +106,7 @@ export function ProductsPage() {
           {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <div className="chips">
-          {([['active', 'Actifs'], ['low', 'Stock bas'], ['noprice', 'Sans prix (0 DH)'], ['inactive', 'Inactifs'], ['all', 'Tous']] as const).map(([s, label]) => (
+          {([['active', 'Actifs'], ['kg', 'Au poids (kg)'], ['low', 'Stock bas'], ['noprice', 'Sans prix (0 DH)'], ['inactive', 'Inactifs'], ['all', 'Tous']] as const).map(([s, label]) => (
             <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => filterBy(setStatus)(s)}>{label}</button>
           ))}
         </div>

@@ -169,10 +169,9 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
         )}
         {breaklineEnabled && (
           <label className="check">
-            <input type="checkbox" checked={form.unit === 'unit' && publish} disabled={form.unit !== 'unit'}
-              onChange={(e) => setPublish(e.target.checked)} />
+            <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />
             Proposer aussi en précommande (BreakLine)
-            {form.unit !== 'unit' && <small>(article au poids : vendu à la caisse seulement)</small>}
+            {form.unit === 'kg' && <small>(au poids : le client commande, le prix final est fixé à la pesée)</small>}
           </label>
         )}
         {failure && <p className="alert" role="alert"><Icon name="alert" size={18} />{failure}</p>}

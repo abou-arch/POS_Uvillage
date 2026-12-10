@@ -45,6 +45,7 @@ export function buildProduct(
     store_id: storeId, name, price_ttc: price, barcode: scanned.code, category_id: form.categoryId || null, unit: form.unit, tva_rate: NEW_PRODUCT_TVA,
   };
   if (extras.imageUrl) product.image_url = extras.imageUrl;
-  if (extras.online !== undefined) product.is_online = form.unit === 'unit' && extras.online; // un article au poids reste à la caisse
+  // Article au poids compris : il reste commandable en ligne, le prix final est fixé à la pesée (décision du 9/12/2026).
+  if (extras.online !== undefined) product.is_online = extras.online;
   return { ok: true, product };
 }
