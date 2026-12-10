@@ -2,7 +2,7 @@
 // code article (6111245001234.jpg, IT0001.png), déjà réduits (1 000 px environ). Même règle que le back-office.
 //   node src/importPhotos.js <dossier> [--replace]
 // Sans --replace, un article qui a déjà une photo la garde. Dans le conteneur Docker :
-//   docker exec pos-uvillage node server/src/importPhotos.js /app/server/data/import-photos
+//   docker exec pos-uvillage node src/importPhotos.js /app/server/data/import-photos
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
