@@ -1,0 +1,10 @@
+# Sauvegarde POS + BreakLine sur le VPS Docker (sauvegarde-vps.sh), déclenchée par uvillage-sauvegarde.timer.
+# Copier avec le timer dans /etc/systemd/system/, puis : systemctl daemon-reload && systemctl enable --now uvillage-sauvegarde.timer
+[Unit]
+Description=Sauvegarde du POS et de BreakLine
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/uvillage/POS_Uvillage/server/deploy/sauvegarde-vps.sh

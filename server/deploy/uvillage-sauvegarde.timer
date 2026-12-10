@@ -1,0 +1,11 @@
+# Chaque nuit à 3 h 30, heure du Maroc (magasin fermé) ; rattrapée au démarrage si le VPS était éteint.
+[Unit]
+Description=Sauvegarde quotidienne du POS et de BreakLine
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Africa/Casablanca
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
