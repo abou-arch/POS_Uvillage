@@ -31,12 +31,13 @@ systemctl start uvillage-sauvegarde.service
 cd /opt/uvillage/POS_Uvillage && git pull --ff-only && cd server/deploy && docker compose up -d --build
 ```
 
-**Mettre à jour BreakLine** (dépôt privé : le code part du PC qui a la branche Abou ; les migrations passent au
-démarrage du backend) :
+**Mettre à jour BreakLine à la main** (normalement inutile : suivi automatique comme le POS. `/opt/uvillage/BreakLine`
+est un dépôt git lu avec la clé de lecture seule `/root/.ssh/breakline_deploy`, déclarée en Deploy key du dépôt privé ;
+les migrations passent au démarrage du backend) :
 
 ```bash
-git archive --format=tar Abou | ssh root@189.105.59.107 'tar -x -C /opt/uvillage/BreakLine'
-ssh root@189.105.59.107 'systemctl start uvillage-sauvegarde.service && cd /opt/uvillage/BreakLine/deploy && docker compose up -d --build'
+systemctl start uvillage-sauvegarde.service
+cd /opt/uvillage/BreakLine && git pull --ff-only && cd deploy && docker compose up -d --build
 ```
 
 **Sauvegardes** : `uvillage-sauvegarde.timer` lance `server/deploy/sauvegarde-vps.sh` chaque nuit à 3 h 30 (heure du

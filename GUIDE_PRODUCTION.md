@@ -226,12 +226,13 @@ rm /opt/uvillage/PAUSE-DEPLOIEMENT                        # reprendre
 comme une nouvelle version. Éviter `git push --force` : le VPS refuse une branche réécrite (il faut alors le faire à
 la main, § 5.2).
 
-**BreakLine** : le déploiement automatique a besoin que le VPS puisse lire le dépôt **privé** d'Esaie. Une clé de
-lecture a été créée sur le VPS ; il reste à l'**autoriser sur GitHub** (une fois, par le propriétaire du dépôt) :
-GitHub → `Esaiejosue00/BreakLine` → **Settings → Deploy keys → Add deploy key**, titre « VPS Uvillage (lecture) »,
-coller la ligne affichée par `cat /root/.ssh/breakline_deploy.pub`, **ne pas** cocher « Allow write access ».
-Puis prévenir Claude (ou suivre DEPLOIEMENT_VPS.md) pour transformer le dossier en dépôt suivi. D'ici là, BreakLine
-se met à jour à la main (§ 5.2).
+**BreakLine** : suivi automatiquement depuis le 10/12/2026. Le VPS lit le dépôt **privé** d'Esaie avec une clé de
+lecture seule (`/root/.ssh/breakline_deploy`, autorisée dans GitHub → `Esaiejosue00/BreakLine` → Settings → Deploy
+keys ; `/opt/uvillage/BreakLine` est un dépôt git qui suit `origin/Abou`). Si cette clé est retirée de GitHub, le
+journal affiche « BreakLine : GitHub injoignable ».
+
+**Seule la branche `Abou` part en ligne.** Ce qu'Esaie pousse sur `main`, `test` ou `esaie` n'arrive sur le serveur
+qu'une fois fusionné dans `Abou` (ex. la photo des produits, restée sur `test`, fusionnée le 10/12).
 
 ### 5.2 À la main
 
@@ -239,9 +240,8 @@ se met à jour à la main (§ 5.2).
 # POS
 systemctl start uvillage-sauvegarde.service
 cd /opt/uvillage/POS_Uvillage && git pull --ff-only && cd server/deploy && docker compose up -d --build
-# BreakLine (tant que le dossier n'est pas un dépôt git : depuis le PC qui a la branche Abou)
-git archive --format=tar Abou | ssh root@189.105.59.107 "tar -x -C /opt/uvillage/BreakLine"
-ssh root@189.105.59.107 "cd /opt/uvillage/BreakLine/deploy && docker compose up -d --build"
+# BreakLine
+cd /opt/uvillage/BreakLine && git pull --ff-only && cd deploy && docker compose up -d --build
 ```
 
 ---
