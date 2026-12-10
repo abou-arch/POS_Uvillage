@@ -1,5 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
+import { matchesSearch, scannedCode } from '../lib/gridSearch';
 import { formatQuantity, unitPrice } from '../lib/units';
 import type { Brand, Category, Product } from '../types';
 import { Icon } from './ui';
@@ -10,6 +11,7 @@ interface Props {
   brands: Brand[];
   onAdd: (p: Product) => void;
   onNewProduct: () => void; // article absent du catalogue : le créer depuis la caisse
+  onScanCode: (code: string) => void; // code scanné dans la recherche + Entrée : traité comme au champ de scan
 }
 
 // Une teinte par catégorie (variable CSS --hue) : les familles d'articles se repèrent d'un coup d'œil.
@@ -18,7 +20,7 @@ const hueStyle = (categoryId: string | null) => {
   return hue === null ? undefined : ({ '--hue': hue } as CSSProperties);
 };
 
-export function ProductGrid({ products, categories, brands, onAdd, onNewProduct }: Props) {
+export function ProductGrid({ products, categories, brands, onAdd, onNewProduct, onScanCode }: Props) {
   const [categoryId, setCategoryId] = useState('');
   const [brandId, setBrandId] = useState('');
   const [query, setQuery] = useState('');
@@ -30,17 +32,23 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct 
       p.active &&
       (!categoryId || p.category_id === categoryId) &&
       (!brandId || p.brand_id === brandId) &&
-      (!q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)));
+      matchesSearch(p, q));
   }, [products, categoryId, brandId, query]);
 
   return (
     <section className="panel grid-panel">
       <div className="toolbar">
-        <div className="field">
+        <form className="field" role="search" onSubmit={(e) => {
+          e.preventDefault();
+          const code = scannedCode(query);
+          if (!code) return;
+          setQuery('');
+          onScanCode(code);
+        }}>
           <Icon name="search" />
-          <input type="search" placeholder="Rechercher…" aria-label="Rechercher un article par nom ou code"
+          <input type="search" placeholder="Rechercher ou scanner…" aria-label="Rechercher un article par nom, code ou code-barres"
             value={query} onChange={(e) => setQuery(e.target.value)} />
-        </div>
+        </form>
         <select value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="Marque">
           <option value="">Toutes les marques</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -69,8 +77,8 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct 
           return (
             <button key={p.id} type="button" className={`tile ${level}`} title={p.code}
               onClick={() => onAdd(p)}>
-              <span className={`thumb ${p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
-                {p.image_url ? <img src={p.image_url} alt="" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
+              <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
+                {p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
               </span>
               <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>

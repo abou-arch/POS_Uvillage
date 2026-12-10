@@ -588,6 +588,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           onOrderCode={takeOrder} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
           onNewProduct={() => setCreatingProduct({ barcode: '' })}
+          onScanCode={(code) => {
+            // Même traitement qu'au champ de scan du panier (balance, code inconnu à créer, précommande…).
+            const input = document.getElementById('scan') as HTMLInputElement | null;
+            if (!input) return;
+            input.value = code;
+            input.focus();
+            input.form?.requestSubmit();
+          }}
           onAdd={(product) => {
             pick(product);
             document.getElementById('scan')?.focus(); // la douchette reste prête après un clic sur une tuile
