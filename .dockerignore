@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!pos-caisse/.env.tunnel
+!back-office/.env.tunnel
+server/data
+.git
+.claude

@@ -1,0 +1,30 @@
+# POS sur le VPS Hostinger (Docker Manager), derrière le Traefik déjà installé, qui fournit le HTTPS.
+# Ce Traefik tourne en réseau « host » : il joint le conteneur par son adresse sur le réseau uvillage.
+# Réglages et secrets dans server/deploy/.env (copie de env.docker.example, droits 600, jamais commité).
+#   cd server/deploy && docker compose up -d --build
+name: pos-uvillage
+services:
+  pos:
+    build:
+      context: ../..
+    image: pos-uvillage:latest
+    container_name: pos-uvillage
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Base, sauvegardes : sur le disque du VPS, gardées quand le conteneur est reconstruit.
+      - ${POS_DATA_DIR:-/opt/uvillage/pos-data}:/app/server/data
+    networks:
+      - uvillage
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=uvillage
+      - traefik.http.routers.pos.rule=Host(`${POS_DOMAIN}`)
+      - traefik.http.routers.pos.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.pos.tls=true
+      - traefik.http.routers.pos.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.pos.loadbalancer.server.port=4100
+
+networks:
+  uvillage:
+    name: uvillage
