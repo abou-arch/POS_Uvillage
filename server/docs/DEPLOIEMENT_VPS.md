@@ -19,7 +19,12 @@ Git ; modèles : `server/deploy/env.docker.example` et `deploy/env.example` de B
 l'installation sont dans `/opt/uvillage/comptes.txt` (600). Après un changement de `.env` : `docker compose up -d`
 dans le même dossier.
 
-**Mettre à jour le POS** (sauvegarde d'abord ; les caisses vendent hors ligne pendant les quelques secondes de coupure) :
+**Déploiement automatique** : `uvillage-deploiement.timer` lance `server/deploy/deploiement-auto.sh` toutes les
+5 minutes ; si la branche Abou a avancé sur GitHub : sauvegarde, construction, remplacement, contrôle de santé, et
+retour à la version d'avant si elle ne répond pas. Suspendre : `touch /opt/uvillage/PAUSE-DEPLOIEMENT`. Journal :
+`journalctl -u uvillage-deploiement`. Guide pas à pas : [GUIDE_PRODUCTION.md](../../GUIDE_PRODUCTION.md).
+
+**Mettre à jour le POS à la main** (sauvegarde d'abord ; les caisses vendent hors ligne pendant les quelques secondes de coupure) :
 
 ```bash
 systemctl start uvillage-sauvegarde.service
