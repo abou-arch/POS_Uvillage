@@ -253,6 +253,7 @@ describe('BreakLine : articles créés dans le POS', () => {
   test('un code vide reçu de BreakLine n’efface pas le code du POS', async () => {
     const p = await create({ name: 'Thé 200 g', price_ttc: 1500 });
     await bridge.sync();
+    remote(p.id).barcode = ''; // le POS attribue toujours un code (interne « 29… ») : BreakLine l'a vidé de son côté
     run(srv.db, "UPDATE products SET barcode = '6111000000045' WHERE id = ?", p.id);
     await bridge.sync();
     assert.equal(product(p.id).barcode, '6111000000045');

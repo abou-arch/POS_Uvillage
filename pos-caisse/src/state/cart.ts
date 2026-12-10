@@ -56,6 +56,7 @@ export function chargesHint(cents: number | null): string | null {
 export type CartAction =
   | { type: 'add'; product: Product; quantity?: number } // quantity : le poids en kg d'un article au poids (1 par défaut)
   | { type: 'setQuantity'; productId: string; quantity: number }
+  | { type: 'markReserved'; productId: string } // pièces réservées en ligne vendues après confirmation (contrat 0.14)
   | { type: 'setDiscount'; productId: string; discount: number }
   | { type: 'remove'; productId: string }
   | { type: 'setCustomer'; customer: Customer | null }
@@ -68,7 +69,7 @@ export type CartAction =
   | { type: 'restore'; state: CartState };
 
 const clamp = (n: number, min: number, max: number) => Math.min(Math.max(Number.isFinite(n) ? n : min, min), max);
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+export const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
  * Quantité refusée (§1, contrat 0.7) : un article à la pièce se vend à l'unité (pas 1,5), un article au poids en kg
@@ -97,6 +98,12 @@ export function readQuantity(text: string, unit: Unit): { quantity: number; erro
 // Réglage du magasin : désactivé, la caisse refuse une quantité au-delà du stock qu'elle connaît ; activé, la vente passe
 // et la ligne est marquée sold_without_stock pour être régularisée au back-office.
 
+/** Stock vu par le panier d'un article à stock non suivi : assez grand pour ne jamais bloquer ni signaler la vente. */
+export const UNTRACKED_STOCK = 1_000_000_000;
+
+/** Stock disponible d'un article pour le panier. */
+export const availableStock = (p: Pick<Product, 'stock' | 'stock_tracked'>) => (p.stock_tracked === false ? UNTRACKED_STOCK : p.stock);
+
 /** Dépasse le stock connu (au gramme près pour un article au poids). */
 export const beyondStock = (quantity: number, stock: number) => round3(quantity) > round3(stock);
 
@@ -122,7 +129,7 @@ export function actionStockError(state: CartState, action: CartAction, allowOutO
     const existing = state.lines.find((l) => l.product_id === p.id);
     const quantity = round3((existing?.quantity ?? 0) + (action.quantity ?? 1));
     // Le stock du catalogue est le plus récent ; une ligne de précommande y ajoute les pièces réservées.
-    const stock = existing ? Math.max(existing.stock, p.stock) : p.stock;
+    const stock = existing ? Math.max(existing.stock, availableStock(p)) : availableStock(p);
     const error = stockError(p.unit === 'kg' ? 'kg' : 'unit', quantity, stock, false);
     return error && `${p.name} : ${error}`;
   }
@@ -198,10 +205,12 @@ function apply(state: CartState, action: CartAction): CartState {
       }
       const line: CartLine = {
         product_id: p.id, name: p.name, unit, quantity, unit_price_ttc: p.price_ttc,
-        discount: 0, tva_rate: p.tva_rate, stock: p.stock,
+        discount: 0, tva_rate: p.tva_rate, stock: availableStock(p),
       };
       return { ...state, lines: [...state.lines, line] };
     }
+    case 'markReserved':
+      return { ...state, lines: state.lines.map((l) => (l.product_id === action.productId ? { ...l, sold_reserved: true } : l)) };
     case 'setQuantity':
       // Quantité refusée (1,5 pour un article à la pièce, poids au dixième de gramme…) : le panier ne change pas.
       return {
@@ -244,7 +253,7 @@ function apply(state: CartState, action: CartAction): CartState {
             ? { ...x, quantity: x.quantity + l.quantity, unit_price_ttc: l.unit_price_ttc, stock: x.stock + l.quantity } : x))
           // stock + quantité : les pièces réservées pour ce client sont bien là, pas d'alerte de rupture.
           : [...lines, { product_id: p.id, name: p.name, unit: p.unit, quantity: l.quantity, unit_price_ttc: l.unit_price_ttc,
-            discount: 0, tva_rate: p.tva_rate, stock: p.stock + l.quantity }];
+            discount: 0, tva_rate: p.tva_rate, stock: availableStock(p) + l.quantity }];
       }
       // Frais de livraison de la commande : dans les frais supplémentaires du ticket (aucun stock, TVA du ticket).
       const fee = Math.max(0, Math.round(order.delivery_fee_ttc ?? 0));

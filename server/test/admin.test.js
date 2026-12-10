@@ -24,7 +24,10 @@ describe('accès', () => {
     const me = (await manager.get('/admin/me')).body;
     assert.equal(me.user.role, 'manager');
     assert.deepEqual(me.settings.tva_rates, [20, 14, 10, 7, 0]);
-    assert.equal((await manager.get('/admin/users')).status, 403);
+    const seen = await manager.get('/admin/users'); // ses caissiers seulement (codes de mot de passe oublié)
+    assert.equal(seen.status, 200);
+    assert.ok(seen.body.length > 0 && seen.body.every((u) => u.role === 'cashier'));
+    assert.equal((await manager.post('/admin/users', { username: 'nouveau', name: 'N', role: 'cashier', password: 'Bonjour2026!', store_ids: ['st_1'] })).status, 403);
     assert.equal((await manager.put('/admin/settings', { tva_rates: [20] })).status, 403);
     assert.equal((await admin.get('/admin/users')).status, 200);
   });
@@ -204,8 +207,11 @@ describe('fonctions pures', () => {
     assert.equal(barcodeRules([]).length, 0);
   });
 
-  test('jour local : une vente à 23h30 UTC compte le lendemain à Casablanca (UTC+1)', () => {
-    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'Africa/Casablanca'), { day: '2026-11-13', hour: 0 });
+  // Fuseau à décalage fixe : le résultat ne dépend pas de la version des données horaires (tzdata 2026 met
+  // Africa/Casablanca à UTC+0, ce qui faisait échouer ce test sans que le code soit en cause).
+  test('jour local : une vente à 23h30 UTC compte le lendemain dans un fuseau UTC+1', () => {
+    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'Etc/GMT-1'), { day: '2026-11-13', hour: 0 });
+    assert.deepEqual(localParts('2026-11-12T23:30:00Z', 'UTC'), { day: '2026-11-12', hour: 23 });
   });
 
   test('rapport : retours déduits par taux et par article, annulées à part', () => {

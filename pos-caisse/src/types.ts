@@ -84,6 +84,8 @@ export interface Product {
   expiry_date: string | null;
   active: boolean;
   updated_at: string;
+  /** false : stock non suivi (pain du jour, fait sur place), jamais en rupture. Absent d'un serveur plus ancien : suivi. */
+  stock_tracked?: boolean;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).
@@ -102,6 +104,8 @@ export interface CartLine {
   discount: number;
   tva_rate: number;
   stock: number;
+  /** Le caissier a confirmé vendre des pièces réservées par des précommandes BreakLine (contrat 0.14). */
+  sold_reserved?: boolean;
 }
 
 export type PaymentMethod = 'cash' | 'card' | 'mobile' | 'qr' | 'credit';
@@ -114,6 +118,8 @@ export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
   unit?: Unit;
   /** Vendue au-delà du stock connu de la caisse (contrat 0.11) : le back-office la signale à régulariser. */
   sold_without_stock?: boolean;
+  /** Pièces réservées en ligne vendues au comptoir après confirmation du caissier (contrat 0.14). */
+  sold_reserved?: boolean;
   total_ht: number;
   total_tva: number;
   total_ttc: number;
@@ -147,6 +153,8 @@ export interface Sale {
 export interface PickupOrderRef {
   code: string;
   lines: { product_id: string; quantity: number; unit_price_ttc: number }[];
+  /** Frais de livraison encaissés avec le retrait (contrat 0.14). */
+  delivery_fee_ttc?: number;
 }
 
 /** Précommande BreakLine à retirer, telle que le serveur la renvoie (GET /breakline/orders/:code). */
@@ -286,4 +294,28 @@ export interface SaleLookup {
   sale: Sale;
   customer: { id: string; name: string } | null;
   refunds: Refund[];
+}
+
+/** Ligne d'un arrivage enregistré (contrat 0.14). */
+export interface ReceptionLineSaved {
+  line: number;
+  product_id: string;
+  code: string;
+  name: string;
+  unit: Unit;
+  quantity: number;
+}
+
+/** Arrivage saisi à la caisse (contrat 0.14) : à rattacher par un responsable à la facture du fournisseur. */
+export interface Reception {
+  id: string;
+  number: string;
+  store_id: string;
+  supplier_name: string | null;
+  note: string | null;
+  created_by_name: string;
+  created_at: string;
+  status: 'open' | 'linked' | 'closed';
+  lines_count: number;
+  lines?: ReceptionLineSaved[];
 }

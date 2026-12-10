@@ -83,7 +83,7 @@ export function RefundModal({ storeId, initialNumber = '', cashAvailable, onSave
             Numéro du ticket <small>scannez le code-barres du ticket, ou tapez son numéro</small>
             <span className="field">
               <Icon name="barcode" />
-              <input data-autofocus autoComplete="off" placeholder="ST1-REG1-000123" value={number}
+              <input data-autofocus data-scan="search" autoComplete="off" placeholder="ST1-REG1-000123" value={number}
                 aria-invalid={!!searchError} onChange={(e) => { setNumber(e.target.value); setSearchError(null); }} />
             </span>
           </label>

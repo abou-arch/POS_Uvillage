@@ -8,6 +8,7 @@ import { all, fromMilli, get, nowIso, run, toMilli, tx } from '../db.js';
 import { localMidnight, localParts, timezoneOf } from '../reports.js';
 import { clean, fail, fitsUnit, isDay, isInt, isQuantity, isUuid } from '../validate.js';
 import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
+import { linkReceptions, openReceptions, purchaseStockMoves } from './receptions.js';
 
 /** Moyens de règlement d'un fournisseur ou d'une dépense. */
 export const PAY_METHODS = ['cash', 'card', 'transfer', 'cheque'];
@@ -85,6 +86,7 @@ function purchaseDetail(db, id) {
       WHERE pl.purchase_id = ? ORDER BY pl.line`, id).map((l) => ({ ...l, quantity: fromMilli(l.quantity) })),
     payments: all(db, `SELECT sp.*, u.name AS user_name FROM supplier_payments sp LEFT JOIN users u ON u.id = sp.user_id
       WHERE sp.purchase_id = ? ORDER BY sp.paid_on, sp.created_at`, id),
+    receptions: all(db, 'SELECT id, number, created_at FROM receptions WHERE purchase_id = ? ORDER BY created_at', id),
   };
 }
 
@@ -215,6 +217,9 @@ export function purchaseRoutes(r, db) {
     if (total > MAX_AMOUNT) fail(400, 'INVALID_DATA', 'Total aberrant : vérifiez les quantités et les prix');
     const payment = b.payment ? paymentFields({ paid_on: invoiceDate, ...b.payment }, tz, total) : null;
     tx(db, () => {
+      // Arrivages saisis à la caisse (0.14) : contrôlés dans la transaction, pour qu'un même arrivage ne soit jamais
+      // rattaché à deux factures enregistrées en même temps.
+      const linked = openReceptions(db, b.reception_ids, b.store_id);
       const seq = get(db, 'SELECT COALESCE(MAX(CAST(substr(number, 5) AS INTEGER)), 0) + 1 AS n FROM purchases').n;
       const number = `ACH-${String(seq).padStart(6, '0')}`;
       const at = nowIso();
@@ -224,10 +229,15 @@ export function purchaseRoutes(r, db) {
       lines.forEach((l, i) => {
         run(db, 'INSERT INTO purchase_lines (purchase_id, line, product_id, quantity, unit_cost, total) VALUES (?, ?, ?, ?, ?, ?)',
           id, i + 1, l.product_id, toMilli(l.quantity), l.unit_cost, l.total);
-        moveStock(db, { productId: l.product_id, storeId: b.store_id, delta: toMilli(l.quantity), kind: 'receipt', refId: id,
-          note: `Facture d’achat ${number}`, userId: req.user.id, at });
         if (l.unit_cost > 0) run(db, 'UPDATE products SET cost_price = ? WHERE id = ?', l.unit_cost, l.product_id);
       });
+      // Sans arrivage : toute la facture entre en stock. Avec : seuls les écarts avec l'arrivage bougent.
+      const moves = purchaseStockMoves(lines.map((l) => ({ product_id: l.product_id, quantity: toMilli(l.quantity) })), linked.received);
+      for (const m of moves) {
+        moveStock(db, { productId: m.productId, storeId: b.store_id, delta: m.delta, kind: m.kind, refId: id, userId: req.user.id, at,
+          note: m.gap ? `Écart entre la facture d’achat ${number} et l’arrivage saisi à la caisse` : `Facture d’achat ${number}` });
+      }
+      linkReceptions(db, linked.ids, id);
       if (payment) insertPayment(db, { id: randomUUID(), purchaseId: id, storeId: b.store_id, userId: req.user.id, p: payment });
     });
     res.status(201).json({ ...purchaseDetail(db, id), status: 'created' });

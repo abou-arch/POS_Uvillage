@@ -6,6 +6,7 @@ import { syncApprovers } from '../db/approvers';
 import { syncBarcodeRules } from '../db/barcodeRules';
 import { syncCatalog } from '../db/catalog';
 import { syncStoreSettings } from '../db/storeSettings';
+import { syncReservations } from '../db/reservations';
 import { db } from '../db/db';
 import { ensureMigrated } from '../db/migrate';
 import { dexieOutbox, isOutboxEntry } from '../db/outbox';
@@ -54,6 +55,8 @@ export function useSync(storeId: string) {
         await syncBarcodeRules(storeId).catch(() => {});
         // Réglages du magasin (vente hors stock, contrat 0.11) : en cas d'échec, ceux gardés sur la caisse restent valables.
         await syncStoreSettings(storeId).catch(() => {});
+        // Pièces réservées en ligne (contrat 0.14) : en cas d'échec, la dernière photo reste valable.
+        await syncReservations(storeId).catch(() => {});
       } catch {
         setConnection('offline'); // API injoignable pour le catalogue, ou base locale indisponible
         return 'offline';

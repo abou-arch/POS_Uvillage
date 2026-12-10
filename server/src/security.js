@@ -19,10 +19,25 @@ export function verifyPassword(password, stored) {
   return timingSafeEqual(actual, expected);
 }
 
-/** Mot de passe acceptable : 8 caractères au moins (les comptes de démonstration sont créés à part). */
-export const passwordProblem = (password) =>
-  typeof password !== 'string' || password.length < 8 ? 'Le mot de passe doit faire au moins 8 caractères.'
-    : password.length > 200 ? 'Mot de passe trop long.' : null;
+// Mots de passe les plus essayés (listes publiques) : refusés même s'ils font 8 caractères.
+const COMMON = new Set(['password', 'motdepasse', '12345678', '123456789', '1234567890', 'azertyuiop', 'qwertyuiop',
+  'azerty123', 'password1', 'iloveyou', '11111111', '00000000', 'caissier', 'superette', 'bienvenue', 'marrakech', 'casablanca']);
+
+/**
+ * Mot de passe acceptable : 8 caractères au moins, pas un mot de passe courant, pas l'identifiant ni un seul caractère
+ * répété (les comptes de démonstration sont créés à part). Même règle affichée dans les écrans (aide à la saisie).
+ */
+export function passwordProblem(password, username = '') {
+  if (typeof password !== 'string' || password.length < 8) return 'Le mot de passe doit faire au moins 8 caractères.';
+  if (password.length > 200) return 'Mot de passe trop long.';
+  const lower = password.toLowerCase();
+  if (COMMON.has(lower) || /^(.)\1+$/.test(password)) return 'Mot de passe trop facile à deviner : choisissez-en un autre.';
+  if (username && username.length >= 3 && lower.includes(username.toLowerCase())) return 'Le mot de passe ne doit pas contenir l’identifiant.';
+  return null;
+}
+
+/** Code de réinitialisation : 6 chiffres tirés au hasard (crypto), jamais un code prévisible. */
+export const resetCode = () => String(randomBytes(4).readUInt32BE() % 1_000_000).padStart(6, '0');
 
 // --- Tokens : aléatoires, gardés en empreinte SHA-256, durée de vie limitée, révocables -----------------------
 

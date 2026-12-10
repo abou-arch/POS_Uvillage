@@ -32,6 +32,8 @@ export interface Product {
   category_id: string | null; category_name: string | null; brand_id: string | null; brand_name: string | null
   price_ttc: number; cost_price: number | null; tva_rate: number; unit: Unit; image_url: string | null
   stock_alert: number; expiry_date: string | null; active: boolean; updated_at: string
+  /** false : stock non suivi (pain du jour), jamais en rupture ni décompté. */
+  stock_tracked: boolean
   stock_by_store: Record<string, number>; stock_total: number
   /** BreakLine : 'breakline' (venu de BreakLine), 'linked' (créé au POS et relié), null (caisse seulement). */
   source?: 'breakline' | 'linked' | null; breakline_id?: string | null
@@ -122,6 +124,8 @@ export interface CustomerDetail {
 
 export interface AdminUser {
   id: string; username: string; name: string; role: Role; active: boolean; has_pin: boolean; store_ids: string[]; created_at: string
+  /** Demande de compte faite depuis l'écran de connexion, pas encore approuvée (0.13). */
+  pending: boolean
 }
 
 export interface Summary {
@@ -165,8 +169,10 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number }
   customers_due: { count: number; total: number; top: Customer[] }
+  /** Dernier contrôle de concordance POS ↔ BreakLine (contrat 0.14) ; null : jamais lancé. */
+  breakline_check?: BreaklineCheck | null
   overview: Overview
 }
 
@@ -204,7 +210,21 @@ export interface PurchaseLine { line: number; product_id: string; code: string; 
 export interface SupplierPayment {
   id: string; purchase_id: string; method: PayMethod; amount: number; paid_on: string; note: string | null; user_name: string | null; created_at: string
 }
-export interface PurchaseDetail { purchase: Purchase; lines: PurchaseLine[]; payments: SupplierPayment[] }
+export interface PurchaseDetail {
+  purchase: Purchase; lines: PurchaseLine[]; payments: SupplierPayment[]
+  /** Arrivages saisis à la caisse rattachés à cette facture (contrat 0.14). */
+  receptions?: { id: string; number: string; created_at: string }[]
+}
+
+/** Arrivage saisi à la caisse en l'absence du responsable du stock (contrat 0.14) : déjà entré en stock. */
+export interface Reception {
+  id: string; number: string; store_id: string; store_name: string; supplier_name: string | null; note: string | null
+  created_by_name: string; created_at: string; status: 'open' | 'linked' | 'closed'; purchase_id: string | null
+  purchase_number: string | null; closed_at: string | null; closed_by_name: string | null; closed_note: string | null
+  lines_count: number
+  lines: { line: number; product_id: string; code: string; name: string; unit: 'unit' | 'kg'; quantity: number; cost_price: number | null }[]
+}
+export interface ReceptionList { total: number; rows: Reception[] }
 export interface PurchaseList { count: number; total: number; paid: number; due: number; items: Purchase[] }
 export interface SupplierDetail { supplier: Supplier; purchases: Purchase[] }
 
@@ -243,3 +263,11 @@ export interface InventoryRow {
   counted: number | null; expected: number | null; delta: number | null; counted_at: string | null; counted_by_name: string | null
 }
 export const INVENTORY_STATUS: Record<InventoryStatus, string> = { open: 'En cours', validated: 'Validé', cancelled: 'Annulé' }
+
+/** Rapport du contrôle de concordance POS ↔ BreakLine (nuit ou manuel, contrat 0.14). */
+export interface BreaklineCheck {
+  at: string; trigger: 'nuit' | 'manuel'; ok: boolean; error?: string
+  checked?: number; stock_mismatches?: number; price_gaps?: number; missing_remotely?: number; requeued?: number
+  samples?: { code: string; name: string; pos: number; breakline: number }[]
+  findings?: { level: string; text: string }[]
+}

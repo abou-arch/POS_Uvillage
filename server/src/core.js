@@ -49,8 +49,9 @@ export const productCreated = (db, productId, { online = true } = {}) => product
  */
 export function moveStock(db, { productId, storeId, delta, kind, refId = null, note = null, userId = null, at = nowIso(), external = false }) {
   if (delta === 0) return null;
-  const product = get(db, 'SELECT id FROM products WHERE id = ?', productId);
+  const product = get(db, 'SELECT id, stock_tracked FROM products WHERE id = ?', productId);
   if (!product) return null; // article inconnu (supprimé depuis une vente hors ligne) : rien à bouger
+  if (product.stock_tracked === 0) return null; // stock non suivi (pain du jour) : ni mouvement ni rupture
   const moveId = randomUUID();
   run(db, `INSERT INTO stock (product_id, store_id, quantity) VALUES (?, ?, ?)
     ON CONFLICT(product_id, store_id) DO UPDATE SET quantity = quantity + excluded.quantity`, productId, storeId, delta);
@@ -61,12 +62,30 @@ export function moveStock(db, { productId, storeId, delta, kind, refId = null, n
   return get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', productId, storeId).quantity;
 }
 
+/** Préfixe des codes-barres générés pour les articles du magasin sans code fabricant (EAN-13 « 29… », usage interne GS1). */
+export const INTERNAL_BARCODE_PREFIX = '29';
+
+/** EAN-13 interne suivant (« 29 » + 10 chiffres + clé), jamais déjà porté par un article. */
+export function nextInternalBarcode(db) {
+  const last = get(db, `SELECT MAX(CAST(substr(barcode, 3, 10) AS INTEGER)) AS n FROM products
+    WHERE barcode GLOB '${INTERNAL_BARCODE_PREFIX}[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'`).n ?? 0;
+  return internalBarcode(last + 1);
+}
+
+/** n-ième code interne : « 29 » + n sur 10 chiffres + clé de contrôle EAN-13. */
+export function internalBarcode(n) {
+  const body = INTERNAL_BARCODE_PREFIX + String(n).padStart(10, '0');
+  const sum = [...body].reduce((t, d, i) => t + Number(d) * (i % 2 === 0 ? 1 : 3), 0);
+  return body + ((10 - (sum % 10)) % 10);
+}
+
 /** Article tel que la caisse le reçoit (§3), avec le stock du magasin demandé. */
 export function publicProduct(p) {
   return {
     id: p.id, code: p.code, barcode: p.barcode, name: p.name, name_ar: p.name_ar, category_id: p.category_id, brand_id: p.brand_id,
     price_ttc: p.price_ttc, tva_rate: p.tva_rate, unit: p.unit, image_url: p.image_url, stock: fromMilli(p.stock ?? 0),
     stock_alert: p.stock_alert, expiry_date: p.expiry_date, active: p.active === 1, updated_at: p.updated_at,
+    stock_tracked: p.stock_tracked !== 0,
   };
 }
 

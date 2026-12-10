@@ -340,13 +340,14 @@ export type StockStatus = 'out' | 'low' | 'ok';
 export const STOCK_LABELS: Record<StockStatus, string> = { out: 'Rupture', low: 'Stock bas', ok: 'En stock' };
 
 /** Rupture : plus rien ; stock bas : au seuil d'alerte ou en dessous. */
-export function stockStatus(p: Pick<Product, 'stock' | 'stock_alert'>): StockStatus {
+export function stockStatus(p: Pick<Product, 'stock' | 'stock_alert' | 'stock_tracked'>): StockStatus {
+  if (p.stock_tracked === false) return 'ok';
   if (p.stock <= 0) return 'out';
   return p.stock <= p.stock_alert ? 'low' : 'ok';
 }
 
 /** Nombre d'articles et valeur du stock au prix de vente TTC (stock négatif compté à 0). */
-export function stockSummary(products: Pick<Product, 'stock' | 'stock_alert' | 'price_ttc' | 'unit'>[]) {
+export function stockSummary(products: Pick<Product, 'stock' | 'stock_alert' | 'stock_tracked' | 'price_ttc' | 'unit'>[]) {
   const out = { count: products.length, out: 0, low: 0, value: 0 };
   for (const p of products) {
     const status = stockStatus(p);

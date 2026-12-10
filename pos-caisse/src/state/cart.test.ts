@@ -207,3 +207,17 @@ describe('fruits et légumes au kg (beta)', () => {
     expect(chargesHint(null)).toBeNull();
   });
 });
+
+describe('stock non suivi (pain du jour)', () => {
+  const bread: Product = { ...product('pain', 150), stock: 0, stock_tracked: false };
+  it('jamais refusé ni signalé hors stock, même à 0 en stock', () => {
+    expect(actionStockError(emptyCart, { type: 'add', product: bread, quantity: 40 }, false)).toBeNull();
+    const cart = run({ type: 'add', product: bread }, { type: 'setQuantity', productId: 'pain', quantity: 40 });
+    expect(cart.lines[0].quantity).toBe(40);
+    expect(soldWithoutStock(cart.lines[0])).toBe(false);
+    expect(cartStockError(cart.lines, false)).toBeNull();
+  });
+  it('un article suivi à 0 reste refusé', () => {
+    expect(actionStockError(emptyCart, { type: 'add', product: { ...bread, stock_tracked: true } }, false)).not.toBeNull();
+  });
+});

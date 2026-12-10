@@ -1,9 +1,10 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
   Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, Customer,
-  CustomerPayment, Product, Refund, Sale, SaleLookup, StoreSettings,
+  CustomerPayment, Product, Reception, ReceptionLineSaved, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
+import type { ReceptionBody } from '../state/reception';
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api';
 const TIMEOUT_MS = 10_000; // la caisse ne doit pas rester bloquée quand le réseau ne répond plus
@@ -74,6 +75,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  /** Demande de compte (0.13) : inactif jusqu'à l'accord d'un administrateur. */
+  register: (body: { name: string; username: string; password: string }) =>
+    request<{ status: 'pending'; message: string }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+  /** Mot de passe oublié (0.13) : code de 6 chiffres donné par un responsable. */
+  resetPassword: (body: { username: string; code: string; password: string }) =>
+    request<{ status: 'ok'; message: string }>('/auth/reset-password', { method: 'POST', body: JSON.stringify(body) }),
+  /** Changer son mot de passe (0.13). */
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ status: 'ok' }>('/auth/password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) }),
   categories: () => request<Category[]>('/categories'),
   brands: () => request<Brand[]>('/brands'),
   products: (storeId: string, updatedSince?: string) =>
@@ -93,6 +103,18 @@ export const api = {
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
   /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
   storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
+  /** Pièces réservées par les précommandes BreakLine pas encore retirées (contrat 0.14). */
+  reservations: (storeId: string) =>
+    request<{ at: string | null; items: { product_id: string; reserved: number }[] }>(
+      `/breakline/reservations?store_id=${encodeURIComponent(storeId)}`,
+    ),
+  /** Arrivages du magasin des dernières 24 h (contrat 0.14) : montrés pour ne pas saisir deux fois une livraison. */
+  receptions: (storeId: string) => request<Reception[]>(`/receptions?store_id=${encodeURIComponent(storeId)}`),
+  /** Arrivage saisi à la caisse (0.14) : le stock monte tout de suite. Idempotent par id. */
+  createReception: (body: ReceptionBody) =>
+    request<{ reception: Reception; lines: ReceptionLineSaved[]; status: 'created' | 'duplicate' }>(
+      '/receptions', { method: 'POST', body: JSON.stringify(body) },
+    ),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),
   createCustomer: (c: Omit<Customer, 'matricule'> & { matricule?: string | null }) =>
     request<Customer>('/customers', { method: 'POST', body: JSON.stringify(c) }),

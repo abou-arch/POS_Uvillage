@@ -22,9 +22,12 @@
 import { randomUUID } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, nowIso, run, stampNow, tx } from "./db.js";
+import { runCheck, startNightlyCheck } from "./nightlyCheck.js";
+import { splitPickup } from "./breaklineReport.js";
 import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
 import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
+import { applyDraft } from "./breaklineDrafts.js";
 
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
@@ -161,6 +164,11 @@ export function ensureSchema(db) {
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dropped'))
     );
     CREATE INDEX IF NOT EXISTS breakline_order_outbox_status ON breakline_order_outbox(status, created_at);
+    CREATE TABLE IF NOT EXISTS breakline_reserved (
+      product_id TEXT PRIMARY KEY,          -- article du POS (son pos_ref chez BreakLine)
+      reserved INTEGER NOT NULL,            -- pièces réservées par les précommandes pas encore retirées (contrat 0.14)
+      read_at TEXT NOT NULL                 -- photo de BreakLine dont vient la valeur
+    );
   `);
   const columns = new Set(
     db
@@ -172,6 +180,9 @@ export function ensureSchema(db) {
     db.exec("ALTER TABLE products ADD COLUMN source TEXT"); // 'breakline' | 'linked' | NULL
   if (!columns.has("breakline_id"))
     db.exec("ALTER TABLE products ADD COLUMN breakline_id TEXT"); // id BreakLine d'un article 'linked'
+  // Contrat 0.14 : montant encaissé pour la commande (articles commandés + frais, en centimes), envoyé avec le retrait.
+  const outbox = new Set(db.prepare("PRAGMA table_info(breakline_order_outbox)").all().map((c) => c.name));
+  if (!outbox.has("amount")) db.exec("ALTER TABLE breakline_order_outbox ADD COLUMN amount INTEGER");
 }
 
 /**
@@ -225,12 +236,17 @@ export function reservePickup(db, sale, { mirror = false } = {}) {
     // L'id local est celui que BreakLine reconnaît (id BreakLine, ou pos_ref d'un article né à la caisse).
     lines.push({ item_id: productId, quantity: kept });
   }
+  // Ce que la caisse a réellement encaissé pour la commande (contrat 0.14) : la part commandée des lignes, à ses prix
+  // (pesée, remise du client), plus les frais de livraison. BreakLine le rapproche de son montant retiré.
+  const { fromOrder } = splitPickup(sale);
+  const amount = fromOrder + (order.delivery_fee_ttc ?? 0);
   run(
     db,
-    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, created_at) VALUES (?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, amount, created_at) VALUES (?, ?, ?, ?, ?)`,
     sale.id,
     order.code,
     JSON.stringify(lines),
+    amount,
     nowIso(),
   );
   return reserved;
@@ -274,6 +290,7 @@ export function createBreakline({
   let problem = null;
   let synced = false;
   let lastSyncAt = null;
+  let reservationsAt = null;
   let timer = null;
   const warned = new Set(); // avertissements déjà écrits (un par article et par cause)
 
@@ -646,6 +663,68 @@ export function createBreakline({
     }
   }
 
+  /**
+   * Propositions d'articles faites dans BreakLine (contrat 0.13) : créées ici, puis confirmées. Avant le miroir, pour
+   * que les nouveaux articles partent dans le même envoi. Jamais bloquant : un BreakLine plus ancien n'a pas cette route,
+   * et une erreur ici ne doit pas empêcher le miroir de partir (la proposition attend la synchro suivante).
+   */
+  async function pullDrafts() {
+    let drafts;
+    try {
+      drafts = await send("/pos/drafts/");
+    } catch (e) {
+      warnOnce("drafts", `propositions d'articles non lues (${describe(e)}).`);
+      return;
+    }
+    for (const draft of Array.isArray(drafts) ? drafts : []) {
+      if (!Number.isInteger(draft?.id)) continue;
+      const result = tx(db, () => applyDraft(db, draft));
+      try {
+        await send(`/pos/drafts/${draft.id}/ack/`, { method: "POST", body: result });
+      } catch (e) {
+        // L'article est créé ; la proposition reviendra et sera « reliée » par son code-barres.
+        warnOnce(`draft:${draft.id}`, `proposition ${draft.id} non confirmée (${describe(e)}).`);
+        return;
+      }
+      if (result.status === "rejected") log.warn(`BreakLine : proposition « ${draft.name ?? "?"} » refusée (${result.reason}).`);
+    }
+  }
+
+  // --- BreakLine → POS : pièces réservées en ligne (contrat 0.14) --------------------------------------------------------
+
+  /**
+   * Photo complète des réservations : elle remplace ce que le POS savait (jamais une différence, un appel perdu ne
+   * fausse rien). La caisse s'en sert pour prévenir avant de vendre au comptoir une pièce réservée en ligne.
+   * BreakLine plus ancien (route absente) : rien n'est réservé, avertissement une seule fois.
+   */
+  async function pullReservations() {
+    let data;
+    try {
+      data = await send("/pos/reservations/");
+    } catch (e) {
+      warnOnce("reservations", `réservations en ligne non lues (${describe(e)}).`);
+      return;
+    }
+    const rows = Array.isArray(data?.reservations) ? data.reservations : [];
+    const readAt = typeof data?.at === "string" ? data.at : nowIso();
+    tx(db, () => {
+      run(db, "DELETE FROM breakline_reserved");
+      for (const r of rows) {
+        const reserved = Number(r?.reserved);
+        if (typeof r?.pos_ref !== "string" || !Number.isInteger(reserved) || reserved <= 0 || reserved > 1_000_000) continue;
+        if (!get(db, "SELECT id FROM products WHERE id = ?", r.pos_ref)) continue; // article inconnu du POS
+        run(db, "INSERT OR REPLACE INTO breakline_reserved (product_id, reserved, read_at) VALUES (?, ?, ?)", r.pos_ref, reserved, readAt);
+      }
+    });
+    reservationsAt = readAt;
+  }
+
+  /** Réservations connues, pour la caisse : { at, items: [{ product_id, reserved }] }. */
+  const reservations = () => ({
+    at: reservationsAt,
+    items: all(db, "SELECT product_id, reserved FROM breakline_reserved ORDER BY product_id"),
+  });
+
   async function push() {
     if (mirror) {
       await pushMirror();
@@ -672,14 +751,18 @@ export function createBreakline({
     for (;;) {
       const row = get(
         db,
-        `SELECT sale_id, order_code, lines FROM breakline_order_outbox WHERE status = 'pending'
+        `SELECT sale_id, order_code, lines, amount FROM breakline_order_outbox WHERE status = 'pending'
          ORDER BY created_at, rowid LIMIT 1`,
       );
       if (!row) return;
       try {
         const data = await send(`/pos/orders/${row.order_code}/collect/`, {
           method: "POST",
-          body: { sale_id: row.sale_id, lines: JSON.parse(row.lines) },
+          body: {
+            sale_id: row.sale_id,
+            lines: JSON.parse(row.lines),
+            ...(Number.isInteger(row.amount) ? { amount: centsToDecimal(row.amount) } : {}),
+          },
         });
         run(db, "DELETE FROM breakline_order_outbox WHERE sale_id = ?", row.sale_id);
         if (data?.status === "collected")
@@ -1003,7 +1086,9 @@ export function createBreakline({
   const sync = () =>
     serial(async () => {
       try {
+        if (mirror) await pullDrafts();
         await push();
+        if (mirror) await pullReservations(); // après l'envoi : BreakLine a déjà vu les dernières ventes
         if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
       } catch (e) {
@@ -1087,7 +1172,7 @@ export function createBreakline({
 
   const bridge = {
     mode: mirror ? "mirror" : "legacy",
-    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, idle: () => chain,
+    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, reservations, idle: () => chain,
   };
   bridge.stop = () => {
     clearInterval(timer);
@@ -1159,5 +1244,13 @@ export function startBreakline(db, env = process.env) {
       `${apiKey ? "clé d'API" : "compte vendeur — passez à BREAKLINE_API_KEY"}).`,
   );
   bridge.start(seconds * 1000);
+  // Contrôle de concordance chaque nuit, avec correction des écarts de stock et de prix (contrat 0.14).
+  if (mode === "mirror" && apiKey) {
+    const config = { url, apiKey, storeId, bridge };
+    const stopNightly = startNightlyCheck(db, config);
+    bridge.check = () => runCheck(db, { ...config, trigger: "manuel" });
+    const stop = bridge.stop;
+    bridge.stop = () => { stopNightly(); stop(); };
+  }
   return bridge;
 }

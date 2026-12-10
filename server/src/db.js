@@ -352,6 +352,52 @@ function migrate(db) {
     // Date inconnue pour les articles existants : leur premier mouvement de stock, sinon leur dernière modification.
     db.exec(`UPDATE products SET created_at = COALESCE((SELECT MIN(created_at) FROM stock_moves m WHERE m.product_id = products.id), updated_at)`);
   }
+  // Demande de compte faite depuis l'écran de connexion : compte inactif jusqu'à l'accord d'un administrateur.
+  add('users', 'pending', 'INTEGER NOT NULL DEFAULT 0');
+  // Mot de passe oublié : code à 6 chiffres donné par un responsable, valable 15 minutes, gardé en empreinte.
+  db.exec(`CREATE TABLE IF NOT EXISTS password_resets (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    code_hash TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  )`);
+  // Stock non suivi (pain du jour, produits faits sur place) : jamais en rupture, aucun mouvement de stock.
+  add('products', 'stock_tracked', 'INTEGER NOT NULL DEFAULT 1');
+  // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
+  // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
+  db.exec(`CREATE TABLE IF NOT EXISTS receptions (
+    id TEXT PRIMARY KEY,
+    number TEXT NOT NULL UNIQUE,
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    supplier_name TEXT,
+    note TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    purchase_id TEXT REFERENCES purchases(id),
+    closed_at TEXT,
+    closed_by TEXT,
+    closed_note TEXT
+  );
+  CREATE INDEX IF NOT EXISTS receptions_open ON receptions(store_id, purchase_id, closed_at, created_at);
+  CREATE TABLE IF NOT EXISTS reception_lines (
+    reception_id TEXT NOT NULL REFERENCES receptions(id),
+    line INTEGER NOT NULL,
+    product_id TEXT NOT NULL REFERENCES products(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    PRIMARY KEY (reception_id, line)
+  );`);
+  // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.
+  // Une base qui contient déjà des doublons garde l'ancien index ; ils sont listés pour être corrigés au back-office.
+  db.exec("UPDATE products SET barcode = NULL WHERE barcode = ''");
+  try {
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS products_barcode_unique ON products(barcode) WHERE barcode IS NOT NULL");
+  } catch {
+    const dup = db.prepare(`SELECT barcode, group_concat(code, ', ') AS codes FROM products WHERE barcode IS NOT NULL
+      GROUP BY barcode HAVING COUNT(*) > 1 ORDER BY barcode`).all();
+    console.warn(`Codes-barres en double (${dup.length}) : l'unicité n'est pas encore garantie. À corriger :\n`
+      + dup.slice(0, 20).map((d) => `  ${d.barcode} : ${d.codes}`).join('\n'));
+  }
 }
 
 /** Exécute fn dans une transaction : tout ou rien. */

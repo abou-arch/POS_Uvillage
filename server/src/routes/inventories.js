@@ -211,6 +211,12 @@ export function inventoryRoutes(r, db) {
         moveStock(db, { productId: k.product_id, storeId: inv.store_id, delta, kind: 'inventory', refId: inv.id, note, userId: req.user.id, at });
         run(db, 'UPDATE inventory_counts SET delta = ? WHERE inventory_id = ? AND product_id = ?', delta, inv.id, k.product_id);
       }
+      // Ventes hors stock vendues AVANT le comptage d'un article : le comptage dit la vraie quantité, elles sont
+      // régularisées. Celles d'après restent à traiter (contrat 0.14).
+      run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ?
+        WHERE store_id = ? AND resolved_at IS NULL AND EXISTS (SELECT 1 FROM inventory_counts k WHERE k.inventory_id = ?
+          AND k.product_id = out_of_stock_lines.product_id AND k.counted_at >= out_of_stock_lines.created_at)`,
+      at, req.user.id, `Régularisée par l’inventaire « ${inv.name} »`, inv.store_id, inv.id);
       run(db, "UPDATE inventories SET status = 'validated', zero_uncounted = ?, closed_by = ?, closed_at = ? WHERE id = ?",
         zero ? 1 : 0, req.user.id, at, inv.id);
     });

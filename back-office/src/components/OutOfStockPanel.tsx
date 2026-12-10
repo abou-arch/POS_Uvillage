@@ -3,9 +3,9 @@
 import { useState } from 'react'
 import { api, ApiError, qs } from '../api/client'
 import type { OutOfStockList, OutOfStockRow } from '../api/types'
-import { formatDateTime, formatQuantity, plural } from '../lib/format'
+import { formatDateTime, formatQuantity, parseQuantity, plural } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
-import { Badge, Button, ErrorBox, Icon, Panel } from './ui'
+import { Badge, Button, ErrorBox, Field, Icon, Modal, Panel } from './ui'
 
 export function OutOfStockPanel() {
   const { storeId, timeZone, notify, me } = useApp()
@@ -14,6 +14,7 @@ export function OutOfStockPanel() {
     JSON.stringify([storeId]),
   )
   const [busy, setBusy] = useState<string | null>(null)
+  const [recounting, setRecounting] = useState<OutOfStockRow | null>(null)
   const multiStore = me.stores.length > 1
 
   async function resolve(row: OutOfStockRow) {
@@ -34,7 +35,7 @@ export function OutOfStockPanel() {
   return (
     <Panel title="Ventes hors stock à régulariser" className="out-of-stock"
       actions={<Badge tone="amber">{plural(data.total, 'ligne')}</Badge>}>
-      <p className="notice"><Icon name="info" />Vendues au-delà du stock connu. Recomptez l’article (Stock → Recompter un article), puis marquez la ligne régularisée.</p>
+      <p className="notice"><Icon name="info" />Vendues au-delà du stock connu. « Recompter » : comptez l’étagère, le stock devient ce nombre et toutes les lignes de l’article sont régularisées.</p>
       <div className="table-wrap">
         <table>
           <thead>
@@ -54,12 +55,51 @@ export function OutOfStockPanel() {
                 <td className="num">{formatQuantity(r.stock_now, r.unit)}</td>
                 <td>{r.cashier_name}</td>
                 <td><a href={`#/ventes/${r.sale_id}`}>{r.sale_number}</a></td>
-                <td><Button small icon="check" busy={busy === r.id} onClick={() => void resolve(r)}>Régularisée</Button></td>
+                <td className="nowrap">
+                  <Button small variant="primary" icon="check" onClick={() => setRecounting(r)}>Recompter</Button>{' '}
+                  <Button small busy={busy === r.id} title="Le stock a déjà été corrigé autrement" onClick={() => void resolve(r)}>Déjà corrigé</Button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {recounting && <RecountForm row={recounting} onClose={() => setRecounting(null)} onSaved={() => { setRecounting(null); reload() }} />}
     </Panel>
+  )
+}
+
+/** Recomptage de l'étagère (contrat 0.14) : le stock devient la quantité comptée, mouvement tracé « inventaire ». */
+function RecountForm({ row, onClose, onSaved }: { row: OutOfStockRow; onClose: () => void; onSaved: () => void }) {
+  const { notify } = useApp()
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const counted = parseQuantity(text, row.unit, { allowZero: true })
+  async function submit() {
+    if (counted === null) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api.post<{ resolved: number; before: number }>(`/admin/out-of-stock/${encodeURIComponent(row.id)}/resolve`, { counted })
+      notify(`${row.name} : stock ${formatQuantity(res.before, row.unit)} → ${formatQuantity(counted, row.unit)}, ${plural(res.resolved, 'ligne régularisée', 'lignes régularisées')}.`)
+      onSaved()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Enregistrement impossible.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={`Recompter ${row.name}`} onClose={onClose} footer={<>
+      <Button onClick={onClose}>Annuler</Button>
+      <Button variant="primary" icon="check" busy={busy} disabled={counted === null} onClick={submit}>Enregistrer le comptage</Button>
+    </>}>
+      <p className="muted small">Stock actuel dans le système : {formatQuantity(row.stock_now, row.unit)}. Comptez ce qui est vraiment en rayon et en réserve.</p>
+      <Field label={row.unit === 'kg' ? 'Quantité comptée (kg)' : 'Pièces comptées'} error={text && counted === null ? 'Quantité invalide' : null}>
+        <input autoFocus inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="0" />
+      </Field>
+      {error && <p className="alert"><Icon name="alert" />{error}</p>}
+    </Modal>
   )
 }

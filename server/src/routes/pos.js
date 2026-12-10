@@ -10,6 +10,7 @@ import {
 } from '../core.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
+import { receptionPosRoutes } from './receptions.js';
 import { newId } from './common.js';
 import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
@@ -92,9 +93,9 @@ export function posRoutes(db) {
     const id = newId('p');
     tx(db, () => {
       run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
-        stock_alert, expiry_date, active, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        stock_alert, expiry_date, active, stock_tracked, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, stampNow(), nowIso());
+      fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, fields.stock_tracked ? 1 : 0, stampNow(), nowIso());
       productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
     });
     res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
@@ -123,6 +124,17 @@ export function posRoutes(db) {
 
   // Retrait d'une précommande BreakLine : le caissier saisit (ou scanne) le code du client, la commande arrive prête à
   // encaisser, au prix payé par le client. À l'encaissement, le stock réservé n'est pas décompté une seconde fois et
+  // Pièces réservées par les précommandes BreakLine pas encore retirées (contrat 0.14) : la caisse prévient avant de
+  // vendre au comptoir une pièce réservée. Magasin non relié à BreakLine : rien n'est réservé.
+  r.get('/breakline/reservations', (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const bridge = currentBreakline();
+    if (!bridge?.reservations || bridge.storeId !== storeId) return res.json({ at: null, items: [] });
+    res.json(bridge.reservations());
+  });
+
   // BreakLine termine la commande (voir reservePickup dans breakline.js).
   r.get('/breakline/orders/:code', async (req, res) => {
     const storeId = String(req.query.store_id ?? '');
@@ -323,7 +335,8 @@ export function posRoutes(db) {
   /** Retrait d'une précommande BreakLine encaissé par cette vente : le code et les lignes de la commande. */
   const validPickup = (o) => typeof o === 'object' && ORDER_CODE.test(o.code ?? '')
     && Array.isArray(o.lines) && o.lines.length <= 500
-    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9));
+    && o.lines.every((l) => l && isId(l.product_id) && isInt(l.quantity, 1, 100_000) && isInt(l.unit_price_ttc, 0, 1e9))
+    && (o.delivery_fee_ttc === undefined || isInt(o.delivery_fee_ttc, 0, 1_000_000)); // frais de livraison (0.14) : 10 000 DH au plus
 
   /** Une vente (création idempotente). Renvoie { status, body } au format du contrat. */
   function createSale(req, s) {
@@ -580,6 +593,9 @@ export function posRoutes(db) {
     clean(b.closing_note), mismatch, JSON.stringify(recomputed), approvalWarning(db, b.approved_by, session.store_id), session.id);
     res.json({ id: session.id, status: 'closed', expected_mismatch: mismatch === 1 });
   });
+
+  // --- Arrivages saisis à la caisse (0.14) ----------------------------------------------------------------------
+  receptionPosRoutes(r, db);
 
   return r;
 }
