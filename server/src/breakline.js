@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, nowIso, run, stampNow, tx } from "./db.js";
 import { runCheck, startNightlyCheck } from "./nightlyCheck.js";
+import { splitPickup } from "./breaklineReport.js";
 import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
 import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
@@ -179,6 +180,9 @@ export function ensureSchema(db) {
     db.exec("ALTER TABLE products ADD COLUMN source TEXT"); // 'breakline' | 'linked' | NULL
   if (!columns.has("breakline_id"))
     db.exec("ALTER TABLE products ADD COLUMN breakline_id TEXT"); // id BreakLine d'un article 'linked'
+  // Contrat 0.14 : montant encaissé pour la commande (articles commandés + frais, en centimes), envoyé avec le retrait.
+  const outbox = new Set(db.prepare("PRAGMA table_info(breakline_order_outbox)").all().map((c) => c.name));
+  if (!outbox.has("amount")) db.exec("ALTER TABLE breakline_order_outbox ADD COLUMN amount INTEGER");
 }
 
 /**
@@ -232,12 +236,17 @@ export function reservePickup(db, sale, { mirror = false } = {}) {
     // L'id local est celui que BreakLine reconnaît (id BreakLine, ou pos_ref d'un article né à la caisse).
     lines.push({ item_id: productId, quantity: kept });
   }
+  // Ce que la caisse a réellement encaissé pour la commande (contrat 0.14) : la part commandée des lignes, à ses prix
+  // (pesée, remise du client), plus les frais de livraison. BreakLine le rapproche de son montant retiré.
+  const { fromOrder } = splitPickup(sale);
+  const amount = fromOrder + (order.delivery_fee_ttc ?? 0);
   run(
     db,
-    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, created_at) VALUES (?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO breakline_order_outbox (sale_id, order_code, lines, amount, created_at) VALUES (?, ?, ?, ?, ?)`,
     sale.id,
     order.code,
     JSON.stringify(lines),
+    amount,
     nowIso(),
   );
   return reserved;
@@ -742,14 +751,18 @@ export function createBreakline({
     for (;;) {
       const row = get(
         db,
-        `SELECT sale_id, order_code, lines FROM breakline_order_outbox WHERE status = 'pending'
+        `SELECT sale_id, order_code, lines, amount FROM breakline_order_outbox WHERE status = 'pending'
          ORDER BY created_at, rowid LIMIT 1`,
       );
       if (!row) return;
       try {
         const data = await send(`/pos/orders/${row.order_code}/collect/`, {
           method: "POST",
-          body: { sale_id: row.sale_id, lines: JSON.parse(row.lines) },
+          body: {
+            sale_id: row.sale_id,
+            lines: JSON.parse(row.lines),
+            ...(Number.isInteger(row.amount) ? { amount: centsToDecimal(row.amount) } : {}),
+          },
         });
         run(db, "DELETE FROM breakline_order_outbox WHERE sale_id = ?", row.sale_id);
         if (data?.status === "collected")

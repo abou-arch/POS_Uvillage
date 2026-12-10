@@ -16,7 +16,9 @@ Changements par version :
   - §12 : `counted` dans `POST /api/admin/out-of-stock/{id}/resolve` (recomptage de l'étagère), régularisation par
     l'inventaire, `GET /api/admin/overdue` (éléments en retard de plus de 48 h), contrôle de concordance de la nuit
     (`GET`/`POST /api/admin/breakline/check`, `breakline_check` et `reserved_sold` au tableau de bord).
-  - §5 : `breakline_order.delivery_fee_ttc` (frais de livraison encaissés avec le retrait). §12 :
+  - §5 : `breakline_order.delivery_fee_ttc` (frais de livraison encaissés avec le retrait). Pont BreakLine : le
+    retrait envoyé à BreakLine (`collect`) porte `amount`, le montant encaissé pour la commande (articles commandés
+    aux prix de la caisse + frais), que BreakLine rapproche de son montant retiré. §12 :
     `GET /api/admin/reports/breakline` (apport de BreakLine : encaissé, part, marge, comparaison avec le comptoir).
 - **0.11 (approuvé le 8 décembre 2026)** : préparation de la beta « Supérette 2.0 ».
   - §2 et §3 : vente d'un article hors stock, réglage par magasin `allow_out_of_stock` (désactivé par défaut), dans la

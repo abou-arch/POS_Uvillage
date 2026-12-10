@@ -89,7 +89,7 @@ function productsOf(sales, refunds, lookup) {
 }
 
 /** Part commandée en ligne et part ajoutée au comptoir d'une vente BreakLine (montants encaissés par ligne). */
-function splitPickup(sale) {
+export function splitPickup(sale) {
   const ordered = new Map();
   for (const l of sale.breakline_order.lines ?? []) ordered.set(l.product_id, (ordered.get(l.product_id) ?? 0) + l.quantity);
   const paid = paidByLine(sale.lines, 0, sale.global_discount); // hors frais, comptés à part

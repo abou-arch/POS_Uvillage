@@ -131,6 +131,8 @@ describe('Retrait d’une précommande BreakLine à la caisse', () => {
     await settle();
     assert.equal(fake.state.orders.get('K7M2QX').status, 'completed');
     assert.deepEqual(fake.state.collects.at(-1).lines, [{ item_id: water.id, quantity: 3 }]);
+    // Montant encaissé pour la commande (contrat 0.14) : les 3 de la commande à 4,50 DH, pas l'extra.
+    assert.equal(fake.state.collects.at(-1).amount, '13.50');
     assert.equal(fake.state.items.get(water.id).stock, 6);      // 10 − 3 remis au client − 1 extra
     assert.equal(bridge.status().pickups_pending, 0);
     await bridge.sync();
@@ -165,6 +167,7 @@ describe('Retrait d’une précommande BreakLine à la caisse', () => {
     await collect(order, 0, 1);                                  // 2 commandés, 1 pris
     assert.equal(localStock(water.id), before_);                  // le pris était réservé
     await settle();
+    assert.equal(fake.state.collects.at(-1).amount, '4.50');      // une seule bouteille encaissée
     await bridge.sync();
     assert.equal(localStock(water.id), before_ + 1);              // le non pris est de nouveau disponible
     assert.equal(fake.state.items.get(water.id).stock, before_ + 1);
