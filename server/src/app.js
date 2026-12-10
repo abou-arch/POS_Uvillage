@@ -70,7 +70,10 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   app.use(express.json({ limit: '5mb' })); // un lot de 200 ventes hors ligne
 
   // Photos des articles (contrat 0.15) : publiques comme une vitrine ; le nom change avec la photo, donc cache long.
-  if (photos) app.use('/photos', express.static(photos.dir, { immutable: true, maxAge: '365d', index: false, fallthrough: false }));
+  if (photos) {
+    app.use('/photos', express.static(photos.dir, { immutable: true, maxAge: '365d', index: false }));
+    app.use('/photos', (_req, _res, next) => next(new HttpError(404, 'NOT_FOUND', 'Photo introuvable')));
+  }
 
   // Surveillance (reverse proxy, supervision, contrat 0.11) : sans connexion, sans aucune donnée du magasin.
   // 503 si la base ne répond plus.

@@ -33,6 +33,7 @@ test('photo envoyée par code-barres : enregistrée, servie, dans image_url ; la
   assert.match(served.headers.get('cache-control') ?? '', /immutable/);
   assert.equal(Buffer.from(await served.arrayBuffer()).length, jpeg(1).length);
   assert.equal((await (await put('6110000000011', jpeg(1))).json()).status, 'unchanged');
+  assert.equal((await fetch(body.image_url.replace(/-[0-9a-f]{12}/, '-000000000000'))).status, 404);
   // ?keep=1 : la photo déjà là est gardée
   const kept = await fetch(`${srv.base}/admin/photos/6110000000011?keep=1`, {
     method: 'PUT', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${manager.token}` }, body: jpeg(9),
