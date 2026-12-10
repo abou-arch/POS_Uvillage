@@ -1,0 +1,10 @@
+# Regarde GitHub toutes les 5 minutes ; ne fait rien si la branche Abou n'a pas bougé.
+[Unit]
+Description=Déploiement automatique du POS et de BreakLine toutes les 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

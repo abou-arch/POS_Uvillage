@@ -1,0 +1,10 @@
+# Déploiement automatique depuis la branche Abou (deploiement-auto.sh), lancé par uvillage-deploiement.timer.
+[Unit]
+Description=Déploiement automatique du POS et de BreakLine (branche Abou)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/uvillage/POS_Uvillage/server/deploy/deploiement-auto.sh
+TimeoutStartSec=30min
