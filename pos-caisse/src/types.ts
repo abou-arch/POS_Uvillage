@@ -104,6 +104,8 @@ export interface CartLine {
   discount: number;
   tva_rate: number;
   stock: number;
+  /** Le caissier a confirmé vendre des pièces réservées par des précommandes BreakLine (contrat 0.14). */
+  sold_reserved?: boolean;
 }
 
 export type PaymentMethod = 'cash' | 'card' | 'mobile' | 'qr' | 'credit';
@@ -116,6 +118,8 @@ export interface SaleLine extends Omit<CartLine, 'stock' | 'unit'> {
   unit?: Unit;
   /** Vendue au-delà du stock connu de la caisse (contrat 0.11) : le back-office la signale à régulariser. */
   sold_without_stock?: boolean;
+  /** Pièces réservées en ligne vendues au comptoir après confirmation du caissier (contrat 0.14). */
+  sold_reserved?: boolean;
   total_ht: number;
   total_tva: number;
   total_ttc: number;

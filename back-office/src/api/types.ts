@@ -169,8 +169,10 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number }
   customers_due: { count: number; total: number; top: Customer[] }
+  /** Dernier contrôle de concordance POS ↔ BreakLine (contrat 0.14) ; null : jamais lancé. */
+  breakline_check?: BreaklineCheck | null
   overview: Overview
 }
 
@@ -261,3 +263,11 @@ export interface InventoryRow {
   counted: number | null; expected: number | null; delta: number | null; counted_at: string | null; counted_by_name: string | null
 }
 export const INVENTORY_STATUS: Record<InventoryStatus, string> = { open: 'En cours', validated: 'Validé', cancelled: 'Annulé' }
+
+/** Rapport du contrôle de concordance POS ↔ BreakLine (nuit ou manuel, contrat 0.14). */
+export interface BreaklineCheck {
+  at: string; trigger: 'nuit' | 'manuel'; ok: boolean; error?: string
+  checked?: number; stock_mismatches?: number; price_gaps?: number; missing_remotely?: number; requeued?: number
+  samples?: { code: string; name: string; pos: number; breakline: number }[]
+  findings?: { level: string; text: string }[]
+}

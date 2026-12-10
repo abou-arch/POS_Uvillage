@@ -47,6 +47,9 @@ import { HeldListModal } from './HeldListModal';
 import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
+import { ReservedModal } from './ReservedModal';
+import { useReservations } from '../db/reservations';
+import { reservedConflict, type ReservedConflict } from '../state/reserved';
 import { ProductGrid } from './ProductGrid';
 import { SessionModal } from './SessionModal';
 import { PrintSheet } from './Ticket';
@@ -79,6 +82,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [showHeld, setShowHeld] = useState(false);
   const [receiving, setReceiving] = useState(false); // arrivage d'un fournisseur (contrat 0.14)
+  // Pièce réservée en ligne demandée au comptoir : l'action attend la confirmation du caissier (contrat 0.14).
+  const [reservedAsk, setReservedAsk] = useState<{ action: CartAction; conflict: ReservedConflict } | null>(null);
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
   const [resumeNotice, setResumeNotice] = useState<string | null>(null);
   const [refunding, setRefunding] = useState<string | null>(null); // numéro du ticket à retourner ('' : à taper)
@@ -105,6 +110,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
+  const reservations = useReservations(session.storeId);
   // Vente hors stock (contrat 0.11) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
   const storeSettings = useStoreSettings(session.storeId);
   const allowOutOfStock = storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
@@ -273,14 +279,22 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
 
   // Le résumé de la vente précédente disparaît dès qu'un article du client suivant est ajouté.
   // Vente hors stock refusée dans ce magasin : l'article n'entre pas au panier, le caissier voit le stock restant.
-  function cartDispatch(action: CartAction) {
+  function cartDispatch(action: CartAction, reservedConfirmed = false) {
     const refused = actionStockError(cart, action, allowOutOfStock);
     if (refused) {
       setError(refused);
       return;
     }
+    const conflict = reservedConfirmed ? null : reservedConflict(cart, action, reservations);
+    if (conflict) {
+      setReservedAsk({ action, conflict });
+      return;
+    }
     if (action.type === 'add') setLastSale(null);
     dispatch(action);
+    if (reservedConfirmed) {
+      dispatch({ type: 'markReserved', productId: action.type === 'add' ? action.product.id : (action as { productId: string }).productId });
+    }
   }
 
   // Article choisi sans étiquette de balance (tuile, code, nom) : au poids, le caissier tape d'abord le poids (§1).
@@ -579,6 +593,11 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
             document.getElementById('scan')?.focus(); // la douchette reste prête après un clic sur une tuile
           }} />
       </main>
+      {reservedAsk && (
+        <ReservedModal conflict={reservedAsk.conflict}
+          onConfirm={() => { const a = reservedAsk.action; setReservedAsk(null); cartDispatch(a, true); }}
+          onClose={() => { setReservedAsk(null); document.getElementById('scan')?.focus(); }} />
+      )}
       {receiving && (
         <ReceptionModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules}
           online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setReceiving(false)} />

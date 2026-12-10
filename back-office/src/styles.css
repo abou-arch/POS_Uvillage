@@ -409,3 +409,7 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 .who-button:hover { background:var(--surface-2); }
 .actions-cell { display:flex; justify-content:flex-end; gap:var(--sp-1); white-space:nowrap; }
 .reset-input { letter-spacing:.35em; font-size:18px; text-align:center; font-variant-numeric:tabular-nums; }
+
+/* Éléments à régulariser en retard (contrat 0.14) : bandeau en haut de chaque page */
+.overdue { margin-bottom:var(--sp-3); align-items:flex-start; }
+.overdue a { color:inherit; text-decoration:underline; }

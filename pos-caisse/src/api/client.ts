@@ -103,6 +103,11 @@ export const api = {
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
   /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
   storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
+  /** Pièces réservées par les précommandes BreakLine pas encore retirées (contrat 0.14). */
+  reservations: (storeId: string) =>
+    request<{ at: string | null; items: { product_id: string; reserved: number }[] }>(
+      `/breakline/reservations?store_id=${encodeURIComponent(storeId)}`,
+    ),
   /** Arrivages du magasin des dernières 24 h (contrat 0.14) : montrés pour ne pas saisir deux fois une livraison. */
   receptions: (storeId: string) => request<Reception[]>(`/receptions?store_id=${encodeURIComponent(storeId)}`),
   /** Arrivage saisi à la caisse (0.14) : le stock monte tout de suite. Idempotent par id. */

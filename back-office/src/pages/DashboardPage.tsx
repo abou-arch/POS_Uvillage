@@ -3,7 +3,7 @@
 // courbe, moyens de paiement, dépenses, meilleurs articles) et les alertes (stock, sessions, à vérifier, clients).
 import { useState, type ReactNode } from 'react'
 import { api, qs } from '../api/client'
-import { EXPENSE_LABELS, METHOD_LABELS, type Dashboard } from '../api/types'
+import { EXPENSE_LABELS, METHOD_LABELS, type BreaklineCheck, type Dashboard } from '../api/types'
 import { AreaLine, Donut, GroupedBars, HBars, SignedBars } from '../components/charts'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat, type IconName } from '../components/ui'
@@ -65,7 +65,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   const o = d.overview
   const s = d.report.summary
   const p = d.previous.summary
-  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch + (d.warnings.out_of_stock ?? 0) + (d.warnings.receptions_open ?? 0)
+  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch + (d.warnings.out_of_stock ?? 0) + (d.warnings.receptions_open ?? 0) + (d.warnings.reserved_sold ?? 0)
   const months = o.monthly.months
   const monthLabels = months.map((m) => monthLabel(m.month))
   const monthTitles = months.map((m) => monthLabel(m.month, true))
@@ -237,6 +237,8 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             <Warning n={d.warnings.expected_mismatch} label="Clôtures aux attendus différents" href="#/sessions" />
             <Warning n={d.warnings.out_of_stock ?? 0} label="Ventes hors stock à régulariser" href="#/stock" />
             <Warning n={d.warnings.receptions_open ?? 0} label="Arrivages saisis à la caisse à rattacher" href="#/achats" />
+            <Warning n={d.warnings.reserved_sold ?? 0} label="Pièces réservées en ligne vendues au comptoir" href="#/ventes" />
+            {d.breakline_check && <CheckLine check={d.breakline_check} timeZone={timeZone} />}
           </ul>
         </Panel>
       </div>
@@ -285,6 +287,23 @@ function Warning({ n, label, href }: { n: number; label: string; href: string })
       <Icon name={n ? 'alert' : 'check'} />
       <span className="grow">{n ? <a href={href}>{label}</a> : <span className="muted">{label}</span>}</span>
       <Badge tone={n ? 'amber' : 'neutral'}>{n}</Badge>
+    </li>
+  )
+}
+
+/** Contrôle de concordance POS ↔ BreakLine de la nuit (contrat 0.14) : écarts trouvés et corrigés. */
+function CheckLine({ check, timeZone }: { check: BreaklineCheck; timeZone: string }) {
+  const found = (check.stock_mismatches ?? 0) + (check.price_gaps ?? 0) + (check.missing_remotely ?? 0)
+  const label = !check.ok
+    ? `Contrôle BreakLine en échec (${formatDateTime(check.at, timeZone)}) : ${check.error}`
+    : found
+      ? `Contrôle BreakLine du ${formatDateTime(check.at, timeZone)} : ${found} écart(s), ${check.requeued ?? 0} article(s) renvoyé(s) pour correction`
+      : `Contrôle BreakLine du ${formatDateTime(check.at, timeZone)} : tout concorde`
+  return (
+    <li>
+      <Icon name={!check.ok || found ? 'alert' : 'check'} />
+      <span className="grow"><a href="#/reglages">{label}</a></span>
+      <Badge tone={!check.ok ? 'red' : found ? 'amber' : 'green'}>{check.ok ? found : '!'}</Badge>
     </li>
   )
 }

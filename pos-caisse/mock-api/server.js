@@ -525,6 +525,12 @@ app.post('/api/cash-sessions/:id/close', (req, res) => {
 // Pratique pour vérifier pendant le dev, hors contrat (comme GET /api/sales).
 app.get('/api/cash-sessions', (_req, res) => res.json([...cashSessions.values()]));
 app.get('/api/cash-movements', (_req, res) => res.json([...cashMovements.values()]));
+// Pièces réservées en ligne (contrat 0.14) : la fausse API n'a pas de précommandes, rien n'est réservé.
+app.get('/api/breakline/reservations', (req, res) => {
+  if (!req.user.store_ids.includes(String(req.query.store_id ?? ''))) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  res.json({ at: null, items: [] });
+});
+
 // Arrivage saisi à la caisse (contrat 0.14) : le stock monte tout de suite ; idempotent par id.
 const receptions = new Map();
 const receptionOut = (r) => ({ ...r, lines_count: r.lines.length });

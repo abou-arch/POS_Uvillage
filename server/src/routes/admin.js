@@ -14,11 +14,14 @@ import { clean, fail, fitsUnit, isDay, isId, isInt, isQuantity, isUuid, round3 }
 import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
 import { customerFields, expectedByMethod, publicSession } from './pos.js';
 import { inventoryRoutes } from './inventories.js';
+import { lastCheck } from '../nightlyCheck.js';
 import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
 
 const bool = (v) => v === true || v === 1;
+/** Au-delà, un élément « à régulariser » est en retard et s'affiche en haut de chaque page du back-office. */
+export const OVERDUE_HOURS = 48;
 
 const adminOnly = (req) => { if (req.user.role !== 'admin') fail(403, 'FORBIDDEN', 'Réservé à l’administrateur'); };
 const tvaRates = (db) => getSetting(db, 'tva_rates', DEFAULT_TVA_RATES);
@@ -74,10 +77,15 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
         // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11).
         out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
           AND resolved_at IS NULL`, ...storeIds).n,
+        // Pièces réservées en ligne vendues au comptoir sur la période, après confirmation du caissier (contrat 0.14).
+        reserved_sold: get(db, `SELECT COUNT(*) AS n FROM sales s, json_each(s.doc, '$.lines') l WHERE s.store_id IN (${inList(storeIds)})
+          AND s.created_at >= ? AND s.created_at < ? AND s.status = 'completed' AND json_extract(l.value, '$.sold_reserved') = 1`,
+        ...storeIds, from, to).n,
         // Arrivages saisis à la caisse, pas encore rattachés à une facture (contrat 0.14).
         receptions_open: get(db, `SELECT COUNT(*) AS n FROM receptions WHERE store_id IN (${inList(storeIds)})
           AND purchase_id IS NULL AND closed_at IS NULL`, ...storeIds).n,
       },
+      breakline_check: lastCheck(db), // contrôle de concordance de la nuit (contrat 0.14)
       customers_due: { count: debtors.length, total: debtors.reduce((n, c) => n + c.balance, 0), top: debtors.slice(0, 5) },
       overview: overview(db, { storeIds, from, to, timeZone: tz, year: req.query.year }),
     });
@@ -663,15 +671,53 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
     });
   });
 
-  // Ligne régularisée (stock recompté ou corrigé) : elle sort de la liste « à régulariser ». Idempotent.
+  // Ligne régularisée : elle sort de la liste « à régulariser ». Idempotent.
+  // Avec `counted` (contrat 0.14) : le responsable a recompté l'étagère. Le stock devient la quantité comptée (mouvement
+  // « inventory » tracé) et toutes les lignes ouvertes de cet article dans ce magasin sont régularisées : le comptage
+  // les couvre toutes. Sans `counted` : la ligne seule (stock corrigé autrement, ou écart accepté).
   r.post('/out-of-stock/:id/resolve', (req, res) => {
     const row = get(db, 'SELECT * FROM out_of_stock_lines WHERE id = ?', req.params.id);
     if (!row || !req.user.store_ids.includes(row.store_id)) fail(404, 'NOT_FOUND', 'Ligne introuvable');
     const note = clean(req.body?.note ?? '', 200);
-    if (!row.resolved_at) {
-      run(db, 'UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ? WHERE id = ?', nowIso(), req.user.id, note || null, row.id);
+    const counted = req.body?.counted;
+    if (counted === undefined || counted === null) {
+      if (!row.resolved_at) {
+        run(db, 'UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ? WHERE id = ?', nowIso(), req.user.id, note || null, row.id);
+      }
+      return res.json({ id: row.id, status: 'resolved' });
     }
-    res.json({ id: row.id, status: 'resolved' });
+    const p = get(db, 'SELECT id, unit, name FROM products WHERE id = ?', row.product_id);
+    if (!p) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (!(counted === 0 || (isQuantity(counted) && fitsUnit(p.unit, counted))) || counted > 100_000) {
+      fail(400, 'INVALID_QUANTITY', p.unit === 'unit' ? 'Quantité comptée : nombre entier de pièces' : 'Quantité comptée invalide (3 décimales au plus)');
+    }
+    const at = nowIso();
+    const result = tx(db, () => {
+      const current = get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', p.id, row.store_id)?.quantity ?? 0;
+      moveStock(db, { productId: p.id, storeId: row.store_id, delta: toMilli(counted) - current, kind: 'inventory', refId: row.id,
+        note: `Recomptage après une vente hors stock${note ? ` : ${note}` : ''}`, userId: req.user.id, at });
+      const done = run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ?
+        WHERE product_id = ? AND store_id = ? AND resolved_at IS NULL`, at, req.user.id, `Étagère recomptée : ${counted}`, p.id, row.store_id);
+      return { resolved: Number(done.changes), stock: counted, before: fromMilli(current) };
+    });
+    res.json({ id: row.id, status: 'resolved', ...result });
+  });
+
+  // Éléments à régulariser en retard (contrat 0.14) : le back-office les affiche en haut de chaque page tant qu'ils ne
+  // sont pas traités. 48 h : le temps qu'un responsable passe au magasin.
+  r.get('/overdue', (req, res) => {
+    const storeIds = storesOf(req);
+    const S = inList(storeIds);
+    const before = nowIso(new Date(Date.now() - OVERDUE_HOURS * 3_600_000));
+    const outOfStock = get(db, `SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM out_of_stock_lines
+      WHERE store_id IN (${S}) AND resolved_at IS NULL AND created_at < ?`, ...storeIds, before);
+    const receptions = get(db, `SELECT COUNT(*) AS n, MIN(created_at) AS oldest FROM receptions
+      WHERE store_id IN (${S}) AND purchase_id IS NULL AND closed_at IS NULL AND created_at < ?`, ...storeIds, before);
+    res.json({
+      hours: OVERDUE_HOURS,
+      out_of_stock: { count: outOfStock.n, oldest: outOfStock.oldest },
+      receptions: { count: receptions.n, oldest: receptions.oldest },
+    });
   });
 
   r.post('/stores/:id/registers', (req, res) => {
@@ -722,6 +768,13 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
 
   // Remet en file ce qui a été abandonné (article refusé, mouvement sur un article inconnu…) et relance la synchro.
   r.post('/breakline/retry', (_req, res) => res.json(bridgeOrFail().retry()));
+  // Contrôle de concordance (contrat 0.14) : dernier rapport (nuit ou manuel), et lancement à la demande.
+  r.get('/breakline/check', (_req, res) => res.json({ last: lastCheck(db) }));
+  r.post('/breakline/check', async (_req, res) => {
+    const bridge = bridgeOrFail();
+    if (!bridge.check) fail(409, 'CHECK_UNAVAILABLE', 'Contrôle disponible en mode miroir avec une clé d’API BreakLine');
+    res.json({ last: await bridge.check() });
+  });
 
   // Envoyer un article du POS vers BreakLine (proposé en précommande ou non).
   r.post('/products/:id/breakline', (req, res) => {

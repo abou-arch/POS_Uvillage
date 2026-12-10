@@ -56,6 +56,7 @@ export function chargesHint(cents: number | null): string | null {
 export type CartAction =
   | { type: 'add'; product: Product; quantity?: number } // quantity : le poids en kg d'un article au poids (1 par défaut)
   | { type: 'setQuantity'; productId: string; quantity: number }
+  | { type: 'markReserved'; productId: string } // pièces réservées en ligne vendues après confirmation (contrat 0.14)
   | { type: 'setDiscount'; productId: string; discount: number }
   | { type: 'remove'; productId: string }
   | { type: 'setCustomer'; customer: Customer | null }
@@ -68,7 +69,7 @@ export type CartAction =
   | { type: 'restore'; state: CartState };
 
 const clamp = (n: number, min: number, max: number) => Math.min(Math.max(Number.isFinite(n) ? n : min, min), max);
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+export const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
  * Quantité refusée (§1, contrat 0.7) : un article à la pièce se vend à l'unité (pas 1,5), un article au poids en kg
@@ -208,6 +209,8 @@ function apply(state: CartState, action: CartAction): CartState {
       };
       return { ...state, lines: [...state.lines, line] };
     }
+    case 'markReserved':
+      return { ...state, lines: state.lines.map((l) => (l.product_id === action.productId ? { ...l, sold_reserved: true } : l)) };
     case 'setQuantity':
       // Quantité refusée (1,5 pour un article à la pièce, poids au dixième de gramme…) : le panier ne change pas.
       return {

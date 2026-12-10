@@ -11,6 +11,11 @@ Changements par version :
   - §12 : `GET /api/admin/receptions`, `POST /api/admin/receptions/{id}/close`, `reception_ids` dans
     `POST /api/admin/purchases` (seuls les écarts facture − arrivage bougent le stock), `receptions_open` dans les
     signalements du tableau de bord.
+  - §3 : `GET /api/breakline/reservations` : pièces réservées par les précommandes BreakLine. §5 :
+    `lines[].sold_reserved` (pièce réservée vendue au comptoir après confirmation du caissier).
+  - §12 : `counted` dans `POST /api/admin/out-of-stock/{id}/resolve` (recomptage de l'étagère), régularisation par
+    l'inventaire, `GET /api/admin/overdue` (éléments en retard de plus de 48 h), contrôle de concordance de la nuit
+    (`GET`/`POST /api/admin/breakline/check`, `breakline_check` et `reserved_sold` au tableau de bord).
 - **0.11 (approuvé le 8 décembre 2026)** : préparation de la beta « Supérette 2.0 ».
   - §2 et §3 : vente d'un article hors stock, réglage par magasin `allow_out_of_stock` (désactivé par défaut), dans la
     réponse du login et dans la nouvelle route `GET /api/stores/{store_id}/settings`, relue à chaque synchro.
@@ -290,6 +295,20 @@ magasin, caissier compris : sans cela, la marchandise rangée en rayon reste en 
   plus (`400 INVALID_QUANTITY`) ; article inconnu ou désactivé `422 PRODUCT_UNKNOWN` ; article sans suivi de stock
   `422 STOCK_NOT_TRACKED`. Un article nouveau se crée d'abord (`POST /api/products`).
 - Réponse `201` : `{ reception, lines, status: "created" }`. `reception.status` : `open` (à rattacher), `linked`, `closed`.
+
+### `GET /api/breakline/reservations?store_id=st_1` (0.14, proposé)
+
+Pièces réservées par les précommandes BreakLine pas encore retirées, lues par le serveur à chaque synchro (photo
+complète, jamais une différence). La caisse les garde pour travailler hors ligne.
+
+```json
+{ "at": "2026-12-10T12:00:00Z", "items": [{ "product_id": "p_14", "reserved": 2 }] }
+```
+
+- Magasin non relié à BreakLine : `{ "at": null, "items": [] }`. Magasin non autorisé : `403`.
+- La caisse calcule les pièces libres pour le comptoir (`stock − réservées`, sans les pièces de la précommande qu'on est
+  en train de retirer). Au-delà, elle demande confirmation au caissier ; confirmée, la ligne de vente porte
+  `sold_reserved: true` (§5), comptée au tableau de bord (`warnings.reserved_sold`). La vente n'est jamais refusée.
 
 ### `GET /api/receptions?store_id=st_1` (0.14, proposé)
 
@@ -1012,6 +1031,9 @@ Jours au format `AAAA-MM-JJ` (fuseau des réglages), jamais dans le futur (le le
 | `GET /api/admin/purchases?store_id&supplier_id&from&to&due&search` | Factures d'achat (numéro, référence du fournisseur, total, réglé, reste dû) et totaux de la sélection. |
 | `GET /api/admin/purchases/{id}` | Facture, lignes (article, quantité, prix d'achat unitaire, total), règlements. |
 | `POST /api/admin/purchases` | `{ id?, supplier_id, store_id, invoice_date, invoice_ref?, note?, lines: [{ product_id, quantity, unit_cost }], payment?: { amount, method, paid_on? } }`. Idempotent par `id` (UUID) : renvoyée telle quelle avec `status: "duplicate"`. Numéro `ACH-000001` attribué par l'API. Total d'une ligne = arrondi au centime de quantité × `unit_cost`. Tout ou rien : la marchandise entre en stock (mouvement `receipt` avec `ref_id` = la facture), un `unit_cost` > 0 devient le prix d'achat de l'article. Erreurs : `422 SUPPLIER_UNKNOWN`, `422 PRODUCT_UNKNOWN`, `400 INVALID_QUANTITY`, `422 PAYMENT_EXCEEDS_DUE`. |
+| `POST /api/admin/out-of-stock/{id}/resolve` avec `counted` (0.14) | Étagère recomptée : le stock devient `counted` (mouvement `inventory`, `ref_id` = la ligne), et toutes les lignes ouvertes de l'article dans ce magasin sont régularisées. Réponse `{ id, status, resolved, stock, before }`. Sans `counted` : comme avant (la ligne seule). La validation d'un inventaire régularise aussi les lignes vendues avant le comptage de l'article. |
+| `GET /api/admin/overdue?store_id` (0.14) | `{ hours: 48, out_of_stock: { count, oldest }, receptions: { count, oldest } }` : éléments à régulariser de plus de 48 h, affichés en haut de chaque page du back-office tant qu'ils ne sont pas traités. |
+| `GET /api/admin/breakline/check` · `POST …` (0.14) | Contrôle de concordance POS ↔ BreakLine (même analyse que `npm run breakline:check`), lancé seul chaque nuit à 3 h (heure du magasin) ou à la demande (`POST`). Les articles en écart de stock, de prix ou absents chez BreakLine sont remis dans la file du miroir (valeurs absolues). Réponse `{ last }` : `at`, `trigger` (`nuit`/`manuel`), `ok`, `error?`, `checked`, `stock_mismatches`, `price_gaps`, `missing_remotely`, `requeued`, `samples`, `findings`. Mode miroir avec clé d'API seulement (`409 CHECK_UNAVAILABLE`). |
 | `GET /api/admin/receptions?store_id&status` (0.14) | Arrivages saisis à la caisse, avec leurs lignes (article, quantité, prix d'achat connu). `status=open` (défaut) : tous ceux à rattacher, sans limite de date ; `linked`, `closed` ou `all` : sur la période `from`/`to`. |
 | `POST /api/admin/receptions/{id}/close` (0.14) | Clôture sans facture, `{ note }` obligatoire (`400 NOTE_REQUIRED`). Le stock ne bouge pas. Déjà rattaché ou clôturé : `409 RECEPTION_NOT_OPEN`. |
 | `POST /api/admin/purchases` avec `reception_ids` (0.14) | Jusqu'à 20 arrivages ouverts du même magasin (`422 RECEPTION_UNKNOWN`, `409 RECEPTION_NOT_OPEN`). Leur marchandise est déjà en stock : pour chaque article, seul l'écart quantité facturée − quantité reçue bouge le stock (mouvement `adjustment`) ; un article reçu mais absent de la facture en sort. Les arrivages passent à `linked` ; le détail de la facture les liste (`receptions`). |

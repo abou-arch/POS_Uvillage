@@ -97,3 +97,50 @@ describe('ventes hors stock', () => {
     assert.equal((await openRows()).total, 0);
   });
 });
+
+describe('régularisation par recomptage et retards (contrat 0.14)', () => {
+  const P9 = { id: 'p_9', name: 'THON ISABEL TOMATE', price_ttc: 1000, tva_rate: 20 };
+  const oversell = async (extra) => {
+    const stock = await stockOf('st_1', 'p_9');
+    const s = sale({ session, lines: [{ ...line(P9, Math.max(stock, 0) + extra), sold_without_stock: true }] });
+    const r = (await admin.post('/sales/batch', { sales: [s] })).body.results[0];
+    assert.equal(r.status, 'created', JSON.stringify(r));
+  };
+  const openFor = async (productId) => (await openRows()).rows.filter((r) => r.product_id === productId);
+
+  test('étagère recomptée depuis la ligne : stock = compté, toutes les lignes de l’article régularisées', async () => {
+    await oversell(2);
+    await oversell(1);
+    const rows = await openFor('p_9');
+    assert.equal(rows.length, 2);
+    assert.equal((await admin.post(`/admin/out-of-stock/${rows[0].id}/resolve`, { counted: 1.5 })).body.error.code, 'INVALID_QUANTITY');
+    const res = await admin.post(`/admin/out-of-stock/${rows[0].id}/resolve`, { counted: 7 });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.resolved, 2);
+    assert.equal(res.body.stock, 7);
+    assert.equal(await stockOf('st_1', 'p_9'), 7);
+    assert.equal((await openFor('p_9')).length, 0);
+    const move = srv.db.prepare("SELECT kind, note FROM stock_moves WHERE ref_id = ?").get(rows[0].id);
+    assert.equal(move.kind, 'inventory');
+  });
+
+  test('un inventaire régularise les ventes hors stock faites avant le comptage de l’article', async () => {
+    await oversell(3);
+    assert.equal((await openFor('p_9')).length, 1);
+    const inv = (await admin.post('/admin/inventories', { store_id: 'st_1', name: 'Conserves' })).body;
+    assert.equal((await admin.put(`/admin/inventories/${inv.id}/counts/p_9`, { counted: 4 })).status, 200);
+    assert.equal((await admin.post(`/admin/inventories/${inv.id}/validate`, {})).status, 200);
+    assert.equal((await openFor('p_9')).length, 0);
+  });
+
+  test('en retard après 48 h : compté pour le bandeau du back-office', async () => {
+    await oversell(1);
+    assert.equal((await admin.get('/admin/overdue?store_id=st_1')).body.out_of_stock.count, 0);
+    srv.db.prepare("UPDATE out_of_stock_lines SET created_at = '2020-01-01T00:00:00Z' WHERE product_id = 'p_9' AND resolved_at IS NULL").run();
+    const res = (await admin.get('/admin/overdue?store_id=st_1')).body;
+    assert.equal(res.hours, 48);
+    assert.equal(res.out_of_stock.count, 1);
+    assert.equal(res.out_of_stock.oldest, '2020-01-01T00:00:00Z');
+    assert.equal(res.receptions.count, 0);
+  });
+});

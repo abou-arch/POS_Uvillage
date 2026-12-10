@@ -124,6 +124,17 @@ export function posRoutes(db) {
 
   // Retrait d'une précommande BreakLine : le caissier saisit (ou scanne) le code du client, la commande arrive prête à
   // encaisser, au prix payé par le client. À l'encaissement, le stock réservé n'est pas décompté une seconde fois et
+  // Pièces réservées par les précommandes BreakLine pas encore retirées (contrat 0.14) : la caisse prévient avant de
+  // vendre au comptoir une pièce réservée. Magasin non relié à BreakLine : rien n'est réservé.
+  r.get('/breakline/reservations', (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    const bridge = currentBreakline();
+    if (!bridge?.reservations || bridge.storeId !== storeId) return res.json({ at: null, items: [] });
+    res.json(bridge.reservations());
+  });
+
   // BreakLine termine la commande (voir reservePickup dans breakline.js).
   r.get('/breakline/orders/:code', async (req, res) => {
     const storeId = String(req.query.store_id ?? '');
