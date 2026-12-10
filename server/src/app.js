@@ -6,6 +6,7 @@ import { ensureSchema } from './breakline.js';
 import { publicStore, storeIdsOf } from './core.js';
 import { all, get, nowIso, run } from './db.js';
 import { adminRoutes } from './routes/admin.js';
+import { photoRoutes } from './routes/photos.js';
 import { posRoutes } from './routes/pos.js';
 import { accountRoutes, publicAccountRoutes } from './routes/accounts.js';
 import { newToken, tokenHash, verifyPassword } from './security.js';
@@ -40,8 +41,9 @@ function securityHeaders(req, res, next) {
  * @param {string[]|null} [options.corsOrigins] origines autorisées ; null = toutes (développement)
  * @param {number} [options.pinIterations] itérations PBKDF2 des PIN (600 000 ; moins dans les tests)
  * @param {number} [options.ipFailures] échecs de connexion permis par IP en 15 minutes (30)
+ * @param {{ dir: string, publicUrl: string }} [options.photos] photos des articles : dossier et adresse publique du serveur
  */
-export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES }) {
+export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES, photos = null }) {
   ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
@@ -66,6 +68,9 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   };
   app.use(cors({ origin: corsOrigins ?? true }));
   app.use(express.json({ limit: '5mb' })); // un lot de 200 ventes hors ligne
+
+  // Photos des articles (contrat 0.15) : publiques comme une vitrine ; le nom change avec la photo, donc cache long.
+  if (photos) app.use('/photos', express.static(photos.dir, { immutable: true, maxAge: '365d', index: false, fallthrough: false }));
 
   // Surveillance (reverse proxy, supervision, contrat 0.11) : sans connexion, sans aucune donnée du magasin.
   // 503 si la base ne répond plus.
@@ -142,6 +147,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   });
 
   app.use('/api', accountRoutes(db));
+  if (photos) app.use('/api/admin', photoRoutes(db, photos));
   app.use('/api/admin', adminRoutes(db, { pinIterations }));
   app.use('/api', posRoutes(db));
 

@@ -69,6 +69,27 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return data as T
 }
 
+/** Photo d'un article (contrat 0.15) : envoyée telle quelle (JPEG), l'article est désigné par code-barres ou code. */
+export async function putPhoto(key: string, photo: Blob, keep = false): Promise<{ product_id: string; code: string; name: string; status: 'saved' | 'unchanged' | 'kept'; image_url: string }> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}/admin/photos/${encodeURIComponent(key)}${keep ? '?keep=1' : ''}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': photo.type || 'image/jpeg', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: photo,
+    })
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'Serveur injoignable. Vérifiez la connexion et que le serveur est lancé.')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (res.status === 401) onUnauthorized?.()
+    const e = data?.error
+    throw new ApiError(res.status, e?.code ?? 'HTTP', e?.message ?? `Erreur ${res.status}`, e?.details ?? {})
+  }
+  return data
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),

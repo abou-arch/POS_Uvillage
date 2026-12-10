@@ -9,6 +9,10 @@ Changements par version :
   - §9 : champ `released_at` de l'objet session. `POST /api/cash-sessions/{id}/release` : le poste qui tient une
     session ouverte la lâche à la déconnexion, une fois tout envoyé ; elle reste ouverte. `POST
     /api/cash-sessions/{id}/claim` : un poste reprend une session libérée et reçoit les montants attendus jusque-là.
+  - §12 : photos des articles. `PUT /api/admin/photos/{code-barres ou code}` (corps = la photo JPEG, PNG ou WEBP, 3 Mo
+    au plus ; `?keep=1` garde une photo déjà là) et `DELETE /api/admin/products/{id}/photo`. Le serveur range la photo,
+    la sert sous `/photos/` et met son adresse dans `image_url` ; BreakLine la reçoit par le miroir et la télécharge
+    (hôtes de `POS_IMAGE_HOSTS`). Une photo importée au POS n'est plus remplacée par celle relue dans BreakLine.
 - **0.14 (proposé le 10 décembre 2026)** : arrivage d'un fournisseur en l'absence du responsable du stock.
   - §3 : `POST /api/receptions` et `GET /api/receptions` (tout utilisateur du magasin, caissier compris) : ce qui est rangé
     en rayon entre en stock tout de suite, donc aussi sur BreakLine (miroir).

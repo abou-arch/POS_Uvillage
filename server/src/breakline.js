@@ -28,6 +28,7 @@ import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
 import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
 import { applyDraft } from "./breaklineDrafts.js";
+import { OWN_PHOTO } from "./photos.js";
 
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
@@ -751,6 +752,8 @@ export function createBreakline({
       for (const [id, image] of photos) {
         const p = get(db, "SELECT image_url FROM products WHERE id = ?", id);
         if (!p || p.image_url === image) continue;
+        // Photo importée au POS (contrat 0.15) : c'est elle que BreakLine télécharge, elle n'est pas remplacée ici.
+        if (OWN_PHOTO.test(p.image_url ?? "") && !(p.image_url ?? "").startsWith(`${origin}/`)) continue;
         if (!image && !(p.image_url ?? "").startsWith(`${origin}/`)) continue; // photo saisie au POS : gardée
         if (!image && !p.image_url) continue;
         run(db, "UPDATE products SET image_url = ?, updated_at = ? WHERE id = ?", image, stampNow(), id);

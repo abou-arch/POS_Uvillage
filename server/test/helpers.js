@@ -2,6 +2,9 @@
 // La démonstration n'a qu'une supérette ; les tests y ajoutent un second magasin pour vérifier les règles entre magasins
 // (caisse d'un autre magasin refusée, magasin non autorisé…), que l'API garde.
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
 import { seedDemo } from '../src/seed.js';
@@ -26,8 +29,11 @@ export const testData = {
 export async function startServer() {
   const db = openDb(':memory:');
   await seedDemo(db, { pinIterations: PIN_ITERATIONS, data: testData });
-  const server = createApp({ db, pinIterations: PIN_ITERATIONS }).listen(0, '127.0.0.1');
+  // Photos des articles : dossier temporaire ; l'adresse publique est celle du serveur de test (port connu après l'écoute).
+  const photos = { dir: mkdtempSync(join(tmpdir(), 'pos-photos-')), publicUrl: '' };
+  const server = createApp({ db, pinIterations: PIN_ITERATIONS, photos }).listen(0, '127.0.0.1');
   await new Promise((ok) => server.once('listening', ok));
+  photos.publicUrl = `http://127.0.0.1:${server.address().port}`;
   const base = `http://127.0.0.1:${server.address().port}/api`;
 
   async function call(method, path, { token, body } = {}) {
@@ -48,7 +54,7 @@ export async function startServer() {
     return { token, user: res.body.user, stores: res.body.stores, get: as('GET'), post: as('POST'), put: as('PUT'), del: as('DELETE') };
   }
 
-  return { db, base, call, login, close: () => new Promise((ok) => server.close(ok)) };
+  return { db, base, photos, call, login, close: () => new Promise((ok) => server.close(ok)) };
 }
 
 /** Ligne de vente au format du contrat, totaux calculés comme la caisse. */

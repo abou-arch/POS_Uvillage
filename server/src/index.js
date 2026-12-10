@@ -49,11 +49,15 @@ startPopularity(db);
 startBreakline(db);
 
 const corsOrigins = env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : null;
-const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined });
-// Caisse et back-office servis à la même adresse que l'API (tunnel provisoire, Hostinger) : voir src/apps.js.
-const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
 const port = Number(env.PORT) || 4100;
 const host = env.HOST ?? '127.0.0.1';
+// Photos des articles (contrat 0.15) : à côté de la base (data/photos, gardé quand le conteneur est reconstruit), et
+// l'adresse publique du serveur, que BreakLine utilise pour les télécharger.
+const publicUrl = env.PUBLIC_URL ?? (env.POS_DOMAIN ? `https://${env.POS_DOMAIN}` : `http://${host}:${port}`);
+const photos = { dir: resolve(dirname(dbPath), 'photos'), publicUrl };
+const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined, photos });
+// Caisse et back-office servis à la même adresse que l'API (tunnel provisoire, Hostinger) : voir src/apps.js.
+const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
 const server = app.listen(port, host, () => {
   console.log(`Serveur POS sur http://${host}:${port}/api (base : ${dbPath})`);
   for (const path of apps) console.log(`  ${path === '/caisse/' ? 'Caisse' : 'Back-office'} : http://${host}:${port}${path}`);

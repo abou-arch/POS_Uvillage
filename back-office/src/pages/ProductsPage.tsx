@@ -1,10 +1,12 @@
 // Articles : liste (code, unité, stock, prix d'achat et de vente, TVA, statut), fiche, création et modification.
 // Toute modification part vers les caisses à leur synchronisation suivante (updated_at, contrat §3).
-import { useState, type FormEvent } from 'react'
-import { api, ApiError, qs } from '../api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { api, ApiError, putPhoto, qs } from '../api/client'
 import { MOVE_LABELS, type Category, type Product, type StockMove, type Unit } from '../api/types'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
+import { PhotoImport } from '../components/PhotoImport'
+import { shrinkPhoto } from '../lib/photos'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
@@ -37,6 +39,7 @@ export function ProductsPage() {
   const [status, setStatus] = useState<Status>('active')
   const [category, setCategory] = useState('')
   const [creating, setCreating] = useState(false)
+  const [importingPhotos, setImportingPhotos] = useState(false)
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulk, setBulk] = useState(false)
@@ -91,6 +94,7 @@ export function ProductsPage() {
     <>
       <PageHeader title="Articles" subtitle={`${plural(rows.length, 'article')}${storeId ? ` · stock de ${me.stores.find((s) => s.id === storeId)?.name}` : ' · stock de tous les magasins'}`}
         actions={<>
+          <Button icon="image" onClick={() => setImportingPhotos(true)}>Importer des photos</Button>
           <Button icon="download" disabled={!rows.length} onClick={exportCsv}>Exporter</Button>
           <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvel article</Button>
         </>} />
@@ -163,6 +167,7 @@ export function ProductsPage() {
         <Pager offset={offset} total={rows.length} onChange={setOffset} />
       </Panel>
       {creating && <ProductForm onClose={() => setCreating(false)} onSaved={(p) => { setCreating(false); go(`/articles/${p.id}`) }} />}
+      {importingPhotos && <PhotoImport onClose={() => setImportingPhotos(false)} onDone={reload} />}
       {bulk && <BulkEdit ids={[...selected]} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSelected(new Set()); reload() }} />}
     </>
   )
@@ -286,6 +291,7 @@ export function ProductPage({ id }: { id: string }) {
             <dt>Modifié</dt><dd>{formatDateTime(p.updated_at, timeZone)}</dd>
           </dl>
         </Panel>
+        <ProductPhoto p={p} onChanged={reload} />
         <Panel title="Stock par magasin">
           <ul className="list">
             {me.stores.map((s) => {
@@ -432,5 +438,47 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </form>
     </Modal>
+  )
+}
+
+/** Photo de l'article (contrat 0.15) : changée ici une par une, ou en lot avec « Importer des photos ». */
+function ProductPhoto({ p, onChanged }: { p: Product; onChanged: () => void }) {
+  const { notify } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  async function change(file: File) {
+    setBusy(true)
+    try {
+      await putPhoto(p.code, await shrinkPhoto(file))
+      notify('Photo enregistrée : BreakLine la reçoit à la prochaine synchronisation.')
+      onChanged()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Photo refusée.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function remove() {
+    setBusy(true)
+    try {
+      await api.del(`/admin/products/${encodeURIComponent(p.id)}/photo`)
+      onChanged()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Photo non retirée.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel title="Photo" actions={<>
+      <Button icon="image" small busy={busy} onClick={() => input.current?.click()}>{p.image_url ? 'Changer' : 'Ajouter'}</Button>
+      {p.image_url && <Button icon="trash" small variant="ghost" title="Retirer la photo" disabled={busy} onClick={() => void remove()} />}
+    </>}>
+      <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void change(f) }} />
+      {p.image_url
+        ? <img className="product-photo" src={p.image_url} alt={p.name} />
+        : <Empty icon="image">Pas de photo. Ajoutez-en une, ou importez-les en lot depuis la liste des articles.</Empty>}
+    </Panel>
   )
 }
