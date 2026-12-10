@@ -25,6 +25,7 @@ import { all, get, nowIso, run, stampNow, tx } from "./db.js";
 import { moveStock, setProductHook, setStockHook } from "./core.js";
 import { isUuid } from "./validate.js";
 import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirror.js";
+import { applyDraft } from "./breaklineDrafts.js";
 
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
@@ -646,6 +647,33 @@ export function createBreakline({
     }
   }
 
+  /**
+   * Propositions d'articles faites dans BreakLine (contrat 0.13) : créées ici, puis confirmées. Avant le miroir, pour
+   * que les nouveaux articles partent dans le même envoi. Jamais bloquant : un BreakLine plus ancien n'a pas cette route,
+   * et une erreur ici ne doit pas empêcher le miroir de partir (la proposition attend la synchro suivante).
+   */
+  async function pullDrafts() {
+    let drafts;
+    try {
+      drafts = await send("/pos/drafts/");
+    } catch (e) {
+      warnOnce("drafts", `propositions d'articles non lues (${describe(e)}).`);
+      return;
+    }
+    for (const draft of Array.isArray(drafts) ? drafts : []) {
+      if (!Number.isInteger(draft?.id)) continue;
+      const result = tx(db, () => applyDraft(db, draft));
+      try {
+        await send(`/pos/drafts/${draft.id}/ack/`, { method: "POST", body: result });
+      } catch (e) {
+        // L'article est créé ; la proposition reviendra et sera « reliée » par son code-barres.
+        warnOnce(`draft:${draft.id}`, `proposition ${draft.id} non confirmée (${describe(e)}).`);
+        return;
+      }
+      if (result.status === "rejected") log.warn(`BreakLine : proposition « ${draft.name ?? "?"} » refusée (${result.reason}).`);
+    }
+  }
+
   async function push() {
     if (mirror) {
       await pushMirror();
@@ -1003,6 +1031,7 @@ export function createBreakline({
   const sync = () =>
     serial(async () => {
       try {
+        if (mirror) await pullDrafts();
         await push();
         if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
