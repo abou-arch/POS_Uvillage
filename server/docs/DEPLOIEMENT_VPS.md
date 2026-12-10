@@ -1,5 +1,57 @@
 # Déploiement sur un VPS (Hostinger, Ubuntu 24.04)
 
+> **Installation en place (décembre 2026) : Docker derrière le Traefik de Hostinger**, § 0 ci-dessous. La suite du
+> document (§ 1 à 10 : Node + systemd + Caddy) reste valable pour un VPS sans Docker.
+
+## 0. VPS Hostinger avec Docker Manager (installation actuelle)
+
+Le Traefik de Hostinger (`/docker/traefik`, réseau `host`, ports 80/443, certificats Let's Encrypt `letsencrypt`)
+reçoit le HTTPS et transmet aux conteneurs du réseau Docker `uvillage`. Rien d'autre n'est ouvert : pare-feu `ufw`
+avec SSH, 80 et 443 seulement ; la base et les serveurs des applications ne sont pas joignables de l'extérieur.
+
+| | Adresse | Code sur le VPS | Données |
+|---|---|---|---|
+| POS (caisse, back-office, API) | `https://srv2259439.hstgr.cloud` | `/opt/uvillage/POS_Uvillage` (git, branche Abou) | `/opt/uvillage/pos-data` |
+| BreakLine | `https://189-105-59-107.sslip.io` | `/opt/uvillage/BreakLine` (copie de la branche Abou) | conteneur `breakline-db` (`/opt/uvillage/breakline-db`), images `/opt/uvillage/breakline-media` |
+
+Les réglages et secrets sont dans `server/deploy/.env` (POS) et `BreakLine/deploy/.env`, droits 600, jamais dans
+Git ; modèles : `server/deploy/env.docker.example` et `deploy/env.example` de BreakLine. Les mots de passe créés à
+l'installation sont dans `/opt/uvillage/comptes.txt` (600). Après un changement de `.env` : `docker compose up -d`
+dans le même dossier.
+
+**Mettre à jour le POS** (sauvegarde d'abord ; les caisses vendent hors ligne pendant les quelques secondes de coupure) :
+
+```bash
+systemctl start uvillage-sauvegarde.service
+cd /opt/uvillage/POS_Uvillage && git pull --ff-only && cd server/deploy && docker compose up -d --build
+```
+
+**Mettre à jour BreakLine** (dépôt privé : le code part du PC qui a la branche Abou ; les migrations passent au
+démarrage du backend) :
+
+```bash
+git archive --format=tar Abou | ssh root@189.105.59.107 'tar -x -C /opt/uvillage/BreakLine'
+ssh root@189.105.59.107 'systemctl start uvillage-sauvegarde.service && cd /opt/uvillage/BreakLine/deploy && docker compose up -d --build'
+```
+
+**Sauvegardes** : `uvillage-sauvegarde.timer` lance `server/deploy/sauvegarde-vps.sh` chaque nuit à 3 h 30 (heure du
+Maroc) : base du POS (`pos-data/backups`), `pg_dump` et images de BreakLine (`/opt/uvillage/backups/breakline`),
+14 jours gardés. Journal : `journalctl -u uvillage-sauvegarde`. Récupérer aussi ces dossiers hors du VPS.
+
+**Restaurer le POS** : `docker compose stop` dans `server/deploy`, puis comme au § 7 avec les chemins de
+`/opt/uvillage/pos-data` (`backups/pos-….db` copié en `pos.db`, anciens `pos.db-wal` et `pos.db-shm` retirés,
+propriétaire `1000:1000`), puis `docker compose start`.
+
+**Restaurer BreakLine** :
+
+```bash
+cd /opt/uvillage/BreakLine/deploy && docker compose stop backend frontend
+docker exec -i breakline-db pg_restore -U breakline -d breakline --clean --if-exists < /opt/uvillage/backups/breakline/breakline-<DATE>.dump
+docker compose start backend frontend
+```
+
+Journaux : `docker logs -f pos-uvillage`, `docker logs -f breakline-backend`.
+
 Un seul serveur pour tout : l'API, la caisse (`/caisse/`) et le back-office (`/admin/`), derrière un reverse proxy
 HTTPS. Le tunnel trycloudflare reste le serveur de test (README, « Hébergement provisoire ») : `npm run start:tunnel`
 (`.env.tunnel`) et `npm run demo:en-ligne` ne changent pas, et aucune adresse de tunnel n'est écrite dans le code.
