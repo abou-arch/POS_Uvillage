@@ -70,6 +70,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  /** Santé du serveur, avec son fuseau et son décalage (`clock`) : sans connexion. */
+  health: () => request<{ status: string; clock?: unknown }>('/health'),
   login: (username: string, password: string) =>
     request<Auth>('/auth/login', {
       method: 'POST',

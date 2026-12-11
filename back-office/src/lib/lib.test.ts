@@ -72,16 +72,34 @@ describe('date et heure des ventes', () => {
   })
 })
 
-describe('périodes dans le fuseau du magasin', () => {
-  const tz = 'Africa/Casablanca'
+/** Décalage d'un fuseau à un instant, en minutes, d'après les données de fuseau de ce Node (jamais un « +1 » écrit en dur). */
+function offsetMinutes(timeZone: string, iso: string): number {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    .formatToParts(new Date(iso)).find((x) => x.type === 'timeZoneName')?.value ?? 'GMT'
+  const m = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(name)
+  return m?.[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0
+}
 
-  test('minuit à Casablanca (UTC+1) = 23h UTC la veille', () => {
+describe('périodes dans le fuseau du magasin', () => {
+  // Calculs vérifiés sur un fuseau fixe à UTC+1 (Etc/GMT-1 : le signe est inversé dans ces noms), qui ne change jamais.
+  // Le Maroc est revenu à GMT le 20 septembre 2026 : Africa/Casablanca est vérifié avec son décalage réel.
+  const tz = 'Etc/GMT-1'
+
+  test('minuit dans un fuseau à UTC+1 = 23h UTC la veille', () => {
     expect(dayStart('2026-11-12', tz).toISOString()).toBe('2026-11-11T23:00:00.000Z')
     expect(dayStart('2026-11-12', 'UTC').toISOString()).toBe('2026-11-12T00:00:00.000Z')
   })
 
+  test('minuit à Casablanca suit le décalage du fuseau', () => {
+    for (const day of ['2026-07-15', '2026-11-12', '2027-02-20']) {
+      const offset = offsetMinutes('Africa/Casablanca', `${day}T12:00:00Z`)
+      expect(dayStart(day, 'Africa/Casablanca').getTime()).toBe(Date.parse(`${day}T00:00:00Z`) - offset * 60_000)
+    }
+  })
+
   test('jour local d’un instant', () => {
     expect(dayIn(new Date('2026-11-12T23:30:00Z'), tz)).toBe('2026-11-13')
+    expect(dayIn(new Date('2026-11-12T22:30:00Z'), tz)).toBe('2026-11-12')
   })
 
   test('préréglages', () => {

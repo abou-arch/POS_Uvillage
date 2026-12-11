@@ -18,7 +18,11 @@ describe('GET /api/health', () => {
   test('sans connexion, sans aucune donnée du magasin', async () => {
     const res = await srv.call('GET', '/health');
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { status: 'ok' });
+    assert.equal(res.body.status, 'ok');
+    // Seulement le fuseau et son décalage (pour prévenir d'un navigateur pas à jour), rien du magasin.
+    assert.deepEqual(Object.keys(res.body).sort(), ['clock', 'status']);
+    assert.equal(res.body.clock.time_zone, 'Africa/Casablanca');
+    assert.ok(Number.isInteger(res.body.clock.utc_offset_minutes));
     assert.equal((await srv.call('GET', '/products')).status, 401); // le reste demande toujours un token
   });
 });

@@ -11,6 +11,11 @@ services:
     container_name: pos-uvillage
     restart: unless-stopped
     env_file: .env
+    environment:
+      # Traefik joint le conteneur par la passerelle du réseau Docker : son X-Forwarded-For (l'IP réelle du client)
+      # doit être cru, sinon la limite de connexions par IP s'appliquerait à tous les clients à la fois.
+      # Sans risque : le conteneur ne publie aucun port, seul Traefik peut le joindre.
+      TRUST_PROXY: "loopback, uniquelocal"
     volumes:
       # Base, sauvegardes : sur le disque du VPS, gardées quand le conteneur est reconstruit.
       - ${POS_DATA_DIR:-/opt/uvillage/pos-data}:/app/server/data

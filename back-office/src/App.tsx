@@ -4,6 +4,7 @@ import { api, hasToken, setToken, setUnauthorizedHandler } from './api/client'
 import type { Me } from './api/types'
 import { ROLE_LABELS } from './api/types'
 import { Login } from './components/Login'
+import { ClockBanner } from './components/ClockBanner'
 import { OverdueBanner } from './components/OverdueBanner'
 import { Button, ErrorBox, Icon, Loading, type IconName } from './components/ui'
 import { AppContext, type AppState, useRoute } from './lib/hooks'
@@ -169,7 +170,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
             </button>
             <Button icon="logout" variant="ghost" small title="Se déconnecter" onClick={onLogout} />
           </header>
-          <main className="content"><OverdueBanner />{page(route, isAdmin)}</main>
+          <main className="content"><ClockBanner /><OverdueBanner />{page(route, isAdmin)}</main>
         </div>
       </div>
       {passwordOpen && <ChangePasswordForm onClose={() => setPasswordOpen(false)} />}

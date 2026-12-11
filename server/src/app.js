@@ -8,6 +8,7 @@ import { all, get, nowIso, run } from './db.js';
 import { adminRoutes } from './routes/admin.js';
 import { photoRoutes } from './routes/photos.js';
 import { posRoutes } from './routes/pos.js';
+import { timezoneOf, utcOffsetMinutes } from './reports.js';
 import { accountRoutes, publicAccountRoutes } from './routes/accounts.js';
 import { newToken, tokenHash, verifyPassword } from './security.js';
 import { fail, HttpError } from './validate.js';
@@ -42,14 +43,20 @@ function securityHeaders(req, res, next) {
  * @param {number} [options.pinIterations] itérations PBKDF2 des PIN (600 000 ; moins dans les tests)
  * @param {number} [options.ipFailures] échecs de connexion permis par IP en 15 minutes (30)
  * @param {{ dir: string, publicUrl: string }} [options.photos] photos des articles : dossier et adresse publique du serveur
+ * @param {string} [options.trustProxy] proxys dont on croit X-Forwarded-For (réglage « trust proxy » d'Express) ;
+ *   « loopback » par défaut (proxy sur le même poste). Docker derrière Traefik : « loopback, uniquelocal ».
  */
-export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES, photos = null }) {
+export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES, photos = null,
+  trustProxy = 'loopback' }) {
   ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
   // Derrière Caddy, Nginx ou cloudflared (sur le même poste) : l'IP du client est dans X-Forwarded-For. Un en-tête
   // venu d'ailleurs n'est jamais cru (sinon chacun choisirait son IP et contournerait la limite de connexion).
-  app.set('trust proxy', 'loopback');
+  // Conteneur Docker derrière Traefik : le proxy arrive par la passerelle du réseau Docker (172.16.x.1), pas par la
+  // boucle locale ; sans TRUST_PROXY=« loopback, uniquelocal », tous les clients auraient la même IP et 30 échecs
+  // n'importe où bloqueraient la connexion de tout le magasin.
+  app.set('trust proxy', trustProxy);
   app.use(securityHeaders);
   const ipFails = new Map(); // ip → { count, until }
   const ipBlocked = (ip) => {
@@ -76,12 +83,15 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   }
 
   // Surveillance (reverse proxy, supervision, contrat 0.11) : sans connexion, sans aucune donnée du magasin.
-  // 503 si la base ne répond plus.
+  // 503 si la base ne répond plus. `clock` : le fuseau et son décalage tels que ce serveur les calcule ; la caisse et le
+  // back-office comparent avec leur navigateur et préviennent si ses données de fuseau sont dépassées (le Maroc est
+  // revenu à GMT le 20 septembre 2026 : un Chrome ancien le croit encore à UTC+1).
   app.get('/api/health', (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
       get(db, 'SELECT 1 AS ok');
-      res.json({ status: 'ok' });
+      const timeZone = timezoneOf(db);
+      res.json({ status: 'ok', clock: { time_zone: timeZone, utc_offset_minutes: utcOffsetMinutes(timeZone) } });
     } catch {
       res.status(503).json({ status: 'unavailable' });
     }

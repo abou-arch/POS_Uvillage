@@ -40,6 +40,21 @@ describe('connexion : limite par adresse IP', () => {
     assert.equal((await login(srv.base, 'admin', 'admin', ip)).status, 429);
   });
 
+  test('proxy non reconnu (trust proxy) : X-Forwarded-For ignoré, tous les clients partagent la limite', async () => {
+    const db = openDb(':memory:');
+    await seedDemo(db, { pinIterations: 1000, data: testData });
+    const other = await listen(createApp({ db, pinIterations: 1000, ipFailures: 2, trustProxy: '10.0.0.1' }));
+    try {
+      for (const ip of ['198.51.100.1', '198.51.100.2']) {
+        assert.equal((await login(other.base, 'x', 'y', { 'X-Forwarded-For': ip })).status, 401);
+      }
+      // L'en-tête n'est pas cru : les deux échecs comptent pour la même adresse, un troisième client est bloqué.
+      assert.equal((await login(other.base, 'admin', 'admin', { 'X-Forwarded-For': '198.51.100.3' })).status, 429);
+    } finally {
+      await other.close();
+    }
+  });
+
   test('mot de passe démesuré refusé sans calcul', async () => {
     assert.equal((await login(srv.base, 'admin', 'x'.repeat(10_000), { 'X-Forwarded-For': '192.0.2.1' })).status, 401);
   });

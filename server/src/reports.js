@@ -170,6 +170,14 @@ export function loadLookup(db) {
 
 export const timezoneOf = (db) => getSetting(db, 'timezone', DEFAULT_TIMEZONE);
 
+/** Décalage d'un fuseau à un instant, en minutes (heure locale − UTC), d'après les données de fuseau de ce Node. */
+export function utcOffsetMinutes(timeZone, at = new Date()) {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    .formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
+  const m = /GMT(?:([+-])(\d{2}):(\d{2}))?/.exec(name);
+  return m?.[1] ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+}
+
 const round3 = (n) => Math.round(n * 1000) / 1000;
 /** Unité d'une ligne : celle de la vente (contrat 0.7), sinon celle de l'article, sinon déduite de la quantité. */
 const unitOf = (line, product) => line.unit ?? product?.unit ?? (Number.isInteger(line.quantity) ? 'unit' : 'kg');

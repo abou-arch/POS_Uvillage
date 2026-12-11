@@ -55,7 +55,8 @@ const host = env.HOST ?? '127.0.0.1';
 // l'adresse publique du serveur, que BreakLine utilise pour les télécharger.
 const publicUrl = env.PUBLIC_URL ?? (env.POS_DOMAIN ? `https://${env.POS_DOMAIN}` : `http://${host}:${port}`);
 const photos = { dir: resolve(dirname(dbPath), 'photos'), publicUrl };
-const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined, photos });
+const trustProxy = env.TRUST_PROXY?.trim() || undefined; // défaut : « loopback » (voir createApp)
+const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined, photos, trustProxy });
 // Caisse et back-office servis à la même adresse que l'API (tunnel provisoire, Hostinger) : voir src/apps.js.
 const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
 const server = app.listen(port, host, () => {

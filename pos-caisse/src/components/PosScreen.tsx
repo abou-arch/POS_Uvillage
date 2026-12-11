@@ -3,6 +3,7 @@ import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
 import { useStoreSettings } from '../db/storeSettings';
+import { useClockCheck } from '../state/useClockCheck';
 import { cachedProducts } from '../db/catalog';
 import { cashSessionData, closeCashSession, recordCashMovement, sessionReceipt } from '../db/cashSessions';
 import { db } from '../db/db';
@@ -113,6 +114,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const reservations = useReservations(session.storeId);
   // Vente hors stock (contrat 0.11) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
   const storeSettings = useStoreSettings(session.storeId);
+  // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
+  const clockWrong = useClockCheck(TIME_ZONE);
   const allowOutOfStock = storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
@@ -534,6 +537,13 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <p className="banner" role="alert">
           <Icon name="alert" size={18} />{error}
           <button type="button" className="link" onClick={() => setError(null)}>Fermer</button>
+        </p>
+      )}
+      {clockWrong && (
+        <p className="banner" role="alert">
+          <Icon name="alert" size={18} />
+          Heure du Maroc fausse sur ce poste : le navigateur n’est pas à jour, les heures des tickets seraient décalées.
+          Mettez Chrome (ou Edge) à jour, puis relancez-le.
         </p>
       )}
       {products.loaded && products.value.length === 0 && sync.connection === 'offline' && (
