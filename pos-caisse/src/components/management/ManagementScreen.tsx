@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useManagementData } from '../../db/management';
 import { managementPages, PAGE_LABELS, type ManagementPage } from '../../state/permissions';
+import { useRights } from '../../db/storeSettings';
 import { placeOf } from '../../state/session';
 import type { SyncState } from '../../sync/useSync';
 import type { Session } from '../../types';
@@ -56,7 +57,7 @@ export function ManagementScreen({ session, sync, page, openSessionId, onSaleAct
   const ref = useRef<HTMLDialogElement>(null);
   const { data, loaded, error } = useManagementData(session.storeId, session.registerId);
   const { job, print } = useManagementPrint();
-  const pages = managementPages(session.user.role);
+  const pages = managementPages(useRights(session));
   const { storeName, registerName } = placeOf(session);
 
   useLayoutEffect(() => {

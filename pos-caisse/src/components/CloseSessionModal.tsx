@@ -3,7 +3,7 @@ import {
   closingError, closingNote, closingSteps, countedError, GAP_REASONS, gapText, MAX_TEXT_LENGTH, methodCounts, methodsToCheck,
   thresholdError, type ClosingStep, type Counted, type Expected,
 } from '../lib/cashSession';
-import { needsApproval } from '../state/permissions';
+import { needsApproval, type Rights } from '../state/permissions';
 import { parseSignedMad } from '../lib/money';
 import { formatMad } from '../lib/totals.js';
 import { METHOD_LABELS } from '../state/payment';
@@ -37,7 +37,7 @@ const STEP_TITLES: Record<ClosingStep, string> = {
 
 export function CloseSessionModal({ expected, role, threshold, blocker, onShowHeld, onConfirm, onClose }: {
   expected: Expected;
-  role: Role;
+  role: Role | Rights;
   threshold: number;
   blocker: string | null;
   onShowHeld: (() => void) | null; // ventes en attente : à reprendre ou supprimer d'abord
@@ -83,7 +83,7 @@ export function CloseSessionModal({ expected, role, threshold, blocker, onShowHe
   const counts = methodCounts(expected, counted);
   const gap = counts?.some((c) => c.difference !== 0) ?? false;
   const note = closingNote(reason, extra);
-  const overLimit = counts && needsApproval(role) ? thresholdError(counts, threshold, role) : null;
+  const overLimit = counts && needsApproval(role, 'closing') ? thresholdError(counts, threshold, role) : null;
   const error = cash.countError ?? closingError({ counted, expected, cashCount: cash.cashCount, note });
   const index = steps.indexOf(step);
 

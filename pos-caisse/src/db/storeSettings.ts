@@ -1,7 +1,10 @@
 // Réglages du magasin (contrat 0.11) relus à chaque synchro et gardés sur la caisse : un changement fait au
 // back-office arrive sans reconnexion, et la caisse s'en sert hors ligne.
+import { useMemo } from 'react';
 import { api } from '../api/client';
-import type { StoreSettings } from '../types';
+import type { Session, StoreSettings } from '../types';
+import type { Rights } from '../state/permissions';
+import { loginPermissions } from '../state/session';
 import { cleanPermissions } from '../state/grants';
 import { db, storeSettingsKey } from './db';
 import { useLiveQuery } from './useLiveQuery';
@@ -28,4 +31,14 @@ export function useStoreSettings(storeId: string): StoreSettings | null {
     [storeId],
     null as StoreSettings | null,
   ).value;
+}
+
+/**
+ * Droits de l'utilisateur dans le magasin choisi (contrat 0.18) : permissions relues à chaque synchro, sinon celles de
+ * la connexion ; sans permissions (API plus ancienne), les règles du rôle s'appliquent.
+ */
+export function useRights(session: Session): Rights {
+  const settings = useStoreSettings(session.storeId);
+  return useMemo(() => ({ role: session.user.role, permissions: cleanPermissions(settings?.permissions) ?? loginPermissions(session) }),
+    [session, settings]);
 }

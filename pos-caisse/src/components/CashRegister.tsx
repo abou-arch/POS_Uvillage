@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { releaseOpenSession, useCashSessions } from '../db/cashSessions';
 import { releaseNotice } from '../lib/registers';
 import { allowedPage, type ManagementPage } from '../state/permissions';
+import { useRights } from '../db/storeSettings';
 import { useSync } from '../sync/useSync';
 import type { Session } from '../types';
 import { ManageContext, type SaleRequest } from './management/shared';
@@ -28,6 +29,7 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
   session: Session; onLogout: (notice: string | null) => void; onChangeRegister: (() => void) | null;
 }) {
   const sync = useSync(session.storeId);
+  const rights = useRights(session); // pages de gestion ouvertes selon les permissions (0.18)
   const [leaving, setLeaving] = useState(false);
   const cash = useCashSessions(session.registerId);
   const [closedNow, setClosedNow] = useState<string | null>(null);
@@ -41,8 +43,8 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
   }, []);
 
   const navigate = useCallback((page?: ManagementPage) => {
-    window.location.hash = `gestion/${PAGE_HASH[allowedPage(session.user.role, page)]}`;
-  }, [session.user.role]);
+    window.location.hash = `gestion/${PAGE_HASH[allowedPage(rights, page)]}`;
+  }, [rights]);
   const closeManagement = useCallback(() => {
     history.replaceState(null, '', window.location.pathname + window.location.search);
     setManaging(null);
@@ -78,7 +80,7 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
           onChangeRegister={onChangeRegister} />
       )}
       {managing && (
-        <ManagementScreen session={session} sync={sync} page={allowedPage(session.user.role, managing.page)}
+        <ManagementScreen session={session} sync={sync} page={allowedPage(rights, managing.page)}
           openSessionId={cash.open?.id ?? null} onSaleAction={cash.open ? saleAction : null}
           onNavigate={navigate} onClose={closeManagement}
           onLogout={logoutFromManagement} />

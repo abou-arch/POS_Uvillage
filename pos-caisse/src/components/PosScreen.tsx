@@ -2,7 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
-import { useStoreSettings } from '../db/storeSettings';
+import { useRights, useStoreSettings } from '../db/storeSettings';
 import { useClockCheck } from '../state/useClockCheck';
 import { cachedProducts } from '../db/catalog';
 import { cashSessionData, closeCashSession, recordCashMovement, sessionReceipt } from '../db/cashSessions';
@@ -29,7 +29,7 @@ import { api, ApiError } from '../api/client';
 import { holdCart, refreshFromCatalog } from '../state/held';
 import { loadLastReceipt, saveLastReceipt } from '../state/lastReceipt';
 import {
-  closingNeedsApproval, discountNeedsApproval, discountsOverLimit, limitLabel, needsApproval, type GuardedAction,
+  closingNeedsApproval, discountNeedsApproval, discountsOverLimit, hasRight, limitLabel, needsApproval, type GuardedAction,
 } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import { closingThreshold, discountLimits, loginAllowsOutOfStock, loginPermission, placeOf } from '../state/session';
@@ -124,9 +124,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
-  const role = session.user.role;
+  // Droits du caissier (§11, contrat 0.18) : permissions relues à chaque synchro, sinon la règle du rôle.
+  const role = useRights(session);
   // Remises d'un caissier au-delà du plafond (§11) : signalées dans le panier, autorisées par un responsable au paiement.
-  const overLimit = needsApproval(role) ? discountsOverLimit(cart, limits) : null;
+  const overLimit = needsApproval(role, 'discount') ? discountsOverLimit(cart, limits) : null;
   const discountApproval = discountNeedsApproval(role, cart, limits);
 
   /**
@@ -135,7 +136,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
    * rien n'est enregistré dans approved_by. Renvoie null si elle est annulée.
    */
   function authorize(action: GuardedAction, detail: string | null, required = true): Promise<Approval | null> {
-    if (!required || !needsApproval(role)) return Promise.resolve({ approvedBy: null, approverName: null });
+    if (!required || !needsApproval(role, action)) return Promise.resolve({ approvedBy: null, approverName: null });
     return new Promise((resolve) => {
       setApproval({
         action, detail,
@@ -594,7 +595,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       <SyncBanners sync={sync} unreadable={unreadable} />
       <main>
         <Cart cart={cart} dispatch={cartDispatch} products={products.value} categories={categories} barcodeRules={barcodeRules} onPick={pick}
-          canAddSpecial={!needsApproval(role)}
+          canAddSpecial={hasRight(role, 'customer.special', (r) => r !== 'cashier')}
           lastSale={lastSale && lastSaleView(lastSale)}
           overLimit={overLimit} onCheckout={checkout} onHold={hold}
           storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}

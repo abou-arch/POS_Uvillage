@@ -1,7 +1,7 @@
 // Session de caisse (§9 du contrat) : fond de caisse, entrées / sorties d'espèces, clôture et rapport.
 // Fonctions pures : la base locale et les écrans ne font qu'appeler ce qui est décidé et testé ici.
 import { METHOD_LABELS } from '../state/payment';
-import { closingNeedsApproval } from '../state/permissions';
+import { closingNeedsApproval, type Rights } from '../state/permissions';
 import { isApproval, isCents, isDate, isUuid } from '../state/sales';
 import type {
   CashCountLine, CashMovement, CashMovementType, CashSession, CashSessionClosing, CashSessionOpening, CountedMethod, CustomerPayment,
@@ -199,7 +199,7 @@ export const overThreshold = (counts: MethodCount[], threshold: number) =>
  * Au-delà du seuil, un caissier fait autoriser la clôture par un responsable (§11) ; manager et admin clôturent seuls.
  * Renvoie le message tant que l'autorisation manque.
  */
-export function thresholdError(counts: MethodCount[], threshold: number, role: Role, approvedBy: string | null = null): string | null {
+export function thresholdError(counts: MethodCount[], threshold: number, role: Role | Rights, approvedBy: string | null = null): string | null {
   if (!closingNeedsApproval(role, counts, threshold) || approvedBy) return null;
   const labels = overThreshold(counts, threshold).map((c) => METHOD_LABELS[c.method].toLowerCase()).join(', ');
   return `Écart de plus de ${formatMad(threshold)} (${labels}) : un responsable doit autoriser la clôture.`;
@@ -292,7 +292,7 @@ export function buildMovement(input: {
 }
 
 export function buildClosing(input: {
-  counted: Counted; expected: Expected; cashCount: CashCountLine[] | null; note: string; role: Role; threshold: number;
+  counted: Counted; expected: Expected; cashCount: CashCountLine[] | null; note: string; role: Role | Rights; threshold: number;
   closedBy: string; approvedBy?: string | null; now: Date;
 }): CashSessionClosing {
   const counts = methodCounts(input.expected, input.counted);

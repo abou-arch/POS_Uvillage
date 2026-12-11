@@ -25,7 +25,22 @@ export interface OutOfStockRow {
 }
 export interface OutOfStockList { total: number; rows: OutOfStockRow[] }
 export interface Settings { tva_rates: number[]; timezone: string }
-export interface Me { user: User; stores: Store[]; settings: Settings }
+/** Niveau d'une permission (contrat 0.18) : refusé, avec l'accord d'un responsable, permis, permis « à vérifier ». */
+export type PermissionLevel = 'deny' | 'approval' | 'allow' | 'allow_review'
+export type LimitKey = 'max_percent' | 'max_quantity' | 'max_amount'
+export interface Grant { level: PermissionLevel; limits: Partial<Record<LimitKey, number>> }
+/** Code (« stock.adjust »…) → niveau et limites. */
+export type Permissions = Record<string, Grant>
+export interface PermissionInfo { code: string; label: string; domain: string; limits: LimitKey[]; delegable: boolean }
+export interface PermissionCatalog { levels: PermissionLevel[]; domains: Record<string, string>; permissions: PermissionInfo[] }
+export interface RoleInfo { id: string; name: string; system: boolean; permissions: Permissions }
+export interface UserException { code: string; store_id: string | null; level: PermissionLevel; limits: Grant['limits'] }
+export interface UserPermissions {
+  user_id: string; role_id: string; exceptions: UserException[]; permissions: Permissions; store_overrides: Record<string, Permissions>
+}
+
+/** permissions (0.18) : absentes d'une API plus ancienne (les règles par rôle s'appliquent alors). */
+export interface Me { user: User; stores: Store[]; settings: Settings; permissions?: Permissions }
 
 export interface Product {
   id: string; code: string; barcode: string | null; name: string; name_ar: string | null

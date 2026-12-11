@@ -16,6 +16,12 @@ Changements par version :
   - Vente hors stock : permise à tous quand le magasin l'autorise (`allow_out_of_stock`), sinon à l'utilisateur qui a
     `sale.out_of_stock` à `allow` ou `allow_review`. Un arrivage (mouvement `receipt`) qui ramène le stock de l'article à
     zéro ou plus régularise ses ventes hors stock ouvertes, sans action au back-office.
+  - §11 : quand l'API envoie les permissions, la caisse s'en sert pour chaque opération du tableau du §11 (`sale.discount`,
+    `sale.refund`, `cash.movement`, `cash.close_gap`, `sale.delete_held`, `sale.cancel`) : `allow` ou `allow_review`,
+    l'utilisateur fait seul ; `approval` ou `deny`, il faut le PIN d'un responsable (jamais de blocage hors ligne). Client
+    spécial : `customer.special`. Pages de gestion de la caisse : `backoffice.reports` (tableau de bord, rapports) et
+    `backoffice.sales` (sessions). Sans permissions : les règles par rôle.
+  - §12 : le back-office s'ouvre à qui a `backoffice.access` (caissier compris), et chaque page selon sa permission.
   - Avec les réglages d'origine, chaque rôle fait exactement ce qu'il faisait avant : `admin` tout, `manager` ses
     magasins sans utilisateurs ni réglages, `cashier` la caisse, avec l'accord d'un responsable pour les opérations du §11.
 - **0.15 (proposé le 10 décembre 2026)** : la déconnexion du caissier libère la caisse.

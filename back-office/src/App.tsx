@@ -25,10 +25,12 @@ import { SessionPage, SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { StockPage } from './pages/StockPage'
 import { StoresPage } from './pages/StoresPage'
+import { PermissionsPage } from './pages/PermissionsPage'
+import { pageAllowed, PAGE_RIGHTS } from './lib/permissions'
 import { SupplierPage, SuppliersPage } from './pages/SuppliersPage'
 import { ChangePasswordForm, UsersPage } from './pages/UsersPage'
 
-interface NavItem { path: string; label: string; icon: IconName; admin?: boolean }
+interface NavItem { path: string; label: string; icon: IconName }
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Pilotage', items: [
     { path: 'tableau-de-bord', label: 'Tableau de bord', icon: 'dashboard' },
@@ -55,7 +57,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Clients', items: [{ path: 'clients', label: 'Clients', icon: 'users' }] },
   { group: 'Administration', items: [
     { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user' },
-    { path: 'magasins', label: 'Magasins et caisses', icon: 'store', admin: true },
+    { path: 'magasins', label: 'Magasins et caisses', icon: 'store' },
+    { path: 'permissions', label: 'Permissions', icon: 'lock' },
     { path: 'reglages', label: 'Réglages', icon: 'settings' },
   ] },
 ]
@@ -127,7 +130,10 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
   const state: AppState = useMemo(() => ({ me, storeId, setStoreId, period, setPeriod, timeZone, isAdmin, reloadMe, notify }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me, storeId, period, timeZone, isAdmin, reloadMe, notify])
-  const section = route[0] ?? 'tableau-de-bord'
+  // Pages ouvertes selon les permissions (0.18) ; sans permissions, selon le rôle comme avant.
+  const allowed = (path: string) => pageAllowed(me.permissions, me.user.role, path)
+  const home = NAV.flatMap((g) => g.items).find((i) => allowed(i.path))?.path ?? 'articles'
+  const section = route[0] ?? home
 
   return (
     <AppContext.Provider value={state}>
@@ -136,7 +142,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
           <div className="brand"><span className="logo"><Icon name="chart" size={18} /></span><span>Gestion</span></div>
           <nav aria-label="Menu">
             {NAV.map((g) => {
-              const items = g.items.filter((i) => !i.admin || isAdmin)
+              const items = g.items.filter((i) => allowed(i.path))
               if (!items.length) return null
               return (
                 <div key={g.group} className="nav-group">
@@ -170,7 +176,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
             </button>
             <Button icon="logout" variant="ghost" small title="Se déconnecter" onClick={onLogout} />
           </header>
-          <main className="content"><ClockBanner /><OverdueBanner />{page(route, isAdmin)}</main>
+          <main className="content"><ClockBanner /><OverdueBanner />{allowed(section) || !PAGE_RIGHTS[section] ? page([section, ...route.slice(1)]) : <Forbidden />}</main>
         </div>
       </div>
       {passwordOpen && <ChangePasswordForm onClose={() => setPasswordOpen(false)} />}
@@ -179,7 +185,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
   )
 }
 
-function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): ReactNode {
+function page([section = 'tableau-de-bord', id]: string[]): ReactNode {
   switch (section) {
     case 'tableau-de-bord': return <DashboardPage />
     case 'rapports': return <ReportsPage />
@@ -197,10 +203,11 @@ function page([section = 'tableau-de-bord', id]: string[], isAdmin: boolean): Re
     case 'achats': return id ? <PurchasePage id={id} /> : <PurchasesPage />
     case 'depenses': return <ExpensesPage />
     case 'utilisateurs': return <UsersPage /> // responsable : ses caissiers, pour les codes de mot de passe oublié
-    case 'magasins': return isAdmin ? <StoresPage /> : <Forbidden />
+    case 'magasins': return <StoresPage />
+    case 'permissions': return <PermissionsPage />
     case 'reglages': return <SettingsPage />
     default: return <div className="empty"><Icon name="info" />Page introuvable. <a href="#/tableau-de-bord">Tableau de bord</a></div>
   }
 }
 
-const Forbidden = () => <div className="empty"><Icon name="lock" />Réservé à l’administrateur.</div>
+const Forbidden = () => <div className="empty"><Icon name="lock" />Cette page ne vous est pas ouverte : demandez l’accès à l’administrateur.</div>

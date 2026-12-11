@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, ApiError, apiUrlProblem, setToken } from '../api/client'
-import type { User } from '../api/types'
+import type { Permissions, User } from '../api/types'
+import { backofficeAllowed } from '../lib/permissions'
 import { passwordOk } from '../lib/password'
 import { PasswordInput } from './PasswordInput'
 import { Button, Icon } from './ui'
@@ -48,12 +49,13 @@ export function Login({ onLogged }: { onLogged: () => void }) {
         setSuccess(res.message)
         return
       }
-      const res = await api.post<{ token: string; user: User }>('/auth/login', { username: username.trim(), password })
+      const res = await api.post<{ token: string; user: User; permissions?: Permissions }>('/auth/login', { username: username.trim(), password })
       setToken(res.token)
-      if (res.user.role === 'cashier') {
+      // Back-office ouvert selon la permission backoffice.access (0.18) ; sans permissions : responsables seulement.
+      if (!backofficeAllowed(res.permissions, res.user.role)) {
         await api.post('/auth/logout').catch(() => {})
         setToken(null)
-        setError('Le back-office est réservé aux responsables et à l’administrateur. Les caissiers se connectent sur la caisse.')
+        setError('Le back-office ne vous est pas ouvert : demandez l’accès à l’administrateur. Les caissiers se connectent sur la caisse.')
         return
       }
       onLogged()

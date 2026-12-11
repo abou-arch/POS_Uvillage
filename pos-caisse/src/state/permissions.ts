@@ -1,8 +1,9 @@
 // Droits du caissier (§11 du contrat) : ce qu'un caissier ne fait pas seul, le plafond de remise, et le blocage
 // après des PIN faux. Fonctions pures (le stockage est passé en paramètre) : tout est testé.
 import { browserStorage, isRecord, readJson, writeJson } from '../lib/storage';
-import type { MethodCount, Role } from '../types';
+import type { MethodCount, Permissions, Role } from '../types';
 import { isSpecialCustomer, lineGross, type CartState } from './cart';
+import { allowsAlone } from './grants';
 
 /** Opérations qu'un caissier fait autoriser par un responsable (§11). */
 export type GuardedAction = 'discount' | 'refund' | 'cash_out' | 'closing' | 'delete_held' | 'cancel_sale';
@@ -17,8 +18,35 @@ export const ACTION_LABELS: Record<GuardedAction, string> = {
   cancel_sale: 'Annulation d’une vente',
 };
 
-/** Un caissier fait autoriser ; un manager ou un admin fait seul, sans voir la fenêtre d'autorisation. */
-export const needsApproval = (role: Role) => role === 'cashier';
+/** Permission (contrat 0.18) de chaque opération du §11. */
+export const ACTION_CODES: Record<GuardedAction, string> = {
+  discount: 'sale.discount', refund: 'sale.refund', cash_out: 'cash.movement', closing: 'cash.close_gap',
+  delete_held: 'sale.delete_held', cancel_sale: 'sale.cancel',
+};
+
+/** Droits de l'utilisateur connecté : son rôle, et ses permissions si l'API les envoie (0.18). */
+export interface Rights { role: Role; permissions?: Permissions }
+
+const rightsOf = (who: Role | Rights): Rights => (typeof who === 'string' ? { role: who } : who);
+
+/**
+ * L'opération demande-t-elle l'accord d'un responsable (PIN) ? Avec les permissions (0.18) : non si elle est permise
+ * seule (allow, allow_review), oui sinon (approval, et deny : faite seulement avec un responsable, jamais bloquée hors
+ * ligne). Sans permissions (API plus ancienne) : un caissier fait autoriser, un manager ou un admin fait seul.
+ */
+export function needsApproval(who: Role | Rights, action?: GuardedAction): boolean {
+  const rights = rightsOf(who);
+  const grant = action ? rights.permissions?.[ACTION_CODES[action]] : undefined;
+  if (grant) return !allowsAlone(grant);
+  return rights.role === 'cashier';
+}
+
+/** Droit à part (client spécial, pages de gestion…) : la permission si l'API l'envoie, sinon la règle du rôle. */
+export function hasRight(who: Role | Rights, code: string, byRole: (role: Role) => boolean): boolean {
+  const rights = rightsOf(who);
+  const grant = rights.permissions?.[code];
+  return grant ? allowsAlone(grant) : byRole(rights.role);
+}
 
 // --- Plafond de remise (§2, §11) ------------------------------------------------------------------------
 
@@ -46,8 +74,8 @@ export function discountsOverLimit(cart: CartState, limits: DiscountLimits): Dis
 }
 
 /** Au paiement : la vente d'un caissier demande une autorisation si une remise dépasse le plafond. */
-export function discountNeedsApproval(role: Role, cart: CartState, limits: DiscountLimits): boolean {
-  if (!needsApproval(role)) return false;
+export function discountNeedsApproval(who: Role | Rights, cart: CartState, limits: DiscountLimits): boolean {
+  if (!needsApproval(who, 'discount')) return false;
   const excess = discountsOverLimit(cart, limits);
   return excess.lines.length > 0 || excess.global;
 }
@@ -64,8 +92,8 @@ export function limitLabel(limits: DiscountLimits, formatMad: (cents: number) =>
 // --- Clôture au-delà du seuil (§9) ----------------------------------------------------------------------
 
 /** Clôture d'un caissier dont un écart dépasse le seuil du magasin, en valeur absolue : il faut une autorisation. */
-export const closingNeedsApproval = (role: Role, counts: MethodCount[], threshold: number) =>
-  needsApproval(role) && counts.some((c) => Math.abs(c.difference) > threshold);
+export const closingNeedsApproval = (who: Role | Rights, counts: MethodCount[], threshold: number) =>
+  needsApproval(who, 'closing') && counts.some((c) => Math.abs(c.difference) > threshold);
 
 // --- Blocage après des PIN faux (§11) -------------------------------------------------------------------
 
@@ -122,12 +150,15 @@ export const PAGE_LABELS: Record<ManagementPage, string> = {
  * Pages ouvertes à chaque rôle. Un caissier retrouve une vente, consulte le stock et les clients ; le chiffre d'affaires
  * (tableau de bord, rapports) et les écarts de caisse (sessions) sont réservés au manager et à l'admin.
  */
-export function managementPages(role: Role): ManagementPage[] {
-  return role === 'cashier' ? ['sales', 'products', 'customers'] : MANAGEMENT_PAGES;
+export function managementPages(who: Role | Rights): ManagementPage[] {
+  // Chiffre d'affaires : backoffice.reports ; écarts de caisse : backoffice.sales (0.18). Sans permissions : le rôle.
+  const reports = hasRight(who, 'backoffice.reports', (r) => r !== 'cashier');
+  const sessions = hasRight(who, 'backoffice.sales', (r) => r !== 'cashier');
+  return MANAGEMENT_PAGES.filter((p) => ((p === 'dashboard' || p === 'reports') ? reports : p === 'sessions' ? sessions : true));
 }
 
 /** Page à afficher : celle demandée si le rôle y a droit, sinon la première qui lui est ouverte. */
-export function allowedPage(role: Role, wanted: string | null | undefined): ManagementPage {
-  const pages = managementPages(role);
+export function allowedPage(who: Role | Rights, wanted: string | null | undefined): ManagementPage {
+  const pages = managementPages(who);
   return pages.find((p) => p === wanted) ?? pages[0];
 }
