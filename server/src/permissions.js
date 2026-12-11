@@ -52,6 +52,7 @@ export const POS_WHERE = {
   'stock.reception': 'Bouton « Arrivage » en haut de l’écran',
   'stock.inventory': 'Bouton « Recompter » en haut de l’écran, ou « Recompter maintenant » après une vente hors stock',
   'catalog.create': 'Bouton « Nouvel article », ou code-barres inconnu scanné',
+  'stock.loss': 'Bouton « Perte » en haut de l’écran',
   'catalog.barcode': 'Code-barres inconnu scanné : « Associer à un article »',
   'catalog.online': 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »',
   'customer.create': 'Bouton « + » à côté du client',

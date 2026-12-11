@@ -34,7 +34,7 @@ import {
 } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
-import { rightState } from '../state/rights';
+import { quantityLimit, rightState } from '../state/rights';
 import { soldBeyondStock } from '../state/stockCount';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
@@ -54,6 +54,7 @@ import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
 import { StockCountModal } from './StockCountModal';
+import { StockLossModal } from './StockLossModal';
 import { ReservedModal } from './ReservedModal';
 import { useReservations } from '../db/reservations';
 import { reservedConflict, type ReservedConflict } from '../state/reserved';
@@ -91,6 +92,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [receiving, setReceiving] = useState(false); // arrivage d'un fournisseur (contrat 0.14)
   // « Recompter » (0.19) : null fermé ; sinon les articles à recompter d'office (vide : au choix du caissier).
   const [counting, setCounting] = useState<Product[] | null>(null);
+  const [losing, setLosing] = useState(false);
   const [recountAsk, setRecountAsk] = useState<Product[]>([]); // vendus au-delà du stock : « Recompter maintenant »
   // Pièce réservée en ligne demandée au comptoir : l'action attend la confirmation du caissier (contrat 0.14).
   const [reservedAsk, setReservedAsk] = useState<{ action: CartAction; conflict: ReservedConflict } | null>(null);
@@ -134,6 +136,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const allowOutOfStock = outOfStock !== 'off';
   const reception = useRight('stock.reception');
   const inventory = useRight('stock.inventory');
+  const lossRight = useRight('stock.loss');
   const customerPayment = useRight('customer.payment');
   const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
@@ -151,8 +154,9 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
    * besoin, ni une opération qui reste dans les droits du caissier (required = false) : la fenêtre ne s'ouvre pas et
    * rien n'est enregistré dans approved_by. Renvoie null si elle est annulée.
    */
-  function authorize(action: GuardedAction, detail: string | null, required = true, amount?: number): Promise<Approval | null> {
-    if (!required || !needsApproval(role, action, amount)) return Promise.resolve({ approvedBy: null, approverName: null });
+  // `force` : PIN demandé quel que soit le droit (quantité au-delà de la limite de l'utilisateur).
+  function authorize(action: GuardedAction, detail: string | null, required = true, amount?: number, force = false): Promise<Approval | null> {
+    if (!force && (!required || !needsApproval(role, action, amount))) return Promise.resolve({ approvedBy: null, approverName: null });
     return new Promise((resolve) => {
       setApproval({
         action, detail,
@@ -582,6 +586,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
             <Icon name="check" size={18} /><span className="label">Recompter</span><RightMark code="stock.inventory" />
           </button>
         )}
+        {lossRight.visible && (
+          <button className="held-button" onClick={() => setLosing(true)} aria-label="Perte, casse, périmé : sortir un article du stock avec son motif"
+            title="Article cassé, périmé, abîmé ou volé : il sort du stock avec son motif">
+            <Icon name="trash" size={18} /><span className="label">Perte</span><RightMark code="stock.loss" />
+          </button>
+        )}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
@@ -702,6 +712,11 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <StockCountModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules} queue={counting}
           online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setCounting(null)}
           approve={(detail) => authorize('stock_count', detail)} />
+      )}
+      {losing && (
+        <StockLossModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules}
+          online={sync.connection !== 'offline'} limit={quantityLimit(role, 'stock.loss')} onSaved={() => sync.sync(true)}
+          onClose={() => setLosing(false)} approve={(detail, force) => authorize('stock_loss', detail, true, undefined, force)} />
       )}
       {creatingProduct && (
         <NewProductModal storeId={session.storeId} categories={categories} initialBarcode={creatingProduct.barcode}

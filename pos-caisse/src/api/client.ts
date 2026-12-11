@@ -6,6 +6,7 @@ import type {
 import type { NewProduct } from '../state/newProduct';
 import type { ReceptionBody } from '../state/reception';
 import type { StockCountBody, StockCountResult } from '../state/stockCount';
+import type { StockLossBody, StockLossResult } from '../state/stockLoss';
 
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api';
 const TIMEOUT_MS = 10_000; // la caisse ne doit pas rester bloquée quand le réseau ne répond plus
@@ -118,6 +119,8 @@ export const api = {
     request<{ reception: Reception; lines: ReceptionLineSaved[]; status: 'created' | 'duplicate' }>(
       '/receptions', { method: 'POST', body: JSON.stringify(body) },
     ),
+  loseStock: (body: StockLossBody) =>
+    request<StockLossResult>('/stock-losses', { method: 'POST', body: JSON.stringify(body) }),
   countStock: (body: StockCountBody) =>
     request<StockCountResult>('/stock-counts', { method: 'POST', body: JSON.stringify(body) }),
   customers: (search = '') => request<Customer[]>(`/customers?search=${encodeURIComponent(search)}`),

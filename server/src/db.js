@@ -418,6 +418,19 @@ function migrate(db) {
     approved_by TEXT,
     created_at TEXT NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
+    id TEXT PRIMARY KEY,
+    store_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    note TEXT,
+    stock_before INTEGER NOT NULL,
+    flagged INTEGER NOT NULL DEFAULT 0,
+    user_id TEXT NOT NULL,
+    approved_by TEXT,
+    created_at TEXT NOT NULL
+  );`);
   // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.
   // Une base qui contient déjà des doublons garde l'ancien index ; ils sont listés pour être corrigés au back-office.
   db.exec("UPDATE products SET barcode = NULL WHERE barcode = ''");

@@ -5,6 +5,9 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.20 (proposé le 11 décembre 2026)** : perte, casse et périmé à la caisse. Ajouts seulement.
+  - §3 : `POST /api/stock-losses` : un article cassé, périmé, abîmé ou volé sort du stock avec son motif (bouton
+    « Perte »), permission `stock.loss`. Une quantité inhabituelle demande une confirmation (`409 CONFIRM_NEEDED`).
 - **0.19 (proposé le 11 décembre 2026)** : droits visibles à la caisse. Ajouts seulement.
   - §12 : `pos` dans chaque permission de `GET /api/admin/permissions/catalog` : où elle agit à la caisse (même texte que
     la fenêtre « Mes droits » de la caisse) ; `null` si elle ne change rien à la caisse.
@@ -415,6 +418,34 @@ comptage se compare au stock du moment.
 - Idempotent par `id` : renvoyé tel quel avec `status: "duplicate"`.
 - Réponse `201` : `{ id, product_id, name, unit, counted, expected, delta, stock, recounted, flagged,
   resolved_out_of_stock, approved_by, created_at, status: "created" }` (`expected` : stock enregistré avant le comptage).
+
+### `POST /api/stock-losses` (0.20, proposé)
+
+Perte, casse, périmé à la caisse (« Perte ») : l'article sort du stock avec son motif, au lieu de finir en écart
+d'inventaire inexpliqué. En ligne seulement : la perte se compare au stock du moment.
+
+```json
+{ "id": "…uuid v4 de la caisse…", "store_id": "st_1", "product_id": "p_14", "quantity": 2, "reason": "expired",
+  "note": null, "approved_by": null, "confirmed": false }
+```
+
+- `reason` : `broken` (Cassé), `expired` (Périmé), `damaged` (Abîmé, invendable), `stolen` (Volé ou disparu) ou `other`
+  (Autre : `note` obligatoire, `400 NOTE_REQUIRED`). `note` : 200 caractères au plus.
+- Permission `stock.loss` : seul (`allow`, `allow_review`) dans la limite `max_quantity` ; avec le PIN d'un responsable
+  du magasin (`approved_by`) au niveau `approval` ou au-delà de la limite. Sinon `403 FORBIDDEN`, ou
+  `403 LIMIT_EXCEEDED` au-delà de la limite. Au niveau `deny`, la caisse n'affiche pas le bouton.
+- `quantity` : plus de 0, entière à la pièce, 3 décimales au kg, 1 000 au plus (`400 INVALID_QUANTITY`). Article inconnu
+  ou désactivé `422 PRODUCT_UNKNOWN`, sans suivi de stock `422 STOCK_NOT_TRACKED`. Inventaire ouvert au back-office dans
+  ce magasin : `409 INVENTORY_OPEN`.
+- Quantité inhabituelle (plus que le stock enregistré, ou plus de 20 pièces ou 10 kg d'un coup) sans `confirmed: true` :
+  `409 CONFIRM_NEEDED`, rien n'est enregistré (`details.reason` : `more_than_stock` ou `large`, `details.stock`). La
+  caisse le demande déjà avant d'envoyer, avec le stock qu'elle connaît.
+- Enregistrée : le stock baisse (mouvement `adjustment` négatif, `ref_id` = la perte, note « Perte (motif) à la
+  caisse »), visible dans les mouvements de l'article au back-office. Une perte inhabituelle part dans la file « à
+  vérifier », sauf accord d'un responsable ; une perte ordinaire n'y part qu'au niveau `allow_review`.
+- Idempotent par `id` : renvoyée telle quelle avec `status: "duplicate"`.
+- Réponse `201` : `{ id, product_id, name, unit, quantity, reason, note, stock_before, stock, flagged, approved_by,
+  created_at, status: "created" }`.
 
 ### `GET /api/breakline/reservations?store_id=st_1` (0.14, proposé)
 

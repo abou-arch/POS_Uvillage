@@ -615,6 +615,7 @@ app.post('/api/receptions', (req, res) => {
 // « Recompter » (0.19) : comptage à l'aveugle. Écart au-delà de 5 % du stock (1 pièce, 100 g au moins) : second
 // comptage demandé, sans dire de combien ; deux comptages identiques sont enregistrés. Permissions non simulées.
 const stockCounts = new Map();
+const stockLosses = new Map();
 app.post('/api/stock-counts', (req, res) => {
   const b = req.body ?? {};
   const known = stockCounts.get(b.id);
@@ -643,6 +644,38 @@ app.post('/api/stock-counts', (req, res) => {
     resolved_out_of_stock: 0, approved_by: b.approved_by ?? null, created_at: new Date().toISOString(),
   };
   stockCounts.set(b.id, out);
+  res.status(201).json({ ...out, status: 'created' });
+});
+
+// Perte, casse, périmé (contrat 0.20) : l'article sort du stock avec son motif ; quantité inhabituelle à confirmer.
+const LOSS_REASONS = { broken: 'Cassé', expired: 'Périmé', damaged: 'Abîmé, invendable', stolen: 'Volé ou disparu', other: 'Autre' };
+app.post('/api/stock-losses', (req, res) => {
+  const b = req.body ?? {};
+  const known = stockLosses.get(b.id);
+  if (known) return res.json({ ...known, status: 'duplicate' });
+  if (!UUID.test(b.id ?? '')) return err(res, 400, 'INVALID_DATA', 'id : UUID généré par la caisse');
+  if (!req.user.store_ids.includes(b.store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const product = products.find((p) => p.id === b.product_id && p.active);
+  if (!product) return err(res, 422, 'PRODUCT_UNKNOWN', 'Article inconnu ou désactivé');
+  const q = b.quantity;
+  if (typeof q !== 'number' || q <= 0 || q > 1000 || (product.unit === 'unit' && !Number.isInteger(q))) {
+    return err(res, 400, 'INVALID_QUANTITY', 'Quantité invalide');
+  }
+  if (!Object.hasOwn(LOSS_REASONS, b.reason)) return err(res, 400, 'INVALID_DATA', 'Motif inconnu');
+  if (b.reason === 'other' && !String(b.note ?? '').trim()) return err(res, 400, 'NOTE_REQUIRED', 'Motif « Autre » : dites ce qui s’est passé');
+  const before = product.stock_by_store[b.store_id] ?? 0;
+  const unusual = q > Math.max(before, 0) || q > (product.unit === 'kg' ? 10 : 20);
+  if (unusual && b.confirmed !== true) {
+    return err(res, 409, 'CONFIRM_NEEDED', q > Math.max(before, 0) ? `Plus que le stock enregistré (${before}) : confirmez la quantité` : `${q} d’un coup : confirmez la quantité`);
+  }
+  product.stock_by_store[b.store_id] = round3(before - q);
+  product.updated_at = new Date().toISOString();
+  const out = {
+    id: b.id, store_id: b.store_id, product_id: product.id, name: product.name, unit: product.unit, quantity: q, reason: b.reason,
+    note: b.note ?? null, stock_before: before, stock: product.stock_by_store[b.store_id], flagged: unusual && !b.approved_by,
+    approved_by: b.approved_by ?? null, created_at: new Date().toISOString(),
+  };
+  stockLosses.set(b.id, out);
   res.status(201).json({ ...out, status: 'created' });
 });
 
