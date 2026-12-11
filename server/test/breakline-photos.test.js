@@ -166,3 +166,41 @@ describe('photos : la plus récente gagne entre le POS et BreakLine', () => {
     assert.equal(row('p_2').image_url, own.image_url);
   });
 });
+
+describe('photos : la toute première photo datée arrive à la synchro suivante', () => {
+  let srv;
+  let bridge;
+  let items = [];
+  const asked = [];
+  const fetchImpl = async (url, { method = 'GET' } = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/pos/mirror/' && method === 'POST') return json({ products: 0, changed: 0, errors: [] });
+    if (u.pathname === '/api/pos/drafts/') return json([]);
+    if (u.pathname === '/api/pos/reservations/') return json({ at: '2026-12-10T12:00:00Z', reservations: [] });
+    if (u.pathname === '/api/pos/items/') {
+      asked.push(u.search);
+      const since = u.searchParams.get('image_since');
+      return json({ results: since ? items.filter((i) => i.image_updated_at && Date.parse(i.image_updated_at) > Date.parse(since)) : items, next: null });
+    }
+    return json({ detail: 'introuvable' }, 404);
+  };
+  before(async () => {
+    srv = await startServer();
+    bridge = createBreakline({ db: srv.db, url: BL, apiKey: KEY, storeId: 'st_1', fetchImpl, log: quiet, mirror: true });
+  });
+  after(async () => {
+    await bridge.idle();
+    bridge.stop();
+    await srv.close();
+  });
+
+  test('aucune photo datée au départ : la première envoyée sur BreakLine est reprise sans attendre 10 minutes', async () => {
+    items = [item('p_3', `${BL}/media/product_images/ancienne.webp`)]; // photo d'avant, sans date
+    await bridge.photos();
+    items = [{ ...item('p_3', `${BL}/media/product_images/neuve.webp`), image_updated_at: new Date().toISOString() }];
+    asked.length = 0;
+    await bridge.sync();
+    assert.match(asked[0] ?? '', /image_since=/);
+    assert.equal(get(srv.db, 'SELECT image_url FROM products WHERE id = ?', 'p_3').image_url, `${BL}/media/product_images/neuve.webp`);
+  });
+});

@@ -738,6 +738,7 @@ export function createBreakline({
   async function pullPhotos({ force = false } = {}) {
     const full = force || !photosAt || Date.now() - photosAt >= PHOTOS_EVERY_MS;
     if (!full && !photoCursor) return;
+    const startedAt = Date.now();
     let items;
     try {
       items = await list(full ? "/pos/items/" : `/pos/items/?image_since=${encodeURIComponent(photoCursor)}`);
@@ -745,7 +746,12 @@ export function createBreakline({
       warnOnce("photos", `photos des articles non lues (${describe(e)}).`);
       return;
     }
-    if (full) photosAt = Date.now();
+    if (full) {
+      photosAt = Date.now();
+      // Aucune photo datée encore vue : les suivantes sont cherchées depuis cette relecture (marge d'une minute), pour
+      // que la toute première photo envoyée sur BreakLine arrive à la synchro suivante, pas 10 minutes plus tard.
+      if (!photoCursor) photoCursor = new Date(startedAt - 60_000).toISOString();
+    }
     const origin = new URL(base).origin;
     const photos = new Map();
     for (const it of items) {
