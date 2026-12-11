@@ -5,6 +5,11 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.26 (proposé le 12 décembre 2026)** : arrondi des espèces à la plus petite pièce (½ DH). Ajouts seulement.
+  - §3 : `rounding` dans `GET /api/stores/{id}/settings` : `{ "step": 50, "tie": "customer" }`. Réglé par l'administrateur
+    (`PUT /api/admin/stores/{id}/rounding`, `step` parmi 0, 10, 50, 100 ; `tie` : `customer` ou `store`).
+  - §5 et §10 : `rounding` (facultatif, entier signé, |écart| ≤ 99, seulement avec des espèces) dans une vente et dans un
+    retour : la somme des paiements vaut `totals.ttc + rounding`. Le TTC et la TVA ne changent pas.
 - **0.25 (proposé le 11 décembre 2026)** : impression automatique du ticket selon un seuil. Ajouts seulement.
   - §3 : `printing` dans `GET /api/stores/{id}/settings` : `{ "mode": "threshold" | "always" | "never", "threshold": 5000,
     "documents": true }`. Réglé par l'administrateur (`PUT /api/admin/stores/{id}/printing`, même corps, champs facultatifs).
@@ -408,6 +413,11 @@ Réglages du magasin que la caisse relit à chaque synchro (un changement fait a
   seul si le total TTC atteint `threshold`, en centimes, 5000 par défaut, sinon rien ne s'imprime), `always` ou `never`
   (seulement à la demande). `documents` (vrai par défaut) : ventes à crédit, retours, mouvements d'espèces, règlements et
   rapports de caisse imprimés quel que soit le montant. Absent (API plus ancienne) : les valeurs par défaut.
+- `rounding` (0.26, facultatif) : arrondi des espèces. `step` : pas en centimes (0 : aucun arrondi, 10, 50 par défaut,
+  100) ; `tie` : à égalité (37,25 DH au pas de 0,50), en faveur du client (`customer`, défaut) ou du magasin (`store`).
+  Seule la part payée ou rendue en espèces s'arrondit au plus proche (37,20 → 37,00 ; 37,30 → 37,50) ; carte, QR,
+  mobile et crédit restent au centime ; un montant positif ne devient jamais 0 (0,20 → 0,50). La règle est
+  `roundCash` / `cashRounding` de `src/lib/totals.js`, partagée avec le serveur. Absent : les valeurs par défaut.
 - Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN` ; magasin inconnu → `404 NOT_FOUND`.
 
 ### `POST /api/receptions` (0.14, proposé)

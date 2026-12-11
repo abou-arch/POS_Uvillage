@@ -385,6 +385,8 @@ export const isLocalMovement = (v: unknown): v is LocalCashMovement =>
 export const METHODS: PaymentMethod[] = ['cash', 'card', 'mobile', 'qr', 'credit'];
 
 export interface SessionReport {
+  /** Arrondis des espèces (0.26), net : + gagné par le magasin, − donné aux clients (ventes moins retours). */
+  rounding: number;
   salesCount: number; // ventes non annulées
   totals: Totals; // somme des totaux des ventes enregistrées, sans les ventes annulées
   cancelledCount: number; // ventes annulées dans la session (contrat 0.8)
@@ -417,7 +419,7 @@ export function sessionReport(
   session: Pick<CashSession, 'opening_cash' | 'counts'> & { carried?: Expected | null },
   allSales: Sale[],
   movements: Pick<CashMovement, 'type' | 'amount'>[],
-  refunds: Pick<Refund, 'payments' | 'totals'>[] = [],
+  refunds: Pick<Refund, 'payments' | 'totals' | 'rounding'>[] = [],
   payments: SessionPayment[] = [],
 ): SessionReport {
   const sales = countedSales(allSales);
@@ -439,6 +441,7 @@ export function sessionReport(
   const refundsBy = new Map<PaymentMethod, number>(METHODS.map((m) => [m, 0]));
   for (const r of refunds) for (const p of r.payments) refundsBy.set(p.method, (refundsBy.get(p.method) ?? 0) + p.amount);
   return {
+    rounding: sales.reduce((s, x) => s + (x.rounding ?? 0), 0) - refunds.reduce((s, r) => s + (r.rounding ?? 0), 0),
     salesCount: sales.length,
     totals,
     cancelledCount: cancelled.length,

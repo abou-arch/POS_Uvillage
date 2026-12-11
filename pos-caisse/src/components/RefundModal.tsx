@@ -6,7 +6,7 @@ import {
   refundLines, refundPaymentsError, refundTotals, returnableLines, saleRefundError,
 } from '../lib/buildRefund';
 import { receiptDate } from '../lib/receipt';
-import { formatMad } from '../lib/totals.js';
+import { formatMad, type RoundingRule } from '../lib/totals.js';
 import { formatQuantity, lineUnit, quantityDetail } from '../lib/units';
 import { METHOD_LABELS } from '../state/payment';
 import type { Payment, RefundReason } from '../types';
@@ -26,8 +26,9 @@ export interface RefundChoice {
 
 // Retour (§10) : numéro du ticket (tapé ou scanné), puis les articles rapportés et le motif, puis le remboursement
 // dans la fenêtre de paiement en mode remboursement. Les règles sont dans lib/buildRefund.ts.
-export function RefundModal({ storeId, initialNumber = '', cashAvailable, onSave, onClose }: {
+export function RefundModal({ storeId, initialNumber = '', cashAvailable, rounding = null, onSave, onClose }: {
   storeId: string;
+  rounding?: RoundingRule | null; // espèces rendues arrondies (0.26)
   initialNumber?: string; // ouvert depuis la liste des tickets : la vente est cherchée tout de suite
   cashAvailable: number; // espèces attendues dans le tiroir : on ne rend pas plus
   onSave: (choice: RefundChoice) => Promise<string | null>; // erreur : rien n'est enregistré, la fenêtre reste ouverte
@@ -131,10 +132,10 @@ export function RefundModal({ storeId, initialNumber = '', cashAvailable, onSave
 
   if (paying) {
     return (
-      <MultiPaymentModal total={total} hasCustomer={sale.customer_id !== null} onPay={(p) => void pay(p)} onClose={() => setPaying(false)}
+      <MultiPaymentModal total={total} hasCustomer={sale.customer_id !== null} rounding={rounding} onPay={(p) => void pay(p)} onClose={() => setPaying(false)}
         refund={{
-          initial: defaultRefundPayments(sale, refunds, total),
-          check: (p) => refundPaymentsError(total, p, { credit, cash: cashAvailable }),
+          initial: defaultRefundPayments(sale, refunds, total, rounding),
+          check: (p) => refundPaymentsError(total, p, { credit, cash: cashAvailable }, rounding),
           creditAllowed: credit > 0,
         }} />
     );

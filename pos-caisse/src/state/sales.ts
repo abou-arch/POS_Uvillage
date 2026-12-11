@@ -1,5 +1,6 @@
 // Vérification d'une vente relue (outbox, dernier ticket) et lecture de l'ancien emplacement localStorage
 // des ventes à envoyer et des compteurs de tickets, pour la migration vers IndexedDB (db/migrate.ts).
+import { MAX_ROUNDING } from '../lib/totals.js';
 import { browserStorage, isId, isRecord, readJson, readText, writeJson } from '../lib/storage';
 import { fitsUnit } from '../lib/units';
 import type { Payment, PaymentMethod, Sale, SaleLine } from '../types';
@@ -37,6 +38,9 @@ const isLine = (v: unknown): v is SaleLine =>
   && isCents(v.unit_price_ttc) && isCents(v.discount) && isRate(v.tva_rate)
   && isCents(v.total_ht) && isCents(v.total_tva) && isCents(v.total_ttc)
   && (v.unit === undefined || ((v.unit === 'unit' || v.unit === 'kg') && fitsUnit(v.unit, v.quantity))); // contrat 0.7
+/** Écart d'arrondi des espèces (0.26) : absent, ou entier plus petit que le plus grand pas. */
+export const isRounding = (v: unknown) => v === undefined || (Number.isInteger(v) && Math.abs(v as number) <= MAX_ROUNDING);
+
 export const isSale = (v: unknown): v is Sale =>
   isRecord(v) && isUuid(v.id) && isId(v.number)
   && isId(v.store_id) && isId(v.register_id) && isUuid(v.session_id) && isId(v.cashier_id) && isApproval(v.approved_by)
@@ -45,7 +49,7 @@ export const isSale = (v: unknown): v is Sale =>
   && isCents(v.other_charges) && isCents(v.global_discount)
   && isRecord(v.totals) && isCents(v.totals.ht) && isCents(v.totals.tva) && isCents(v.totals.ttc)
   && Array.isArray(v.payments) && v.payments.length > 0 && v.payments.every(isPayment)
-  && isCents(v.amount_received) && isCents(v.change_given)
+  && isCents(v.amount_received) && isCents(v.change_given) && isRounding(v.rounding)
   && typeof v.send_sms === 'boolean' && (v.status === 'completed' || v.status === 'cancelled');
 /** Deux lignes d'une même vente n'ont jamais le même id (les ventes d'avant le contrat 0.5 n'en ont pas). */
 function distinctLineIds(lines: SaleLine[]): boolean {

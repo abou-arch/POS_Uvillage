@@ -2,11 +2,12 @@
 // fuseau horaire des rapports, connexion BreakLine (administrateur seulement).
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
-import type { Printing, Settings, Store } from '../api/types'
+import type { Printing, Rounding, Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
 import { centsToInput, formatMad, parseMad } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
+import { roundCash, ROUNDING_STEPS } from '../lib/rounding'
 
 export function SettingsPage() {
   const { me, reloadMe, notify, isAdmin } = useApp()
@@ -39,6 +40,7 @@ export function SettingsPage() {
       <TestResetPanel />
       {isAdmin && <>
       <PrintingPanel />
+      <RoundingPanel />
       <form onSubmit={submit} className="grid">
         <Panel title="Taux de TVA">
           <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
@@ -72,6 +74,70 @@ export function SettingsPage() {
       <BreaklinePanel />
       </>}
     </>
+  )
+}
+
+const DEFAULT_ROUNDING: Rounding = { step: 50, tie: 'customer' }
+
+/**
+ * Arrondi des espèces (contrat 0.26), magasin par magasin (administrateur) : seule la part payée ou rendue en espèces
+ * s'arrondit ; le TTC, la TVA et les paiements par carte restent au centime.
+ */
+function RoundingPanel() {
+  const { me } = useApp()
+  return (
+    <Panel title="Arrondi des espèces">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
+        <p className="muted small">
+          La plus petite pièce est ½ DH : en espèces, le total s’arrondit au plus proche (37,20 → 37,00 ; 37,30 → 37,50).
+          Carte, QR et crédit restent au centime. Le ticket montre le total exact, l’arrondi et le net payé ; le rapport de
+          caisse donne le total des arrondis. Les caisses prennent le changement à leur synchronisation suivante.
+        </p>
+        {me.stores.map((s) => <RoundingForm key={s.id} store={s} />)}
+      </div>
+    </Panel>
+  )
+}
+
+function RoundingForm({ store }: { store: Store }) {
+  const { reloadMe, notify } = useApp()
+  const saved = store.rounding ?? DEFAULT_ROUNDING
+  const [rule, setRule] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const changed = rule.step !== saved.step || rule.tie !== saved.tie
+  const example = (cents: number) => `${formatMad(cents)} → ${formatMad(roundCash(cents, rule))}`
+  const middle = 3700 + rule.step / 2 // pile entre deux pièces : 37,25 DH au pas de 0,50
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api.put<Store>(`/admin/stores/${encodeURIComponent(store.id)}/rounding`, rule)
+      await reloadMe()
+      notify(`${store.name} : ${rule.step === 0 ? 'espèces au centime, sans arrondi' : `espèces arrondies à ${formatMad(rule.step)}`}.`)
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <fieldset style={{ display: 'grid', gap: 'var(--sp-2)', border: 0, padding: 0, margin: 0 }}>
+      <legend><strong>{store.name}</strong></legend>
+      <Field label="Arrondir les espèces à">
+        <select value={rule.step} onChange={(e) => setRule({ ...rule, step: Number(e.target.value) })}>
+          {ROUNDING_STEPS.map((x) => <option key={x.step} value={x.step}>{x.label}</option>)}
+        </select>
+      </Field>
+      {rule.step > 0 && <>
+        <label className="check"><input type="radio" name={`tie-${store.id}`} checked={rule.tie === 'customer'}
+          onChange={() => setRule({ ...rule, tie: 'customer' })} />Pile au milieu ({formatMad(middle)}) : en faveur du client</label>
+        <label className="check"><input type="radio" name={`tie-${store.id}`} checked={rule.tie === 'store'}
+          onChange={() => setRule({ ...rule, tie: 'store' })} />Pile au milieu ({formatMad(middle)}) : en faveur du magasin</label>
+        <p className="muted small">Exemples quand le client paie : {[3700 + Math.floor(rule.step * 0.4), 3700 + Math.ceil(rule.step * 0.6), middle].map(example).join(' · ')}</p>
+      </>}
+      <div><Button small variant="primary" icon="check" busy={busy} disabled={!changed} onClick={() => void save()}>Enregistrer</Button></div>
+    </fieldset>
   )
 }
 

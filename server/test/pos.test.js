@@ -2,30 +2,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { paidByLine, refundLine } from '../../pos-caisse/src/lib/totals.js';
 import { expectedByMethod } from '../src/routes/pos.js';
-import { line, OLIVES, P1, P6, sale, sessionBody, startServer } from './helpers.js';
+import { line, OLIVES, P1, P6, refundBody, sale, sessionBody, startServer } from './helpers.js';
 
 let srv;
 before(async () => { srv = await startServer(); });
 after(() => srv.close());
 
 const stockOf = async (as, storeId, productId) => (await as.get(`/products?store_id=${storeId}`)).body.find((p) => p.id === productId).stock;
-
-export function refundBody(session, original, lineIndex, quantity, { returnedBefore = 0, method = 'cash', id = randomUUID() } = {}) {
-  const l = original.lines[lineIndex];
-  const paid = paidByLine(original.lines, original.other_charges, original.global_discount);
-  const t = refundLine(paid[lineIndex], l.tva_rate, l.quantity, returnedBefore, quantity);
-  return {
-    id, number: `R-${id.slice(0, 6)}`, store_id: original.store_id, register_id: session.register_id, session_id: session.id,
-    original_sale_id: original.id, cashier_id: 'u_1', approved_by: null, customer_id: original.customer_id, created_at: new Date().toISOString(),
-    reason: 'changed_mind', reason_text: null,
-    lines: [{ original_line_id: l.id, line_index: lineIndex, product_id: l.product_id, name: l.name, unit: l.unit, quantity,
-      unit_price_ttc: l.unit_price_ttc, tva_rate: l.tva_rate, total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc }],
-    totals: { ht: t.ht, tva: t.tva, ttc: t.ttc },
-    payments: [{ method, amount: t.ttc }],
-  };
-}
 
 describe('connexion', () => {
   test('renvoie le token, l’utilisateur et ses magasins avec leurs caisses', async () => {

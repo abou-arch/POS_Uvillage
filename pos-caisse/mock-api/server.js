@@ -197,7 +197,8 @@ app.get('/api/stores/:id/settings', (req, res) => {
   if (!store) return err(res, 404, 'NOT_FOUND', 'Magasin introuvable');
   // printing (0.25) : impression automatique du ticket de vente, à partir de 50 DH par défaut.
   res.json({ allow_out_of_stock: store.allow_out_of_stock === true,
-    printing: store.printing ?? { mode: 'threshold', threshold: 5000, documents: true } });
+    printing: store.printing ?? { mode: 'threshold', threshold: 5000, documents: true },
+    rounding: store.rounding ?? { step: 50, tie: 'customer' } }); // arrondi des espèces (0.26)
 });
 
 // Règles des codes-barres de la balance du magasin (§3, contrat 0.7).
@@ -215,7 +216,7 @@ function customerBalance(customerId) {
   let balance = 0;
   for (const s of sales.values()) {
     if (s.customer_id !== customerId || s.status === 'cancelled') continue;
-    balance += creditOf(s.payments ?? []) + s.totals.ttc - (s.payments ?? []).reduce((n, p) => n + p.amount, 0);
+    balance += creditOf(s.payments ?? []) + s.totals.ttc + (s.rounding ?? 0) - (s.payments ?? []).reduce((n, p) => n + p.amount, 0);
   }
   for (const r of refunds.values()) if (r.customer_id === customerId) balance -= creditOf(r.payments ?? []);
   for (const p of customerPayments.values()) if (p.customer_id === customerId) balance -= p.amount;
@@ -304,8 +305,14 @@ function createSale(sale) {
   // §5 : la somme des paiements ne dépasse pas le total ; moins que le total, ou du crédit, seulement pour un client.
   const payments = sale.payments ?? [];
   const paid = payments.reduce((s, p) => s + p.amount, 0);
-  const credit = paid < sale.totals.ttc || payments.some((p) => p.method === 'credit');
-  if (paid > sale.totals.ttc || (credit && !sale.customer_id)) {
+  // Arrondi des espèces (0.26) : dû = TTC + écart, écart entier < 1 DH et seulement avec des espèces.
+  const rounding = sale.rounding ?? 0;
+  if (!Number.isInteger(rounding) || Math.abs(rounding) > 99 || (rounding !== 0 && !payments.some((p) => p.method === 'cash'))) {
+    return { status: 400, body: error('INVALID_DATA', 'Arrondi invalide') };
+  }
+  const owed = sale.totals.ttc + rounding;
+  const credit = paid < owed || payments.some((p) => p.method === 'credit');
+  if (paid > owed || (credit && !sale.customer_id)) {
     return { status: 422, body: error('PAYMENTS_MISMATCH', 'Paiements incohérents', { paid }) };
   }
   let stock_warning = false;
@@ -398,7 +405,8 @@ function validRefund(b) {
     && new Set(b.lines.map((l) => l.line_index)).size === b.lines.length
     && b.totals && ['ht', 'tva', 'ttc'].every((k) => isInt(b.totals[k], 0))
     && Array.isArray(b.payments) && b.payments.length > 0 && b.payments.every((p) => p && METHODS.includes(p.method) && isInt(p.amount, 1))
-    && sumOf(b.payments, (p) => p.amount) === b.totals.ttc;
+    && Number.isInteger(b.rounding ?? 0) && Math.abs(b.rounding ?? 0) <= 99
+    && sumOf(b.payments, (p) => p.amount) === b.totals.ttc + (b.rounding ?? 0); // arrondi des espèces (0.26)
 }
 
 app.post('/api/refunds', (req, res) => {

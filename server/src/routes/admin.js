@@ -21,6 +21,7 @@ import { customerFields, expectedByMethod, publicSession } from './pos.js';
 import { inventoryRoutes } from './inventories.js';
 import { lastCheck } from '../nightlyCheck.js';
 import { printingFields, printingOf } from '../printing.js';
+import { roundingFields, roundingOf } from '../rounding.js';
 import { breaklineContribution } from '../breaklineReport.js';
 import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
@@ -779,6 +780,16 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Arrondi des espèces (contrat 0.26) : réglage de l'administrateur, relu par les caisses à leur synchro.
+  r.put('/stores/:id/rounding', (req, res) => {
+    adminOnly('backoffice.settings')(req);
+    const s = get(db, 'SELECT * FROM stores WHERE id = ?', req.params.id);
+    if (!s) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    const x = roundingFields(req.body, roundingOf(s));
+    run(db, 'UPDATE stores SET cash_rounding_step = ?, cash_rounding_tie = ? WHERE id = ?', x.step, x.tie, s.id);
+    res.json(storeList(db, [s.id], true)[0]);
+  });
+
   // Ventes hors stock à régulariser (contrat 0.11). status=open (défaut) : toutes celles qui restent, sans
   // limite de date ; resolved ou all : sur la période demandée.
   r.get('/out-of-stock', (req, res) => {
@@ -1045,6 +1056,7 @@ function storeList(db, ids, withDetails = false) {
     cashier_max_discount: s.cashier_max_discount,
     allow_out_of_stock: s.allow_out_of_stock === 1,
     printing: printingOf(s),
+    rounding: roundingOf(s),
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)
       .map((x) => ({ ...x, active: x.active === 1 })),
     ...(withDetails ? { barcode_rules: all(db, 'SELECT prefix, type, integer_digits, decimal_digits FROM barcode_rules WHERE store_id = ? ORDER BY prefix', s.id) } : {}),

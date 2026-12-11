@@ -1,5 +1,5 @@
 // Règles de paiement (§5 du contrat), partagées par les fenêtres de paiement et buildSale.
-import { formatMad } from '../lib/totals.js';
+import { cashRounding, formatMad, type RoundingRule } from '../lib/totals.js';
 import type { Payment, PaymentMethod } from '../types';
 
 export const QUICK_CASH = [1000, 2000, 5000, 10000, 20000]; // billets de 10 à 200 DH
@@ -15,14 +15,18 @@ export function cashError(due: number, received: number | null): string | null {
   return null;
 }
 
-/** Paiements d'une vente : montants positifs, somme égale au total, crédit seulement pour un client. */
-export function paymentsError(total: number, payments: Payment[], hasCustomer: boolean): string | null {
+/**
+ * Paiements d'une vente : montants positifs, somme égale au total, crédit seulement pour un client. Avec une règle
+ * d'arrondi (0.26), la part en espèces est due arrondie : 37,20 DH se paient 37,00 DH en espèces.
+ */
+export function paymentsError(total: number, payments: Payment[], hasCustomer: boolean, rounding: RoundingRule | null = null): string | null {
   if (total <= 0) return 'Rien à payer.';
   if (payments.length === 0) return 'Ajoutez un paiement.';
   if (payments.some((p) => !Number.isInteger(p.amount) || p.amount <= 0)) return 'Chaque paiement doit avoir un montant.';
   if (!hasCustomer && payments.some((p) => p.method === 'credit')) return 'Le crédit demande un client : choisissez-le d’abord.';
   const paid = payments.reduce((s, p) => s + p.amount, 0);
-  if (paid < total) return `Reste à payer : ${formatMad(total - paid)}.`;
-  if (paid > total) return `Trop perçu : ${formatMad(paid - total)}.`;
+  const due = total + cashRounding(total, payments, rounding);
+  if (paid < due) return `Reste à payer : ${formatMad(due - paid)}.`;
+  if (paid > due) return `Trop perçu : ${formatMad(paid - due)}.`;
   return null;
 }

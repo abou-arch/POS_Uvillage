@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { madInput, parseMad } from '../lib/money';
+import { roundingLabel } from '../lib/roundingRule';
 import { formatMad } from '../lib/totals.js';
 import { cashError, QUICK_CASH } from '../state/payment';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
 // Paiement en espèces : montant reçu (billets ou saisie) et rendu de monnaie calculé.
-export function CashModal({ total, onPay, onClose }: { total: number; onPay: (received: number) => void; onClose: () => void }) {
+// gap (0.26) : écart d'arrondi des espèces déjà compris dans total (37,20 DH TTC → 37,00 DH, gap −20).
+export function CashModal({ total, gap = 0, onPay, onClose }: { total: number; gap?: number; onPay: (received: number) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const received = parseMad(text);
@@ -28,6 +30,7 @@ export function CashModal({ total, onPay, onClose }: { total: number; onPay: (re
     <Modal title="Paiement en espèces" onClose={onClose}>
       <form className="pay" onSubmit={submit}>
         <div className="pay-due"><span>Total à payer</span><strong>{formatMad(total)}</strong></div>
+        {gap !== 0 && <p className="pay-rounding">TTC {formatMad(total - gap)}, {roundingLabel(gap)} : les espèces s’arrondissent à la pièce.</p>}
         <label className="pay-field">
           <span>Montant reçu</span>
           <span className="money big">

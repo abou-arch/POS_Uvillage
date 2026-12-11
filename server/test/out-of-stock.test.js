@@ -5,9 +5,10 @@ import { after, before, describe, test } from 'node:test';
 import { line, P1, P6, sale, sessionBody, startServer } from './helpers.js';
 
 /** Réglages relus par la caisse, sans les permissions (0.18, vérifiées dans permissions.test.js). */
-const settingsOf = ({ permissions, printing, ...rest }) => {
+const settingsOf = ({ permissions, printing, rounding, ...rest }) => {
   assert.equal(typeof permissions, 'object');
   assert.equal(printing.mode, 'threshold'); // impression (0.25) : vérifiée dans printing.test.js
+  assert.equal(rounding.step, 50); // arrondi (0.26) : vérifié dans rounding.test.js
   return rest;
 };
 

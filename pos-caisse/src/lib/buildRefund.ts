@@ -1,11 +1,11 @@
 // Retours et remboursements (§10 du contrat) : ce qui reste à retourner, les contrôles, les remboursements proposés
 // et le document envoyé à l'API. Fonctions pures : tout est testé. Montants : règle du §7, dans totals.js.
 import { isRecord } from './storage';
-import { isApproval, isCents, isDate, isPayment, isQuantity, isRate, isUuid } from '../state/sales';
+import { isApproval, isCents, isDate, isPayment, isQuantity, isRate, isRounding, isUuid } from '../state/sales';
 import { METHOD_LABELS } from '../state/payment';
 import type { Payment, PaymentMethod, Refund, RefundLine, RefundReason, Sale, SaleLine } from '../types';
 import { ticketNumber } from './buildSale';
-import { formatMad, paidByLine, refundLine } from './totals.js';
+import { cashRounding, formatMad, paidByLine, refundLine, roundCash, type RoundingRule } from './totals.js';
 import { fitsUnit, formatQuantity, lineUnit } from './units';
 
 export const MAX_REASON_LENGTH = 200;
@@ -129,14 +129,16 @@ export function creditRemaining(sale: Sale, refunds: Refund[]): number {
  * Remboursement proposé (§10) : d'abord la part à crédit pas encore remboursée, puis le reste avec le moyen de
  * paiement de la vente, ou en espèces si elle a été payée de plusieurs façons. Le caissier peut changer.
  */
-export function defaultRefundPayments(sale: Sale, refunds: Refund[], total: number): Payment[] {
+export function defaultRefundPayments(sale: Sale, refunds: Refund[], total: number, rounding: RoundingRule | null = null): Payment[] {
   if (total <= 0) return [];
   const credit = Math.min(total, creditRemaining(sale, refunds));
   const others = [...new Set(sale.payments.map((p) => p.method).filter((m) => m !== 'credit'))];
   const method: PaymentMethod = others.length === 1 ? others[0] : 'cash';
+  const rest = total - credit;
+  // Espèces rendues arrondies (0.26) : la pièce de ½ DH est la plus petite.
   return [
     ...(credit > 0 ? [{ method: 'credit' as const, amount: credit }] : []),
-    ...(total > credit ? [{ method, amount: total - credit }] : []),
+    ...(rest > 0 ? [{ method, amount: method === 'cash' ? roundCash(rest, rounding, 'refund') : rest }] : []),
   ];
 }
 
@@ -145,7 +147,7 @@ export function defaultRefundPayments(sale: Sale, refunds: Refund[], total: numb
  * d'espèces que le tiroir n'en contient (§9).
  */
 export function refundPaymentsError(
-  total: number, payments: Payment[], limits: { credit: number; cash: number },
+  total: number, payments: Payment[], limits: { credit: number; cash: number }, rounding: RoundingRule | null = null,
 ): string | null {
   if (total <= 0) return 'Rien à rembourser.';
   if (payments.length === 0) return 'Ajoutez un moyen de remboursement.';
@@ -158,8 +160,9 @@ export function refundPaymentsError(
   }
   if (by('cash') > limits.cash) return `Espèces : ${formatMad(Math.max(0, limits.cash))} seulement dans le tiroir.`;
   const paid = sum(payments.map((p) => p.amount));
-  if (paid < total) return `Reste à rembourser : ${formatMad(total - paid)}.`;
-  if (paid > total) return `Trop remboursé : ${formatMad(paid - total)}.`;
+  const due = total + cashRounding(total, payments, rounding, 'refund'); // espèces rendues arrondies (0.26)
+  if (paid < due) return `Reste à rembourser : ${formatMad(due - paid)}.`;
+  if (paid > due) return `Trop remboursé : ${formatMad(paid - due)}.`;
   return null;
 }
 
@@ -176,6 +179,7 @@ export interface RefundInput {
   sessionId: string;
   cashierId: string;
   approvedBy?: string | null; // responsable qui a autorisé le retour d'un caissier (§11)
+  rounding?: RoundingRule | null; // arrondi des espèces du magasin (0.26) ; absent : aucun
   id: string; // UUID v4 généré par la caisse
   counter: number; // compteur des retours de cette caisse
   now: Date;
@@ -194,7 +198,8 @@ export function buildRefund(input: RefundInput): Refund {
   const error = saleRefundError(sale, input.storeId)
     ?? quantitiesError(rows, input.quantities)
     ?? reasonError(input.reason, input.reasonText)
-    ?? refundPaymentsError(totals.ttc, input.payments, { credit: creditRemaining(sale, input.refunds), cash: input.cashAvailable });
+    ?? refundPaymentsError(totals.ttc, input.payments, { credit: creditRemaining(sale, input.refunds), cash: input.cashAvailable }, input.rounding ?? null);
+  const rounding = cashRounding(totals.ttc, input.payments, input.rounding ?? null, 'refund');
   if (error) throw new RefundError(error);
   const text = input.reasonText.replace(/\s+/g, ' ').trim();
   return {
@@ -213,6 +218,7 @@ export function buildRefund(input: RefundInput): Refund {
     lines,
     totals,
     payments: input.payments,
+    ...(rounding !== 0 ? { rounding } : {}),
   };
 }
 
@@ -237,4 +243,4 @@ export const isRefund = (v: unknown): v is Refund =>
   && Array.isArray(v.lines) && v.lines.length > 0 && v.lines.every(isRefundLine)
   && new Set(v.lines.map((l: RefundLine) => l.line_index)).size === v.lines.length
   && isRecord(v.totals) && isCents(v.totals.ht) && isCents(v.totals.tva) && isCents(v.totals.ttc)
-  && Array.isArray(v.payments) && v.payments.length > 0 && v.payments.every(isPayment);
+  && Array.isArray(v.payments) && v.payments.length > 0 && v.payments.every(isPayment) && isRounding(v.rounding);

@@ -124,3 +124,25 @@ describe('ligne au kg (beta)', () => {
     expect(decrementStock([p], [{ product_id: 'p_30', quantity: 0.333 }, { product_id: 'p_30', quantity: 1.25 }])[0].stock).toBe(8.917);
   });
 });
+
+describe('arrondi des espèces au ½ DH (0.26)', () => {
+  // 0,333 kg × 7,99 DH/kg = 2,66 DH : 2,50 DH en espèces (écart −0,16).
+  const vrac: CartLine = { product_id: 'p_30', name: 'LENTILLES', unit: 'kg', quantity: 0.333, unit_price_ttc: 799, discount: 0, tva_rate: 0, stock: 10 };
+  const rule = { step: 50, tie: 'customer' as const };
+  it('payé en espèces : écart gardé dans la vente, TTC inchangé', () => {
+    const sale = buildSale({ ...input({ lines: [vrac] }, [cash(250)], 500), rounding: rule });
+    expect(sale.totals.ttc).toBe(266);
+    expect(sale).toMatchObject({ rounding: -16, payments: [cash(250)], amount_received: 500, change_given: 250 });
+  });
+  it('carte : au centime, pas d’arrondi ; règle absente ou désactivée : comme avant', () => {
+    expect(buildSale({ ...input({ lines: [vrac] }, [{ method: 'card', amount: 266 }], 0), rounding: rule }).rounding).toBeUndefined();
+    expect(buildSale(input({ lines: [vrac] }, [cash(266)], 266)).rounding).toBeUndefined();
+    expect(() => buildSale(input({ lines: [vrac] }, [cash(250)], 250))).toThrow(/Reste à payer/);
+    expect(() => buildSale({ ...input({ lines: [vrac] }, [cash(266)], 266), rounding: rule })).toThrow(/Trop perçu/);
+  });
+  it('paiement mixte : seule la part en espèces s’arrondit', () => {
+    const sale = buildSale({ ...input({ lines: [vrac, thon] }, [{ method: 'card', amount: 1000 }, cash(250)], 250), rounding: rule });
+    expect(sale.rounding).toBe(-16);
+  });
+});
+

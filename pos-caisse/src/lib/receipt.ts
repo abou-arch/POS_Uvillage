@@ -63,7 +63,12 @@ export function buildReceipt({ sale, cashier, customer }: ReceiptData, store: St
   if (sale.other_charges > 0) adjustments.push({ label: 'Autres charges', value: formatMad(sale.other_charges) });
   if (sale.global_discount > 0) adjustments.push({ label: 'Remise globale', value: `-${formatMad(sale.global_discount)}` });
 
-  const payments: ReceiptRow[] = sale.payments.map((p) => ({ label: METHOD_LABELS[p.method], value: formatMad(p.amount) }));
+  // Arrondi des espèces (0.26) : le TTC ne change pas ; l'écart et le net payé sont imprimés avant les paiements.
+  const payments: ReceiptRow[] = sale.rounding ? [
+    { label: 'Arrondi espèces', value: signedMad(sale.rounding) },
+    { label: 'Net à payer', value: formatMad(sale.totals.ttc + sale.rounding) },
+  ] : [];
+  payments.push(...sale.payments.map((p) => ({ label: METHOD_LABELS[p.method], value: formatMad(p.amount) })));
   if (sale.amount_received > 0) {
     payments.push({ label: 'Espèces reçues', value: formatMad(sale.amount_received) });
     payments.push({ label: 'Rendu', value: formatMad(sale.change_given) });
@@ -190,6 +195,7 @@ export function buildSessionReceipt(input: {
       ...(report.cancelledCount > 0
         ? [{ label: `Annulées (non comptées) : ${report.cancelledCount}`, value: formatMad(report.cancelledTotal) }]
         : []),
+      ...(report.rounding !== 0 ? [{ label: 'Arrondis espèces (net)', value: signedMad(report.rounding) }] : []),
     ],
     methods: report.byMethod.map((m) => ({ label: METHOD_LABELS[m.method], value: formatMad(m.amount) })),
     refunds: hasRefunds
@@ -311,9 +317,12 @@ export function buildRefundReceipt(data: RefundReceiptData, store: StoreInfo, ti
     vat: [...byRate].sort((a, b) => b[0] - a[0])
       .map(([rate, g]) => ({ rate: `${rate} %`, ht: formatMad(g.ht), tva: formatMad(g.tva) })),
     totals: { ht: formatMad(refund.totals.ht), tva: formatMad(refund.totals.tva), ttc: formatMad(refund.totals.ttc) },
-    payments: refund.payments.map((p) => ({
-      label: p.method === 'credit' ? 'Déduit du crédit' : `Rendu en ${METHOD_LABELS[p.method].toLowerCase()}`, value: formatMad(p.amount),
-    })),
+    payments: [
+      ...(refund.rounding ? [{ label: 'Arrondi espèces', value: signedMad(refund.rounding) }] : []),
+      ...refund.payments.map((p) => ({
+        label: p.method === 'credit' ? 'Déduit du crédit' : `Rendu en ${METHOD_LABELS[p.method].toLowerCase()}`, value: formatMad(p.amount),
+      })),
+    ],
   };
 }
 

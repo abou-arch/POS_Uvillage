@@ -1,5 +1,6 @@
 // Types alignés sur docs/API_CONTRACT.md. Montants en centimes.
 import type { PrintingSettings } from './lib/printing';
+import type { RoundingRule } from './lib/totals.js';
 
 export type Role = 'admin' | 'manager' | 'cashier';
 
@@ -35,7 +36,8 @@ export type Permissions = Record<string, Grant>;
  * l'utilisateur dans ce magasin (0.18), absentes d'une API plus ancienne.
  */
 /** printing (0.25) : impression automatique du ticket ; absent (serveur plus ancien) : réglage par défaut. */
-export interface StoreSettings { allow_out_of_stock: boolean; permissions?: Permissions; printing?: PrintingSettings }
+/** rounding (0.26) : arrondi des espèces ; absent : 0,50 DH, égalité pour le client. */
+export interface StoreSettings { allow_out_of_stock: boolean; permissions?: Permissions; printing?: PrintingSettings; rounding?: RoundingRule }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }
@@ -165,6 +167,8 @@ export interface Sale {
   global_discount: number;
   totals: { ht: number; tva: number; ttc: number };
   payments: Payment[];
+  /** Arrondi des espèces (0.26) : payé − TTC (négatif : en faveur du client). Absent : 0. */
+  rounding?: number;
   amount_received: number;
   change_given: number;
   send_sms: boolean;
@@ -299,6 +303,8 @@ export interface Refund {
   lines: RefundLine[];
   totals: { ht: number; tva: number; ttc: number };
   payments: Payment[];
+  /** Arrondi des espèces rendues (0.26) : remboursé − TTC. Absent : 0. */
+  rounding?: number;
 }
 
 /** Réponse de GET /api/sales/by-number/{number} (§5). */

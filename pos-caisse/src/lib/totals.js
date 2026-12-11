@@ -105,6 +105,46 @@ export function saleTotals(lines, otherCharges = 0, globalDiscount = 0) {
     .reduce((acc, g) => ({ ht: acc.ht + g.ht, tva: acc.tva + g.tva, ttc: acc.ttc + g.ttc }), { ht: 0, tva: 0, ttc: 0 });
 }
 
+// --- Arrondi des espèces (contrat 0.26) ----------------------------------------------------------------------
+// Plus petite pièce marocaine en usage : ½ DH. Seule la part payée (ou rendue) en espèces s'arrondit ; carte, QR,
+// mobile et crédit restent au centime. Le total TTC et la TVA ne changent jamais : l'écart est gardé à part
+// (« rounding » de la vente ou du retour), pour que le tiroir et la comptabilité tombent juste.
+
+/** Pas d'arrondi proposés à l'administrateur, en centimes ; 0 : pas d'arrondi. */
+export const ROUNDING_STEPS = [0, 10, 50, 100];
+/** Règle par défaut : au 0,50 DH le plus proche, à égalité en faveur du client. */
+export const DEFAULT_ROUNDING = { step: 50, tie: 'customer' };
+/** Écart d'arrondi accepté par le serveur : moins que le plus grand pas. */
+export const MAX_ROUNDING = 99;
+
+/**
+ * Montant en espèces arrondi au pas le plus proche : 37,20 → 37,00 et 37,30 → 37,50 au pas de 0,50. À égalité
+ * (37,25), en faveur du client (tie « customer ») ou du magasin (« store ») : quand le client paie (direction « pay »),
+ * sa faveur est vers le bas ; quand le magasin lui rend (« refund »), vers le haut. Un montant positif ne devient
+ * jamais 0 : il passe au premier pas (0,20 → 0,50).
+ */
+export function roundCash(amount, rule, direction = 'pay') {
+  const step = rule?.step ?? 0;
+  if (!step || amount <= 0) return amount;
+  const rest = amount % step;
+  if (rest === 0) return amount;
+  const down = amount - rest;
+  const up = down + step;
+  const towardCustomer = rule.tie !== 'store';
+  const goDown = 2 * rest < step || (2 * rest === step && towardCustomer === (direction === 'pay'));
+  return goDown && down > 0 ? down : up;
+}
+
+/**
+ * Écart d'arrondi d'un paiement (ou d'un remboursement) : la part en espèces attendue (total moins les autres moyens)
+ * arrondie, moins cette part. 0 sans espèces ou sans règle. Les espèces à donner (ou rendre) valent part + écart.
+ */
+export function cashRounding(total, payments, rule, direction = 'pay') {
+  if (!payments.some((p) => p.method === 'cash')) return 0;
+  const cashDue = total - payments.reduce((s, p) => s + (p.method === 'cash' ? 0 : p.amount), 0);
+  return cashDue > 0 ? roundCash(cashDue, rule, direction) - cashDue : 0;
+}
+
 /** Formate des centimes en dirhams : 1250 -> "12,50 DH". */
 export function formatMad(cents) {
   return `${(cents / 100).toLocaleString('fr-MA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DH`;

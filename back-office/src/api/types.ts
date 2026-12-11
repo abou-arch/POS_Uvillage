@@ -15,6 +15,8 @@ export interface Store {
   allow_out_of_stock: boolean
   /** Impression automatique du ticket (contrat 0.25). */
   printing?: Printing
+  /** Arrondi des espèces (contrat 0.26). */
+  rounding?: Rounding
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
 
@@ -28,6 +30,8 @@ export interface OutOfStockRow {
 export interface OutOfStockList { total: number; rows: OutOfStockRow[] }
 /** Ticket imprimé tout seul : à partir de threshold (centimes), toujours ou jamais ; documents : preuves toujours. */
 export interface Printing { mode: 'threshold' | 'always' | 'never'; threshold: number; documents: boolean }
+/** Arrondi des espèces : pas en centimes (0 : aucun), égalité en faveur du client ou du magasin. */
+export interface Rounding { step: number; tie: 'customer' | 'store' }
 export interface Settings { tva_rates: number[]; timezone: string }
 /** Niveau d'une permission (contrat 0.18) : refusé, avec l'accord d'un responsable, permis, permis « à vérifier ». */
 export type PermissionLevel = 'deny' | 'approval' | 'allow' | 'allow_review'

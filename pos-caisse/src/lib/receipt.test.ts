@@ -157,6 +157,20 @@ describe('ticket', () => {
   });
 });
 
+describe('ticket avec arrondi des espèces (0.26)', () => {
+  it('écart et net à payer imprimés avant les paiements ; TTC inchangé', () => {
+    const base = sale({ payments: [{ method: 'cash', amount: 1200 }], amountReceived: 2000 });
+    const rounded = { ...base, rounding: -20, payments: [{ method: 'cash' as const, amount: base.totals.ttc - 20 }] };
+    const r = buildReceipt({ sale: rounded, cashier: 'Caissier 1', customer: null }, store, 'UTC');
+    expect(r.totals.ttc).toBe(mad(base.totals.ttc));
+    expect(r.payments.slice(0, 2)).toEqual([
+      { label: 'Arrondi espèces', value: signedMad(-20) },
+      { label: 'Net à payer', value: mad(base.totals.ttc - 20) },
+    ]);
+    expect(buildReceipt({ sale: base, cashier: 'Caissier 1', customer: null }, store, 'UTC').payments[0].label).toBe('Espèces');
+  });
+});
+
 describe('dernier ticket', () => {
   const cash = sale({ payments: [{ method: 'cash', amount: 1200 }], amountReceived: 2000 });
 

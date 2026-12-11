@@ -229,3 +229,29 @@ describe('saisies', () => {
     expect(reasonError('defective', '')).toBeNull();
   });
 });
+
+describe('espèces rendues arrondies (0.26)', () => {
+  const rule = { step: 50, tie: 'customer' as const };
+  // 0,129 kg à 25 DH/kg = 3,23 DH, payés 3,00 DH en espèces.
+  const olives: CartLine = { product_id: 'p_20', name: 'OLIVES', unit: 'kg', quantity: 0.129, unit_price_ttc: 2500, discount: 0, tva_rate: 20, stock: 40 };
+  const s = buildSale({ allowOutOfStock: true, cart: { ...emptyCart, lines: [olives] }, storeId: 'st_2', registerId: 'reg_3', sessionId: SESSION,
+    cashierId: 'u_2', payments: [{ method: 'cash', amount: 300 }], amountReceived: 300, rounding: rule,
+    id: uuid(2), lineIds: [uuid(200)], counter: 13, now: new Date('2026-11-12T10:00:00Z') });
+  it('remboursement proposé arrondi, écart gardé dans le retour', () => {
+    expect(defaultRefundPayments(s, [], 323, rule)).toEqual([{ method: 'cash', amount: 300 }]);
+    const r = refund(s, [], [[0, 0.129]], defaultRefundPayments(s, [], 323, rule), { rounding: rule });
+    expect(r.totals.ttc).toBe(323);
+    expect(r.rounding).toBe(-23);
+  });
+  it('égalité : en faveur du client quand le magasin rend', () => {
+    expect(refundPaymentsError(325, [{ method: 'cash', amount: 350 }], { credit: 0, cash: 10_000 }, rule)).toBeNull();
+    expect(refundPaymentsError(325, [{ method: 'cash', amount: 300 }], { credit: 0, cash: 10_000 }, rule)).toMatch(/Reste à rembourser/);
+    expect(refundPaymentsError(325, [{ method: 'card', amount: 325 }], { credit: 0, cash: 10_000 }, rule)).toBeNull();
+  });
+  it('relu depuis la file d’envoi', () => {
+    const r = refund(s, [], [[0, 0.129]], [{ method: 'cash', amount: 300 }], { rounding: rule });
+    expect(isRefund(r)).toBe(true);
+    expect(isRefund({ ...r, rounding: 1.5 })).toBe(false);
+  });
+});
+

@@ -6,6 +6,7 @@ import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
 import { printingOf } from '../printing.js';
+import { roundingOf, roundingOfDoc } from '../rounding.js';
 import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
@@ -279,7 +280,9 @@ export function posRoutes(db) {
     // permissions (0.18) : celles de l'utilisateur dans ce magasin, relues à chaque synchro : un droit donné par
     // l'administrateur arrive à la caisse sans reconnexion.
     // printing (0.25) : impression automatique du ticket de vente, réglée par l'administrateur.
-    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, printing: printingOf(store), data_generation: dataGeneration(db),
+    // rounding (0.26) : arrondi des espèces.
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, printing: printingOf(store), rounding: roundingOf(store),
+      data_generation: dataGeneration(db),
       permissions: permissionsOf(db, req.user, { storeId: req.params.id }) });
   });
 
@@ -381,7 +384,7 @@ export function posRoutes(db) {
       && isInt(s.other_charges, 0) && isInt(s.global_discount, 0)
       && s.totals && ['ht', 'tva', 'ttc'].every((k) => isInt(s.totals[k], 0))
       && Array.isArray(s.payments) && s.payments.every((p) => p && METHODS.includes(p.method) && isInt(p.amount, 1))
-      && isInt(s.amount_received, 0) && isInt(s.change_given, 0) && typeof s.send_sms === 'boolean'
+      && isInt(s.amount_received, 0) && isInt(s.change_given, 0) && typeof s.send_sms === 'boolean' && roundingOfDoc(s) !== null
       && (s.status === undefined || s.status === 'completed')
       && (s.breakline_order === undefined || s.breakline_order === null || validPickup(s.breakline_order));
   }
@@ -408,8 +411,10 @@ export function posRoutes(db) {
       return body(422, 'TOTALS_MISMATCH', 'Totaux incohérents', { expected });
     }
     const paid = sumOf(s.payments, (p) => p.amount);
-    const credit = paid < s.totals.ttc || s.payments.some((p) => p.method === 'credit');
-    if (paid > s.totals.ttc || (credit && !s.customer_id)) return body(422, 'PAYMENTS_MISMATCH', 'Paiements incohérents', { paid });
+    // Arrondi des espèces (0.26) : le client doit le TTC plus l'écart d'arrondi (négatif : en sa faveur).
+    const owed = s.totals.ttc + roundingOfDoc(s);
+    const credit = paid < owed || s.payments.some((p) => p.method === 'credit');
+    if (paid > owed || (credit && !s.customer_id)) return body(422, 'PAYMENTS_MISMATCH', 'Paiements incohérents', { paid });
     // Prix contrôlés (proposition 2) : un prix différent du catalogue est accepté (prix changé pendant une coupure,
     // vente en attente) mais signalé au back-office.
     // Retrait d'une précommande : le prix payé est celui de la commande (figé chez BreakLine), pas un écart.
@@ -426,7 +431,7 @@ export function posRoutes(db) {
     let stockWarning = false;
     tx(db, () => {
       // Le reste dû du client = paiements à crédit + ce qui n'est pas payé.
-      const due = creditOf(s.payments) + (s.totals.ttc - paid);
+      const due = creditOf(s.payments) + (owed - paid);
       run(db, `INSERT INTO sales (id, number, store_id, register_id, session_id, cashier_id, customer_id, created_at, status,
         total_ttc, credit, doc, session_closed, approval_warning, price_warning, received_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`,
@@ -453,7 +458,7 @@ export function posRoutes(db) {
       });
     });
     if (pickup) bridge.schedule(); // BreakLine termine la commande tout de suite (ou dès qu'il est joignable)
-    reviewSale(s, stockWarning, paid);
+    reviewSale(s, stockWarning, paid, owed);
     return { status: 201, body: { id: s.id, status: 'created', stock_warning: stockWarning, session_closed: sessionClosed === 1 } };
   }
 
@@ -461,7 +466,7 @@ export function posRoutes(db) {
    * Vente faite avec un droit « à vérifier » (allow_review) : remise au-delà du plafond sans accord, vente hors stock
    * dans un magasin qui ne l'autorise pas à tous, vente à crédit. Ajoutée à la file du back-office, jamais refusée.
    */
-  function reviewSale(s, stockWarning, paid) {
+  function reviewSale(s, stockWarning, paid, owed) {
     const who = { id: s.cashier_id };
     const opts = (summary) => ({ storeId: s.store_id, ref: `sale:${s.id}`, summary: `Ticket ${s.number} : ${summary}` });
     const store = get(db, 'SELECT * FROM stores WHERE id = ?', s.store_id);
@@ -471,7 +476,7 @@ export function posRoutes(db) {
     }
     const beyond = stockWarning || s.lines.some((l) => l.sold_without_stock === true);
     if (store && store.allow_out_of_stock !== 1 && beyond) flagForReview(db, who, 'sale.out_of_stock', opts('vente hors stock'));
-    const due = creditOf(s.payments) + (s.totals.ttc - paid);
+    const due = creditOf(s.payments) + (owed - paid);
     if (due > 0) flagForReview(db, who, 'customer.credit', opts(`${dh(due)} à crédit`));
   }
 
@@ -549,7 +554,8 @@ export function posRoutes(db) {
     && new Set(b.lines.map((l) => l.line_index)).size === b.lines.length
     && b.totals && ['ht', 'tva', 'ttc'].every((k) => isInt(b.totals[k], 0))
     && Array.isArray(b.payments) && b.payments.length > 0 && b.payments.every((p) => p && METHODS.includes(p.method) && isInt(p.amount, 1))
-    && sumOf(b.payments, (p) => p.amount) === b.totals.ttc;
+    // Arrondi des espèces (0.26) : remboursé = TTC + écart d'arrondi de la part en espèces.
+    && roundingOfDoc(b) !== null && sumOf(b.payments, (p) => p.amount) === b.totals.ttc + roundingOfDoc(b);
 
   r.post('/refunds', (req, res) => {
     const b = req.body ?? {};

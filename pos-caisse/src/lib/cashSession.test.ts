@@ -121,6 +121,14 @@ describe('retours dans les montants attendus (§9, contrat 0.5)', () => {
       { method: 'cash', amount: 2000 }, { method: 'card', amount: 9000 }, { method: 'mobile', amount: 0 }, { method: 'qr', amount: 0 }, { method: 'credit', amount: 500 },
     ]);
   });
+  it('arrondis des espèces (0.26) : nets, ventes moins retours', () => {
+    const rounded = { ...cashSale, id: 'x', rounding: -20 };
+    const refund = { payments: [{ method: 'cash' as const, amount: 300 }], totals: { ht: 300, tva: 0, ttc: 320 }, rounding: -20 };
+    expect(sessionReport({ opening_cash: 0, counts: null }, [rounded, cardSale], [], [refund]).rounding).toBe(0);
+    expect(sessionReport({ opening_cash: 0, counts: null }, [rounded], []).rounding).toBe(-20);
+    expect(sessionReport({ opening_cash: 0, counts: null }, [cashSale], []).rounding).toBe(0);
+  });
+
 });
 
 describe('comptage des espèces par billets et pièces', () => {

@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { storeInfo, TIME_ZONE } from '../config/store';
 import { autoPrintsDocuments, autoPrintsSale, cleanPrinting } from '../lib/printing';
+import { cleanRounding } from '../lib/roundingRule';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
 import { useRights, useStoreSettings } from '../db/storeSettings';
@@ -150,6 +151,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   // Vente hors stock (contrat 0.11, 0.18) : réglage et permissions relus à chaque synchro, sinon ceux de la connexion.
   const storeSettings = useStoreSettings(session.storeId);
   const printing = cleanPrinting(storeSettings?.printing);
+  const rounding = cleanRounding(storeSettings?.rounding); // arrondi des espèces (0.26)
   // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
   const clockWrong = useClockCheck(TIME_ZONE);
   // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18) : seul, ou avec le PIN
@@ -279,7 +281,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     if (checkingOut.current) return;
     const base: Omit<SaleInput, 'counter'> = {
       cart, storeId: session.storeId, registerId: session.registerId, sessionId: cashSession.id, cashierId: session.user.id,
-      payments, amountReceived, allowOutOfStock, id: uuidv4(), lineIds: cart.lines.map(() => uuidv4()), now: new Date(),
+      payments, amountReceived, rounding, allowOutOfStock, id: uuidv4(), lineIds: cart.lines.map(() => uuidv4()), now: new Date(),
     };
     try {
       buildSale({ ...base, counter: 1 }); // vérifie panier et paiements avant d'écrire quoi que ce soit
@@ -455,7 +457,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       refund = await recordRefund(sale.id, (counter, local) => buildRefund({
         sale, refunds: mergeRefunds(sale.id, found.refunds, local), quantities, reason, reasonText, payments,
         cashAvailable: expected.cash, storeId: session.storeId, registerId: session.registerId, sessionId: cashSession.id,
-        cashierId: session.user.id, approvedBy: approval.approvedBy, id: uuidv4(), counter, now: new Date(),
+        cashierId: session.user.id, approvedBy: approval.approvedBy, rounding, id: uuidv4(), counter, now: new Date(),
       }), session.registerId, names);
     } catch (e) {
       // Règle du retour (article déjà retourné entre-temps, espèces insuffisantes…) ou session clôturée ailleurs.
@@ -759,7 +761,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           lastSale={lastSale && lastSaleView(lastSale)}
           onPrintLast={receipt && receipt.printed === false && receipt.sale.id === lastSale?.id ? printLast : null}
           overLimit={overLimit} onCheckout={checkout} onHold={hold}
-          storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}
+          storeId={session.storeId} rounding={rounding} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}
           onOrderCode={takeOrder} />
         <Splitter main={mainRef} width={cartWidth} onChange={(w, done) => resizeCart(w, done)} onReset={() => resizeCart(null, true)} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
@@ -834,7 +836,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           onClose={() => { setShowTickets(false); document.getElementById('scan')?.focus(); }} />
       )}
       {sessionReady && refunding !== null && (
-        <RefundModal storeId={session.storeId} initialNumber={refunding} cashAvailable={expected.cash} onSave={saveRefund}
+        <RefundModal storeId={session.storeId} initialNumber={refunding} cashAvailable={expected.cash} rounding={rounding} onSave={saveRefund}
           onClose={() => { setRefunding(null); document.getElementById('scan')?.focus(); }} />
       )}
       {sessionReady && cancelling && (

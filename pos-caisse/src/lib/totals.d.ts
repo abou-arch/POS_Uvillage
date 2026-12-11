@@ -9,3 +9,10 @@ export function saleTotals(lines: TotalsLine[], otherCharges?: number, globalDis
 export function paidByLine(lines: { tva_rate: number; total_ttc: number }[], otherCharges?: number, globalDiscount?: number): number[];
 export function refundLine(paid: number, tvaRate: number, sold: number, returnedBefore: number, quantity: number): Totals;
 export function formatMad(cents: number): string;
+/** Arrondi des espèces (contrat 0.26) : pas en centimes (0 : aucun), égalité en faveur du client ou du magasin. */
+export interface RoundingRule { step: number; tie: 'customer' | 'store' }
+export const ROUNDING_STEPS: number[];
+export const DEFAULT_ROUNDING: RoundingRule;
+export const MAX_ROUNDING: number;
+export function roundCash(amount: number, rule: RoundingRule | null | undefined, direction?: 'pay' | 'refund'): number;
+export function cashRounding(total: number, payments: { method: string; amount: number }[], rule: RoundingRule | null | undefined, direction?: 'pay' | 'refund'): number;

@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { madInput, parseMad } from '../lib/money';
-import { formatMad } from '../lib/totals.js';
+import { roundingLabel } from '../lib/roundingRule';
+import { cashRounding, formatMad, roundCash, type RoundingRule } from '../lib/totals.js';
 import { METHOD_LABELS, paymentsError } from '../state/payment';
 import type { Payment, PaymentMethod } from '../types';
 import { Modal } from './Modal';
@@ -19,8 +20,9 @@ export interface RefundMode {
 
 // Paiement mixte (« Multiple » de Falcon POS) : plusieurs moyens de paiement pour une même vente.
 // En mode remboursement, la même fenêtre dit comment l'argent est rendu au client.
-export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }: {
+export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null, onPay, onClose }: {
   total: number;
+  rounding?: RoundingRule | null; // arrondi des espèces (0.26) : seule la part en espèces s'arrondit
   hasCustomer: boolean; // le crédit n'est possible que pour un client
   refund?: RefundMode;
   onPay: (payments: Payment[]) => void;
@@ -34,11 +36,13 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
   const creditHint = refund ? ' (pas de crédit à réduire)' : ' (choisir un client)';
   const nextKey = useRef(100); // clés des lignes ajoutées ; les lignes de départ ont 1, 2…
   const [rows, setRows] = useState<Row[]>(() =>
-    (refund?.initial.length ? refund.initial : [{ method: 'cash' as const, amount: total }])
+    (refund?.initial.length ? refund.initial : [{ method: 'cash' as const, amount: roundCash(total, rounding) }])
       .map((p, i) => ({ key: i + 1, method: p.method, text: madInput(p.amount) })));
   const payments: Payment[] = rows.map((r) => ({ method: r.method, amount: parseMad(r.text) ?? NaN }));
-  const error = refund ? refund.check(payments) : paymentsError(total, payments, hasCustomer);
+  const error = refund ? refund.check(payments) : paymentsError(total, payments, hasCustomer, rounding);
   const paid = payments.reduce((s, p) => s + (Number.isFinite(p.amount) ? p.amount : 0), 0);
+  const direction = refund ? 'refund' : 'pay';
+  const gap = payments.every((p) => Number.isFinite(p.amount)) ? cashRounding(total, payments, rounding, direction) : 0;
 
   const update = (key: number, change: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
 
@@ -46,7 +50,9 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
   function addRow() {
     const used = new Set(rows.map((r) => r.method));
     const method = methods.find((m) => !used.has(m) && (m !== 'credit' || creditAllowed)) ?? 'card';
-    setRows([...rows, { key: nextKey.current++, method, text: total > paid ? madInput(total - paid) : '' }]);
+    const rest = total - paid;
+    const amount = method === 'cash' ? roundCash(rest, rounding, direction) : rest; // espèces : à la pièce près (0.26)
+    setRows([...rows, { key: nextKey.current++, method, text: rest > 0 ? madInput(amount) : '' }]);
   }
 
   function submit(e: FormEvent) {
@@ -58,6 +64,7 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
     <Modal title={refund ? 'Remboursement' : 'Paiement mixte'} onClose={onClose} className="wide">
       <form className="pay" onSubmit={submit}>
         <div className="pay-due"><span>{refund ? 'Total à rembourser' : 'Total à payer'}</span><strong>{formatMad(total)}</strong></div>
+        {gap !== 0 && <p className="pay-rounding">Espèces : {roundingLabel(gap)}, soit {formatMad(total + gap)} en tout.</p>}
         <div className="pay-rows">
           {rows.map((r, i) => (
             <div className="pay-row" key={r.key}>

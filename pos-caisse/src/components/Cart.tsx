@@ -3,7 +3,8 @@ import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { parseMad } from '../lib/money';
 import { lookupScan } from '../lib/scan';
 import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
-import { formatMad, lineTotals, saleTotals } from '../lib/totals.js';
+import { roundingLabel } from '../lib/roundingRule';
+import { formatMad, lineTotals, roundCash, saleTotals, type RoundingRule } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
 import { articleCount, canSendSms, isSpecialCustomer, orderCode, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
@@ -37,12 +38,13 @@ interface Props {
   onHold: (note: string) => void;
   canAddSpecial: boolean; // un responsable (le propriétaire) crée les clients spéciaux
   storeId: string;
+  rounding: RoundingRule; // arrondi des espèces du magasin (0.26)
   online: boolean; // associer un code scanné passe par le serveur
   onNewProduct: (barcode: string) => void; // code scanné inconnu : créer l'article avec ce code
   onOrderCode: (code: string) => void; // code d'une précommande BreakLine (« K7M2QX ») : la retirer
 }
 
-export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct, onOrderCode }: Props) {
+export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, rounding, online, onNewProduct, onOrderCode }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
@@ -61,6 +63,9 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const articles = articleCount(cart.lines);
   const payable = cart.lines.length > 0 && totals.ttc > 0;
+  // Espèces (0.26) : le total arrondi à la plus petite pièce (37,20 → 37,00 DH) ; carte et QR restent au centime.
+  const cashDue = roundCash(totals.ttc, rounding);
+  const cashGap = cashDue - totals.ttc;
   // Pastille de chaque ligne : teinte et pictogramme de la catégorie de l'article (comme sa vignette dans la grille).
   const looks = useMemo(() => {
     const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -84,7 +89,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     onCheckout(payments, amountReceived);
     focusScan();
   }
-  const payExact = () => pay([{ method: 'cash', amount: totals.ttc }], totals.ttc);
+  const payExact = () => pay([{ method: 'cash', amount: cashDue }], cashDue);
 
   // Raccourcis de Falcon POS : F2 = Espèces, F4 = Montant exact (« Pay All »). Échap ferme les fenêtres.
   // Réinscrit à chaque rendu (pas de liste de dépendances) : le raccourci voit toujours le total à jour.
@@ -285,8 +290,13 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         </div>
         <div className="total">
           <span className="label">Total à payer</span>
-          <strong className="amount">{formatMad(totals.ttc)}</strong>
+          <strong className="amount">{formatMad(cashDue)}</strong>
           <span className="details">{articles} article{articles > 1 ? 's' : ''} · HT {formatMad(totals.ht)} · TVA {formatMad(totals.tva)}</span>
+          {cashGap !== 0 && (
+            <span className="details rounding" title="Les espèces s’arrondissent à la plus petite pièce ; carte et QR au centime">
+              Espèces ({roundingLabel(cashGap)}) · carte, QR : {formatMad(totals.ttc)}
+            </span>
+          )}
         </div>
       </div>
 
@@ -315,7 +325,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           onClose={() => { setAttaching(null); focusScan(); }} />
       )}
       {paying === 'cash' && (
-        <CashModal total={totals.ttc} onPay={(received) => pay([{ method: 'cash', amount: totals.ttc }], received)}
+        <CashModal total={cashDue} gap={cashGap} onPay={(received) => pay([{ method: 'cash', amount: cashDue }], received)}
           onClose={() => { setPaying(null); focusScan(); }} />
       )}
       {editingCharges && (
@@ -328,7 +338,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           onClose={() => { setPaying(null); focusScan(); }} />
       )}
       {paying === 'multiple' && (
-        <MultiPaymentModal total={totals.ttc} hasCustomer={cart.customer !== null}
+        <MultiPaymentModal total={totals.ttc} hasCustomer={cart.customer !== null} rounding={rounding}
           onPay={(payments) => pay(payments, payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0))}
           onClose={() => { setPaying(null); focusScan(); }} />
       )}

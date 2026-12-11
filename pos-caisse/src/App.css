@@ -224,6 +224,8 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .total .label { color:rgb(255 255 255 / .88); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.12em; }
 .total .amount { display:block; font-size:clamp(26px, 2.2vw, 36px); font-weight:800; letter-spacing:-.03em; line-height:1.1; }
 .total .details { color:rgb(255 255 255 / .88); font-size:13px; }
+.pay-rounding { margin:-6px 0 0; color:var(--muted); font-size:14px; font-weight:600; } /* arrondi des espèces (0.26) */
+.total .details.rounding { grid-column:1 / -1; font-weight:600; } /* arrondi des espèces (0.26) */
 /* Encaissement toujours visible : Espèces et Montant exact en grand, les autres moyens en dessous. */
 .actions { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); grid-template-areas:"cash cash cash exact exact exact" "hold hold multiple multiple qr qr"; gap:8px; }
 .action.cash { grid-area:cash; } .action.exact { grid-area:exact; } .action.hold { grid-area:hold; } .action.multiple { grid-area:multiple; } .action.qr { grid-area:qr; }

@@ -23,7 +23,7 @@ export function LastSalePanel({ last, onPrint }: { last: LastSale; onPrint?: (()
         <div className="change-due"><span>Rendu à donner</span><strong>{formatMad(sale.change_given)}</strong></div>
       )}
       <span className="muted">
-        Total {formatMad(sale.totals.ttc)}{sale.amount_received > 0 ? ` · Reçu ${formatMad(sale.amount_received)}` : ''}
+        Total {formatMad(sale.totals.ttc + (sale.rounding ?? 0))}{sale.amount_received > 0 ? ` · Reçu ${formatMad(sale.amount_received)}` : ''}
       </span>
       <p className="sync">
         {SYNC[last.status]}

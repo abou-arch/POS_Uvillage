@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
 import { seedDemo } from '../src/seed.js';
 import * as demo from '../../pos-caisse/mock-api/data.js';
-import { lineTotals, saleTotals } from '../../pos-caisse/src/lib/totals.js';
+import { lineTotals, paidByLine, refundLine, saleTotals } from '../../pos-caisse/src/lib/totals.js';
 
 const PIN_ITERATIONS = 1000; // 600 000 en vrai : trop lent pour les tests
 
@@ -87,3 +87,19 @@ export function sessionBody(store_id = 'st_1', register_id = 'reg_1', opened_by 
 export const P1 = { id: 'p_1', name: 'PAIN NORMAL', price_ttc: 150, tva_rate: 0 };
 export const P6 = { id: 'p_6', name: 'MILLE FEUILLE', price_ttc: 100, tva_rate: 20 };
 export const OLIVES = { id: 'p_20', name: 'OLIVES NOIRES', price_ttc: 2500, tva_rate: 20 };
+
+/** Retour au format du contrat (§10) d'une quantité d'une ligne de la vente, remboursé en `method`. */
+export function refundBody(session, original, lineIndex, quantity, { returnedBefore = 0, method = 'cash', id = randomUUID() } = {}) {
+  const l = original.lines[lineIndex];
+  const paid = paidByLine(original.lines, original.other_charges, original.global_discount);
+  const t = refundLine(paid[lineIndex], l.tva_rate, l.quantity, returnedBefore, quantity);
+  return {
+    id, number: `R-${id.slice(0, 6)}`, store_id: original.store_id, register_id: session.register_id, session_id: session.id,
+    original_sale_id: original.id, cashier_id: 'u_1', approved_by: null, customer_id: original.customer_id, created_at: new Date().toISOString(),
+    reason: 'changed_mind', reason_text: null,
+    lines: [{ original_line_id: l.id, line_index: lineIndex, product_id: l.product_id, name: l.name, unit: l.unit, quantity,
+      unit_price_ttc: l.unit_price_ttc, tva_rate: l.tva_rate, total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc }],
+    totals: { ht: t.ht, tva: t.tva, ttc: t.ttc },
+    payments: [{ method, amount: t.ttc }],
+  };
+}

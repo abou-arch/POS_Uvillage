@@ -4,7 +4,7 @@ import { cashError, paymentsError } from '../state/payment';
 import { cartStockError, quantityError, soldWithoutStock } from '../state/cart';
 import type { Payment, Product, Sale, SaleLine } from '../types';
 import { lineUnit } from './units';
-import { lineTotals, saleTotals } from './totals.js';
+import { cashRounding, lineTotals, saleTotals, type RoundingRule } from './totals.js';
 
 export interface SaleInput {
   cart: CartState;
@@ -17,6 +17,7 @@ export interface SaleInput {
   /** Vente hors stock autorisée dans le magasin (contrat 0.11) : sinon une ligne au-delà du stock est refusée. */
   allowOutOfStock: boolean;
   amountReceived: number; // espèces remises par le client ; le rendu en découle
+  rounding?: RoundingRule | null; // arrondi des espèces du magasin (0.26) ; absent : aucun
   id: string; // UUID v4 généré par la caisse
   lineIds: string[]; // un UUID v4 par ligne du panier, dans l'ordre (§5) : un retour vise ainsi une ligne précise
   counter: number; // compteur de tickets de cette caisse
@@ -45,7 +46,9 @@ export function buildSale(input: SaleInput): Sale {
   if (stock) throw new Error(stock);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const cashPaid = payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0);
-  const error = paymentsError(totals.ttc, payments, cart.customer !== null)
+  const rule = input.rounding ?? null;
+  const rounding = cashRounding(totals.ttc, payments, rule);
+  const error = paymentsError(totals.ttc, payments, cart.customer !== null, rule)
     ?? (cashPaid > 0 ? cashError(cashPaid, amountReceived) : null);
   if (error) throw new Error(error);
 
@@ -75,6 +78,7 @@ export function buildSale(input: SaleInput): Sale {
     global_discount: cart.globalDiscount,
     totals,
     payments,
+    ...(rounding !== 0 ? { rounding } : {}),
     amount_received: cashPaid > 0 ? amountReceived : 0,
     change_given: cashPaid > 0 ? amountReceived - cashPaid : 0,
     send_sms: cart.sendSms,

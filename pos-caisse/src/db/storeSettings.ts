@@ -7,6 +7,7 @@ import type { Rights } from '../state/permissions';
 import { loginPermissions } from '../state/session';
 import { cleanPermissions } from '../state/grants';
 import { cleanPrinting } from '../lib/printing';
+import { cleanRounding } from '../lib/roundingRule';
 import { db, storeSettingsKey } from './db';
 import { useLiveQuery } from './useLiveQuery';
 
@@ -21,7 +22,7 @@ export async function syncStoreSettings(storeId: string, prefetched?: unknown): 
   // Permissions (0.18) : un droit donné au back-office arrive à la caisse sans reconnexion.
   const permissions = cleanPermissions(settings.permissions);
   await db.meta.put({ key: storeSettingsKey(storeId), value: {
-    allow_out_of_stock: settings.allow_out_of_stock, printing: cleanPrinting(settings.printing), ...(permissions ? { permissions } : {}),
+    allow_out_of_stock: settings.allow_out_of_stock, printing: cleanPrinting(settings.printing), rounding: cleanRounding(settings.rounding), ...(permissions ? { permissions } : {}),
   } });
 }
 
