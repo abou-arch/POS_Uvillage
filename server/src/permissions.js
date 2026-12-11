@@ -50,6 +50,7 @@ export const POS_WHERE = {
   'cash.close_gap': 'Bouton « Session », puis « Fermer la caisse »',
   'approval.grant': 'Fenêtre « Autorisation responsable » : votre nom et votre PIN',
   'stock.reception': 'Bouton « Arrivage » en haut de l’écran',
+  'stock.inventory': 'Bouton « Recompter » en haut de l’écran, ou « Recompter maintenant » après une vente hors stock',
   'catalog.create': 'Bouton « Nouvel article », ou code-barres inconnu scanné',
   'catalog.barcode': 'Code-barres inconnu scanné : « Associer à un article »',
   'catalog.online': 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »',

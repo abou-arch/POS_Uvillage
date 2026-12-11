@@ -35,6 +35,7 @@ import {
 import type { LastSale } from '../state/sales';
 import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
 import { rightState } from '../state/rights';
+import { soldBeyondStock } from '../state/stockCount';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
@@ -52,6 +53,7 @@ import { HeldListModal } from './HeldListModal';
 import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
+import { StockCountModal } from './StockCountModal';
 import { ReservedModal } from './ReservedModal';
 import { useReservations } from '../db/reservations';
 import { reservedConflict, type ReservedConflict } from '../state/reserved';
@@ -87,6 +89,9 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [showHeld, setShowHeld] = useState(false);
   const [receiving, setReceiving] = useState(false); // arrivage d'un fournisseur (contrat 0.14)
+  // « Recompter » (0.19) : null fermé ; sinon les articles à recompter d'office (vide : au choix du caissier).
+  const [counting, setCounting] = useState<Product[] | null>(null);
+  const [recountAsk, setRecountAsk] = useState<Product[]>([]); // vendus au-delà du stock : « Recompter maintenant »
   // Pièce réservée en ligne demandée au comptoir : l'action attend la confirmation du caissier (contrat 0.14).
   const [reservedAsk, setReservedAsk] = useState<{ action: CartAction; conflict: ReservedConflict } | null>(null);
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
@@ -128,6 +133,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     { storeAllowsOutOfStock: storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session) });
   const allowOutOfStock = outOfStock !== 'off';
   const reception = useRight('stock.reception');
+  const inventory = useRight('stock.inventory');
   const customerPayment = useRight('customer.payment');
   const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
@@ -249,6 +255,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     saveLastReceipt(session.registerId, ticket);
     setReceipt(ticket);
     if (AUTO_PRINT) printSale(ticket, false);
+    setRecountAsk(soldBeyondStock(cart.lines, products.value));
     dispatch({ type: 'clear' });
     setError(null);
     setResumeNotice(null);
@@ -569,6 +576,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
             <Icon name="box" size={18} /><span className="label">Arrivage</span><RightMark code="stock.reception" />
           </button>
         )}
+        {inventory.visible && (
+          <button className="held-button" onClick={() => setCounting([])} aria-label="Recompter un article : le stock prend la quantité comptée"
+            title="Recompter un article en rayon : le stock prend la quantité comptée (sans voir le stock enregistré)">
+            <Icon name="check" size={18} /><span className="label">Recompter</span><RightMark code="stock.inventory" />
+          </button>
+        )}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
@@ -628,6 +641,17 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <button type="button" className="link" onClick={() => setProductDone(null)}>Fermer</button>
         </p>
       )}
+      {recountAsk.length > 0 && (
+        <p className="banner notice" role="status">
+          <Icon name="alert" size={18} />
+          {recountAsk.map((p) => p.name).join(', ')} {recountAsk.length > 1 ? 'vendus' : 'vendu'} au-delà du stock enregistré :
+          {inventory.visible ? ' recomptez-les maintenant pour que le stock redevienne juste.' : ' un responsable recomptera le rayon.'}
+          {inventory.visible && (
+            <button type="button" className="link" onClick={() => { setCounting(recountAsk); setRecountAsk([]); }}>Recompter maintenant</button>
+          )}
+          <button type="button" className="link" onClick={() => setRecountAsk([])}>{inventory.visible ? 'Plus tard' : 'Compris'}</button>
+        </p>
+      )}
       {paymentDone && (
         <p className="banner notice" role="status">
           <Icon name="check" size={18} />
@@ -673,6 +697,11 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       {receiving && (
         <ReceptionModal storeId={session.storeId} products={products.value} categories={categories} barcodeRules={barcodeRules}
           online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setReceiving(false)} />
+      )}
+      {counting && (
+        <StockCountModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules} queue={counting}
+          online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setCounting(null)}
+          approve={(detail) => authorize('stock_count', detail)} />
       )}
       {creatingProduct && (
         <NewProductModal storeId={session.storeId} categories={categories} initialBarcode={creatingProduct.barcode}

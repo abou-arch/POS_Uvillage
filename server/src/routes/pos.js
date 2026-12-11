@@ -14,8 +14,8 @@ import {
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
-import { createReception, receptionDetail } from './receptions.js';
-import { receptionPosRoutes } from './receptions.js';
+import { createReception, receptionDetail, receptionPosRoutes } from './receptions.js';
+import { stockCountPosRoutes } from './stockCounts.js';
 import { newId } from './common.js';
 import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
@@ -712,6 +712,7 @@ export function posRoutes(db) {
 
   // --- Arrivages saisis à la caisse (0.14) ----------------------------------------------------------------------
   receptionPosRoutes(r, db);
+  stockCountPosRoutes(r, db);
 
   return r;
 }

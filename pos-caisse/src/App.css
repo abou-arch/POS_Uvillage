@@ -646,3 +646,16 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .my-rights-footer { display:flex; justify-content:space-between; gap:12px; padding:14px 22px 20px; }
 .held-button .right-mark { width:18px; height:18px; margin-right:-4px; }
 .banner.notice.ok { border-bottom-color:var(--ok-line); background:var(--ok-soft); color:var(--ok-strong); }
+
+/* « Recompter » (0.19) : comptage à l'aveugle */
+.alert.warn { background:var(--warn-soft); color:var(--warn); }
+.count-form { display:flex; flex-direction:column; gap:12px; }
+.count-product { margin:0; font-size:1.05rem; }
+.count-form input { font-size:1.4rem; }
+.count-done { list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.count-done li { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border-radius:10px; background:var(--ok-soft); color:var(--ok-strong); font-size:.9rem; }
+/* Fenêtres Arrivage et Recompter : texte hors formulaire aligné sur le titre. */
+.reception { padding-bottom:22px; }
+.modal.reception > :not(header):not(form) { margin-left:22px; margin-right:22px; }
+.modal.reception > p.muted:first-of-type { margin-top:12px; }
+.count-form { padding-top:8px !important; padding-bottom:0 !important; }

@@ -612,6 +612,40 @@ app.post('/api/receptions', (req, res) => {
   res.status(201).json({ reception: receptionOut(reception), lines: reception.lines, status: 'created' });
 });
 
+// « Recompter » (0.19) : comptage à l'aveugle. Écart au-delà de 5 % du stock (1 pièce, 100 g au moins) : second
+// comptage demandé, sans dire de combien ; deux comptages identiques sont enregistrés. Permissions non simulées.
+const stockCounts = new Map();
+app.post('/api/stock-counts', (req, res) => {
+  const b = req.body ?? {};
+  const known = stockCounts.get(b.id);
+  if (known) return res.json({ ...known, status: 'duplicate' });
+  if (!UUID.test(b.id ?? '')) return err(res, 400, 'INVALID_DATA', 'id : UUID généré par la caisse');
+  if (!req.user.store_ids.includes(b.store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const product = products.find((p) => p.id === b.product_id && p.active);
+  if (!product) return err(res, 422, 'PRODUCT_UNKNOWN', 'Article inconnu ou désactivé');
+  const q = b.counted;
+  if (typeof q !== 'number' || q < 0 || q > 100000 || (product.unit === 'unit' && !Number.isInteger(q))) {
+    return err(res, 400, 'INVALID_QUANTITY', 'Quantité invalide');
+  }
+  const expected = product.stock_by_store[b.store_id] ?? 0;
+  const tolerance = Math.max(product.unit === 'kg' ? 0.1 : 1, Math.abs(expected) * 0.05);
+  const big = Math.abs(q - expected) > tolerance;
+  if (big && b.previous_count !== q) {
+    return err(res, 409, 'RECOUNT_NEEDED', b.previous_count == null
+      ? 'Écart important avec le stock enregistré : recomptez l’article avant de valider'
+      : 'Les deux comptages ne concordent pas : recomptez une dernière fois');
+  }
+  product.stock_by_store[b.store_id] = q;
+  product.updated_at = new Date().toISOString();
+  const out = {
+    id: b.id, store_id: b.store_id, product_id: product.id, name: product.name, unit: product.unit, counted: q, expected,
+    delta: round3(q - expected), stock: q, recounted: b.previous_count != null, flagged: big && !b.approved_by,
+    resolved_out_of_stock: 0, approved_by: b.approved_by ?? null, created_at: new Date().toISOString(),
+  };
+  stockCounts.set(b.id, out);
+  res.status(201).json({ ...out, status: 'created' });
+});
+
 app.get('/api/refunds', (_req, res) => res.json([...refunds.values()]));
 
 // Sur ce poste seulement : ses tokens se fabriquent à la main (tok.u_1.x = administrateur) et elle sert les clients

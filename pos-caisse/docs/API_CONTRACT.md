@@ -22,6 +22,8 @@ Changements par version :
     arrivage renvoyé : `409 DUPLICATE`.
   - §3 : limite `max_quantity` de `stock.reception` : une ligne au-delà est refusée (`403 LIMIT_EXCEEDED`, avec
     `line_index`) ; la caisse le dit avant d'envoyer.
+  - §3 : `POST /api/stock-counts` : comptage à l'aveugle d'un article à la caisse (« Recompter »), permission
+    `stock.inventory`. Régularise les ventes hors stock ouvertes de l'article.
 - **0.18 (proposé le 11 décembre 2026)** : permissions configurables. Ajouts seulement : rien n'est retiré ni
   changé, une caisse ou un back-office plus ancien continue de fonctionner en ignorant les nouveaux champs.
   - §2 : `permissions` dans la réponse de `POST /api/auth/login` (code → `{ level, limits }`), et
@@ -387,6 +389,32 @@ magasin, caissier compris : sans cela, la marchandise rangée en rayon reste en 
   plus (`400 INVALID_QUANTITY`) ; article inconnu ou désactivé `422 PRODUCT_UNKNOWN` ; article sans suivi de stock
   `422 STOCK_NOT_TRACKED`. Un article nouveau se crée d'abord (`POST /api/products`).
 - Réponse `201` : `{ reception, lines, status: "created" }`. `reception.status` : `open` (à rattacher), `linked`, `closed`.
+
+### `POST /api/stock-counts` (0.19, proposé)
+
+Comptage à l'aveugle d'un article à la caisse (« Recompter ») : le caissier compte ce qu'il voit en rayon sans que la
+caisse lui montre le stock enregistré, pour que le chiffre tapé soit bien celui du rayon. En ligne seulement : le
+comptage se compare au stock du moment.
+
+```json
+{ "id": "…uuid v4 de la caisse…", "store_id": "st_1", "product_id": "p_14", "counted": 13,
+  "previous_count": null, "approved_by": null }
+```
+
+- Permission `stock.inventory` : seul (`allow`, `allow_review`), ou avec le PIN d'un responsable du magasin
+  (`approval` et `approved_by`) ; sinon `403 FORBIDDEN`.
+- `counted` : quantité comptée, 0 permis (rayon vide), entière à la pièce, 3 décimales au kg, 100 000 au plus
+  (`400 INVALID_QUANTITY`). Article inconnu ou désactivé `422 PRODUCT_UNKNOWN`, sans suivi de stock
+  `422 STOCK_NOT_TRACKED`. Inventaire ouvert au back-office dans ce magasin : `409 INVENTORY_OPEN`.
+- Écart avec le stock enregistré au-delà de 5 % de ce stock (au moins 1 pièce, ou 100 g au kg) : `409 RECOUNT_NEEDED`,
+  rien n'est enregistré et la réponse ne dit pas l'écart (`details.first` : c'était le premier comptage). La caisse fait
+  recompter et renvoie le second avec le premier dans `previous_count` ; deux comptages identiques sont enregistrés.
+- Enregistré : le stock prend la valeur comptée (mouvement `inventory`, `ref_id` = le comptage), et les ventes hors
+  stock encore ouvertes de l'article dans ce magasin sont régularisées. Un écart au-delà de la tolérance part dans la
+  file « à vérifier », sauf accord d'un responsable ; un écart faible n'y part qu'au niveau `allow_review`.
+- Idempotent par `id` : renvoyé tel quel avec `status: "duplicate"`.
+- Réponse `201` : `{ id, product_id, name, unit, counted, expected, delta, stock, recounted, flagged,
+  resolved_out_of_stock, approved_by, created_at, status: "created" }` (`expected` : stock enregistré avant le comptage).
 
 ### `GET /api/breakline/reservations?store_id=st_1` (0.14, proposé)
 

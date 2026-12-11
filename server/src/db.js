@@ -403,6 +403,21 @@ function migrate(db) {
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (reception_id, line)
   );`);
+  // Contrat 0.19 : comptage à l'aveugle d'un article à la caisse (« Recompter »). Quantités en millièmes ; `expected` :
+  // stock du serveur au moment du comptage, jamais montré à la caisse avant l'enregistrement.
+  db.exec(`CREATE TABLE IF NOT EXISTS stock_counts (
+    id TEXT PRIMARY KEY,
+    store_id TEXT NOT NULL,
+    product_id TEXT NOT NULL,
+    counted INTEGER NOT NULL,
+    expected INTEGER NOT NULL,
+    recounted INTEGER NOT NULL DEFAULT 0,
+    flagged INTEGER NOT NULL DEFAULT 0,
+    resolved_out_of_stock INTEGER NOT NULL DEFAULT 0,
+    user_id TEXT NOT NULL,
+    approved_by TEXT,
+    created_at TEXT NOT NULL
+  );`);
   // Un code-barres = un article : c'est ce qui empêche les doublons entre la caisse, le back-office et BreakLine.
   // Une base qui contient déjà des doublons garde l'ancien index ; ils sont listés pour être corrigés au back-office.
   db.exec("UPDATE products SET barcode = NULL WHERE barcode = ''");

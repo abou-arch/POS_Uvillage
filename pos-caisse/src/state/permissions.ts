@@ -8,7 +8,7 @@ import { overAmountLimit, rightState, type Rights } from './rights';
 
 /** Opérations qu'un caissier fait autoriser par un responsable (§11, et 0.18 pour les trois dernières). */
 export type GuardedAction = 'discount' | 'refund' | 'cash_out' | 'closing' | 'delete_held' | 'cancel_sale'
-  | 'out_of_stock' | 'credit' | 'customer_payment';
+  | 'out_of_stock' | 'credit' | 'customer_payment' | 'stock_count';
 
 /** Ce que la fenêtre d'autorisation dit de l'opération. */
 export const ACTION_LABELS: Record<GuardedAction, string> = {
@@ -21,13 +21,14 @@ export const ACTION_LABELS: Record<GuardedAction, string> = {
   out_of_stock: 'Vente d’un article au-delà du stock',
   credit: 'Vente à crédit',
   customer_payment: 'Règlement d’une dette',
+  stock_count: 'Comptage d’un article (stock mis à la quantité comptée)',
 };
 
 /** Permission (contrat 0.18) de chaque opération. */
 export const ACTION_CODES: Record<GuardedAction, string> = {
   discount: 'sale.discount', refund: 'sale.refund', cash_out: 'cash.movement', closing: 'cash.close_gap',
   delete_held: 'sale.delete_held', cancel_sale: 'sale.cancel', out_of_stock: 'sale.out_of_stock', credit: 'customer.credit',
-  customer_payment: 'customer.payment',
+  customer_payment: 'customer.payment', stock_count: 'stock.inventory',
 };
 
 export type { Rights };

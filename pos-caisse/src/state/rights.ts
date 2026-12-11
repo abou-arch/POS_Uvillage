@@ -43,6 +43,7 @@ export const CAISSE_RIGHTS: CaisseRight[] = [
   { code: 'cash.close_gap', label: 'Clôturer avec un écart au-delà du seuil du magasin', where: 'Bouton « Session », puis « Fermer la caisse »', kind: 'pin', group: 'Caisse', defaults: [A, A, P] },
   { code: 'approval.grant', label: 'Donner son accord avec son PIN (responsable du magasin)', where: 'Fenêtre « Autorisation responsable » : votre nom et votre PIN', kind: 'info', group: 'Caisse', defaults: [A, A, D] },
   { code: 'stock.reception', label: 'Saisir un arrivage de marchandise', where: 'Bouton « Arrivage » en haut de l’écran', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
+  { code: 'stock.inventory', label: 'Faire un inventaire', where: 'Bouton « Recompter » en haut de l’écran, ou « Recompter maintenant » après une vente hors stock', kind: 'strict', group: 'Stock et articles', defaults: [A, A, D] },
   { code: 'catalog.create', label: 'Créer un article', where: 'Bouton « Nouvel article », ou code-barres inconnu scanné', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
   { code: 'catalog.barcode', label: 'Associer un code-barres à un article qui n’en a pas', where: 'Code-barres inconnu scanné : « Associer à un article »', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
   { code: 'catalog.online', label: 'Proposer un article en précommande sur BreakLine', where: 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
