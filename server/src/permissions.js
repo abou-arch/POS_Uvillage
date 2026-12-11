@@ -11,6 +11,7 @@
 // - Codes non délégables (utilisateurs, permissions, remise à zéro, tous les magasins) : réservés à l'administrateur,
 //   jamais modifiables, ni par rôle ni par exception.
 // Une opération faite hors ligne par la caisse n'est jamais refusée après coup : elle est acceptée et signalée.
+import { randomUUID } from 'node:crypto';
 import { all, get, getSetting, nowIso, run, setSetting } from './db.js';
 import { fail } from './validate.js';
 
@@ -47,6 +48,7 @@ export const CATALOG = [
   { code: 'catalog.photo', domain: 'catalog', label: 'Ajouter ou retirer la photo d’un article', limits: [], defaults: [A, A, D] },
   { code: 'catalog.price', domain: 'catalog', label: 'Changer le prix ou la promotion d’un article', limits: ['max_percent'], defaults: [A, A, D] },
   // La caisse envoie « is_online » à la création d'un article, caissier compris : permis à tous, comme avant.
+  { code: 'catalog.cost', domain: 'catalog', label: 'Voir et saisir les prix d’achat', limits: [], defaults: [A, A, D] },
   { code: 'catalog.online', domain: 'catalog', label: 'Proposer un article en précommande sur BreakLine', limits: [], defaults: [A, A, A] },
   // Vente (contrôles faits par la caisse, §11 ; le serveur enregistre approved_by et signale)
   { code: 'sale.discount', domain: 'sale', label: 'Remise au-delà du plafond du magasin', limits: ['max_percent', 'max_amount'], defaults: [A, A, P] },
@@ -74,6 +76,7 @@ export const CATALOG = [
   { code: 'backoffice.sales', domain: 'backoffice', label: 'Back-office : ventes, retours et sessions de ses magasins', limits: [], defaults: [A, A, D] },
   { code: 'backoffice.sales_own', domain: 'backoffice', label: 'Back-office : ses propres ventes', limits: [], defaults: [A, A, D] },
   { code: 'backoffice.customers', domain: 'backoffice', label: 'Back-office : clients et règlements', limits: [], defaults: [A, A, D] },
+  { code: 'backoffice.review', domain: 'backoffice', label: 'Contrôler les opérations « à vérifier »', limits: [], defaults: [A, A, D] },
   { code: 'backoffice.reports', domain: 'backoffice', label: 'Back-office : tableau de bord et rapports', limits: [], defaults: [A, A, D] },
   { code: 'backoffice.purchases', domain: 'backoffice', label: 'Back-office : fournisseurs, achats et dépenses', limits: [], defaults: [A, A, D] },
   { code: 'backoffice.breakline', domain: 'backoffice', label: 'Back-office : connexion BreakLine (état, relance, contrôle)', limits: [], defaults: [A, A, D] },
@@ -124,7 +127,20 @@ export function migratePermissions(db) {
     ref TEXT,
     level TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS permission_audit_at ON permission_audit(at);`);
+  CREATE INDEX IF NOT EXISTS permission_audit_at ON permission_audit(at);
+  -- File « à vérifier » : opérations faites avec le niveau allow_review, contrôlées ensuite au back-office.
+  CREATE TABLE IF NOT EXISTS review_items (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL,
+    store_id TEXT,
+    user_id TEXT NOT NULL,
+    ref TEXT,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT,
+    reviewed_by TEXT
+  );
+  CREATE INDEX IF NOT EXISTS review_items_open ON review_items(store_id, reviewed_at, created_at);`);
   // Rôle d'un utilisateur : role_id (rôle personnalisé, plus tard) sinon sa colonne role (admin, manager, cashier),
   // gardée avec sa contrainte pour la compatibilité.
   const columns = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
@@ -245,3 +261,34 @@ export function cleanGrant(code, value, where = {}) {
 }
 
 export const limitsText = (limits) => (Object.keys(limits).length ? JSON.stringify(limits) : null);
+
+/** Montant en centimes pour un libellé : « 12,50 DH ». */
+export const dh = (cents) => `${Math.trunc(cents / 100)},${String(Math.abs(cents) % 100).padStart(2, '0')} DH`;
+
+/**
+ * File « à vérifier » : si l'opération a été faite avec le niveau allow_review, elle y est ajoutée pour qu'un
+ * responsable la contrôle (elle n'est jamais refusée). `user` : { id } ou l'utilisateur de la requête. Renvoie vrai si
+ * elle a été ajoutée.
+ */
+export function flagForReview(db, user, code, { storeId = null, ref = null, summary, level } = {}) {
+  if (!user?.id) return false;
+  const applied = level ?? can(db, user, code, { storeId }).level;
+  if (applied !== 'allow_review') return false;
+  run(db, `INSERT INTO review_items (id, code, store_id, user_id, ref, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    randomUUID(), code, storeId, user.id, ref, String(summary ?? permissionOf(code)?.label ?? code).slice(0, 300), nowIso());
+  return true;
+}
+
+/**
+ * Remise au-delà du plafond du magasin (§11, même règle que la caisse) : une ligne au-delà de `percent` % de
+ * round(quantité × prix) ou de `amount`, ou la remise globale rapportée aux lignes après remises plus les autres charges.
+ */
+export function discountOverLimit(sale, store) {
+  const over = (discount, base) => discount > 0 && ((store.cashier_max_discount_percent !== null
+    && discount * 100 > store.cashier_max_discount_percent * base) || (store.cashier_max_discount !== null && discount > store.cashier_max_discount));
+  const gross = (l) => Math.round(l.quantity * l.unit_price_ttc);
+  if (sale.lines.some((l) => over(l.discount, gross(l)))) return true;
+  const base = sale.lines.reduce((n, l) => n + gross(l) - l.discount, 0) + (sale.other_charges ?? 0);
+  // Remise d'un client spécial : fixée par le propriétaire, jamais au-delà du plafond (comme la caisse).
+  return !sale.customer_discount && over(sale.global_discount ?? 0, base);
+}

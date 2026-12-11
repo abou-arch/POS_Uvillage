@@ -20,6 +20,7 @@ import { InventoriesPage, InventorySheetPage } from './pages/InventoryPage'
 import { PurchasePage, PurchasesPage } from './pages/PurchasesPage'
 import { RefundsPage } from './pages/RefundsPage'
 import { ReportsPage } from './pages/ReportsPage'
+import { ReviewPage } from './pages/ReviewPage'
 import { SalePage, SalesPage } from './pages/SalesPage'
 import { SessionPage, SessionsPage } from './pages/SessionsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -37,6 +38,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { path: 'rapports', label: 'Rapports', icon: 'chart' },
     { path: 'ventes-par-article', label: 'Ventes par article', icon: 'tag' },
     { path: 'breakline', label: 'Apport de BreakLine', icon: 'chart' },
+    { path: 'a-verifier', label: 'À vérifier', icon: 'check' },
   ] },
   { group: 'Ventes', items: [
     { path: 'ventes', label: 'Ventes', icon: 'receipt' },
@@ -190,6 +192,7 @@ function page([section = 'tableau-de-bord', id]: string[]): ReactNode {
     case 'tableau-de-bord': return <DashboardPage />
     case 'rapports': return <ReportsPage />
     case 'breakline': return <BreaklinePage />
+    case 'a-verifier': return <ReviewPage />
     case 'ventes-par-article': return <ProductSalesPage />
     case 'ventes': return id ? <SalePage id={id} /> : <SalesPage />
     case 'retours': return <RefundsPage />

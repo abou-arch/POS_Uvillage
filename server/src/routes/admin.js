@@ -25,7 +25,7 @@ import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
 import { permissionRoutes } from './permissions.js';
-import { allows, permissionsOf, requireCan, requirePermission } from '../permissions.js';
+import { allows, can as canDo, flagForReview, isAllowed, permissionOf, permissionsOf, requireCan, requirePermission } from '../permissions.js';
 
 const bool = (v) => v === true || v === 1;
 /** Au-delà, un élément « à régulariser » est en retard et s'affiche en haut de chaque page du back-office. */
@@ -42,6 +42,7 @@ const SECTIONS = [
   ['backoffice.customers', ['/customers']],
   ['backoffice.purchases', ['/suppliers', '/purchases', '/expenses']],
   ['backoffice.breakline', ['/breakline']],
+  ['backoffice.review', ['/reviews']],
   ['backoffice.test_reset', ['/test-reset'], ADMIN_ONLY],
 ];
 const tvaRates = (db) => getSetting(db, 'tva_rates', DEFAULT_TVA_RATES);
@@ -51,7 +52,34 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   r.use(requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }));
   for (const [code, paths, message = 'Partie du back-office non autorisée'] of SECTIONS) r.use(paths, requirePermission(db, code, { message }));
-  const can = (req, code, opts = {}) => requireCan(db, req, code, { message: 'Action non autorisée', ...opts });
+  // Prix d'achat (catalog.cost) : retirés des articles renvoyés à qui ne les voit pas.
+  const seesCost = (req) => isAllowed(canDo(db, req.user, 'catalog.cost').level);
+  r.use('/products', (req, res, next) => {
+    if (seesCost(req)) return next();
+    const json = res.json.bind(res);
+    res.json = (body) => json(withoutCost(body));
+    next();
+  });
+  // Action permise : gardée sur la requête ; faite avec le niveau « à vérifier » (allow_review), elle entre dans la file
+  // du back-office une fois réussie.
+  const can = (req, code, opts = {}) => {
+    const granted = requireCan(db, req, code, { message: 'Action non autorisée', ...opts });
+    (req.granted ??= []).push({ code, storeId: opts.storeId ?? null, level: granted.level });
+    return granted;
+  };
+  r.use((req, res, next) => {
+    if (req.method !== 'GET') {
+      res.on('finish', () => {
+        if (res.statusCode >= 300) return;
+        for (const g of req.granted ?? []) {
+          if (g.level !== 'allow_review') continue;
+          flagForReview(db, req.user, g.code, { storeId: g.storeId, level: g.level, ref: `${req.method} ${req.originalUrl}`.slice(0, 200),
+            summary: `${permissionOf(g.code)?.label ?? g.code} (back-office)` });
+        }
+      });
+    }
+    next();
+  });
   const adminOnly = (code) => (req) => requireCan(db, req, code, { message: ADMIN_ONLY });
 
   // --- Session du back-office ----------------------------------------------------------------------------------
@@ -98,6 +126,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
         // Ventes hors stock encore à régulariser, quelle que soit leur date (contrat 0.11).
         out_of_stock: get(db, `SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)})
           AND resolved_at IS NULL`, ...storeIds).n,
+        // Opérations « à vérifier » encore à contrôler, quelle que soit leur date (contrat 0.18).
+        review: get(db, `SELECT COUNT(*) AS n FROM review_items WHERE (store_id IS NULL OR store_id IN (${inList(storeIds)}))
+          AND reviewed_at IS NULL`, ...storeIds).n,
         // Pièces réservées en ligne vendues au comptoir sur la période, après confirmation du caissier (contrat 0.14).
         reserved_sold: get(db, `SELECT COUNT(*) AS n FROM sales s, json_each(s.doc, '$.lines') l WHERE s.store_id IN (${inList(storeIds)})
           AND s.created_at >= ? AND s.created_at < ? AND s.status = 'completed' AND json_extract(l.value, '$.sold_reserved') = 1`,
@@ -178,7 +209,8 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   r.post('/products', (req, res) => {
     can(req, 'catalog.create');
-    const b = req.body ?? {};
+    const b = { ...req.body };
+    if (!seesCost(req)) delete b.cost_price; // prix d'achat : permission catalog.cost
     const fields = productFields(db, b);
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');
@@ -197,6 +229,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     can(req, 'catalog.edit');
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (!seesCost(req) && req.body) delete req.body.cost_price; // prix d'achat gardé tel quel
     if (req.body?.price_ttc !== undefined && req.body.price_ttc !== current.price_ttc) can(req, 'catalog.price');
     if (current.source && currentBreakline()?.mode !== 'mirror') {
       // Article géré par BreakLine : la synchro écraserait la modification (le code-barres reste modifiable ici).
@@ -402,7 +435,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
       const current = get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', p.id, b.store_id)?.quantity ?? 0;
       const delta = b.kind === 'inventory' ? toMilli(q) - current : toMilli(q);
       const left = moveStock(db, { productId: p.id, storeId: b.store_id, delta, kind: b.kind, note, userId: req.user.id, at }) ?? current;
-      if (b.kind === 'receipt' && Number.isInteger(l.unit_cost)) run(db, 'UPDATE products SET cost_price = ? WHERE id = ?', l.unit_cost, p.id);
+      if (b.kind === 'receipt' && Number.isInteger(l.unit_cost) && seesCost(req)) run(db, 'UPDATE products SET cost_price = ? WHERE id = ?', l.unit_cost, p.id);
       return { product_id: p.id, delta: fromMilli(delta), stock: fromMilli(left) };
     }));
     res.status(201).json({ kind: b.kind, store_id: b.store_id, lines: result });
@@ -889,6 +922,42 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.status(202).json({ queued: true });
   });
 
+  // --- À vérifier : opérations faites avec un droit « permis, à vérifier » (allow_review) ---------------------------
+
+  r.get('/reviews', (req, res) => {
+    const storeIds = storesOf(req);
+    const status = String(req.query.status ?? 'open');
+    if (!['open', 'done', 'all'].includes(status)) fail(400, 'INVALID_DATA', 'status : open, done ou all');
+    // Opérations sans magasin (client créé…) : montrées à tous ceux qui contrôlent.
+    const where = [`(r.store_id IS NULL OR r.store_id IN (${inList(storeIds)}))`];
+    if (status === 'open') where.push('r.reviewed_at IS NULL');
+    if (status === 'done') where.push('r.reviewed_at IS NOT NULL');
+    const { limit, offset } = pageOf(req);
+    const sql = `FROM review_items r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users v ON v.id = r.reviewed_by
+      LEFT JOIN stores st ON st.id = r.store_id WHERE ${where.join(' AND ')}`;
+    const total = get(db, `SELECT COUNT(*) AS n ${sql}`, ...storeIds).n;
+    const rows = all(db, `SELECT r.*, u.name AS user_name, v.name AS reviewed_by_name, st.name AS store_name ${sql}
+      ORDER BY r.created_at DESC LIMIT ? OFFSET ?`, ...storeIds, limit, offset);
+    res.json({
+      total,
+      rows: rows.map((x) => ({
+        id: x.id, code: x.code, label: permissionOf(x.code)?.label ?? x.code, store_id: x.store_id, store_name: x.store_name ?? null,
+        user_id: x.user_id, user_name: x.user_name ?? x.user_id, ref: x.ref, summary: x.summary, created_at: x.created_at,
+        reviewed_at: x.reviewed_at, reviewed_by_name: x.reviewed_by_name ?? null,
+      })),
+    });
+  });
+
+  // Contrôlées : une, ou plusieurs ({ ids }). Idempotent ; une opération d'un autre magasin n'est pas touchée.
+  r.post('/reviews/done', (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 500 || !ids.every(isUuid)) fail(400, 'INVALID_DATA', 'ids : 1 à 500 identifiants');
+    const storeIds = req.user.store_ids;
+    const done = tx(db, () => ids.reduce((n, id) => n + Number(run(db, `UPDATE review_items SET reviewed_at = ?, reviewed_by = ?
+      WHERE id = ? AND reviewed_at IS NULL AND (store_id IS NULL OR store_id IN (${inList(storeIds)}))`, nowIso(), req.user.id, id, ...storeIds).changes), 0));
+    res.json({ done });
+  });
+
   // --- Rôles et permissions (administrateur, routes/permissions.js) -----------------------------------------------
 
   permissionRoutes(r, db);
@@ -973,6 +1042,13 @@ function stockByProduct(db, storeIds, productId = null) {
     map.get(x.product_id)[x.store_id] = fromMilli(x.quantity);
   }
   return map;
+}
+
+/** Copie sans les prix d'achat (cost_price), à toute profondeur. */
+function withoutCost(v) {
+  if (Array.isArray(v)) return v.map(withoutCost);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'cost_price' && k !== 'unit_cost').map(([k, x]) => [k, withoutCost(x)]));
 }
 
 function adminProduct(p, stockByStore) {

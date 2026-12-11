@@ -8,7 +8,9 @@ import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup }
 import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
-import { audit, can, isAllowed, permissionsOf, requireCan } from '../permissions.js';
+import {
+  audit, can, dh, discountOverLimit, flagForReview, isAllowed, permissionsOf, requireCan,
+} from '../permissions.js';
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
@@ -91,7 +93,9 @@ export function posRoutes(db) {
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
     requireCan(db, req, 'catalog.create', { storeId, message: 'Création d’article non autorisée' });
-    const fields = productFields(db, { ...b, code: b.code || nextProductCode(db) });
+    // Prix d'achat : seulement avec la permission catalog.cost (sinon ignoré).
+    const fields = productFields(db, { ...b, code: b.code || nextProductCode(db),
+      ...(isAllowed(can(db, req.user, 'catalog.cost', { storeId }).level) ? {} : { cost_price: null }) });
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');
     tx(db, () => {
@@ -100,6 +104,7 @@ export function posRoutes(db) {
       id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
       fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, fields.stock_tracked ? 1 : 0, stampNow(), nowIso());
       productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
+      flagForReview(db, req.user, 'catalog.create', { storeId, ref: `product:${id}`, summary: `Article créé à la caisse : ${fields.name} (${dh(fields.price_ttc)})` });
     });
     res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
   });
@@ -219,6 +224,7 @@ export function posRoutes(db) {
     const other = get(db, 'SELECT name FROM products WHERE lower(barcode) = lower(?) AND id <> ? AND active = 1', scanned.code, p.id);
     if (other) fail(409, 'BARCODE_TAKEN', `Code-barres déjà utilisé par « ${other.name} »`);
     run(db, 'UPDATE products SET barcode = ?, updated_at = ? WHERE id = ?', scanned.code, stampNow(), p.id);
+    flagForReview(db, req.user, 'catalog.barcode', { storeId, ref: `product:${p.id}`, summary: `Code-barres ${scanned.code} associé à ${p.name}` });
     console.info(`Code-barres ${scanned.code} associé à ${p.code} (${p.name}) par ${req.user.username}.`);
     const row = get(db, `SELECT p.*, s.quantity AS stock FROM products p
       LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, p.id);
@@ -287,6 +293,11 @@ export function posRoutes(db) {
     const now = nowIso();
     run(db, 'INSERT INTO customers (id, name, phone, matricule, discount_percent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       id, customer.name, customer.phone, customer.matricule, customer.discount_percent, now, now);
+    if (customer.discount_percent !== null) {
+      flagForReview(db, req.user, 'customer.special', { ref: `customer:${id}`, summary: `Client spécial créé : ${customer.name} (${customer.discount_percent} %)` });
+    } else {
+      flagForReview(db, req.user, 'customer.create', { ref: `customer:${id}`, summary: `Client créé : ${customer.name}` });
+    }
     res.status(201).json({ id, ...customer, balance: 0 });
   });
 
@@ -313,6 +324,8 @@ export function posRoutes(db) {
       session_closed, balance_exceeded) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     b.id, b.customer_id, b.store_id, b.register_id, b.session_id, b.method, b.amount, clean(b.note), b.created_by, b.created_at,
     sessionClosed, exceeded);
+    flagForReview(db, { id: b.created_by }, 'customer.payment', { storeId: b.store_id, ref: `customer-payment:${b.id}`,
+      summary: `Règlement d’une dette : ${dh(b.amount)}` });
     res.status(201).json({ id: b.id, status: 'created', balance: customerBalance(db, b.customer_id),
       session_closed: sessionClosed === 1, balance_exceeded: exceeded === 1 });
   });
@@ -412,7 +425,26 @@ export function posRoutes(db) {
       });
     });
     if (pickup) bridge.schedule(); // BreakLine termine la commande tout de suite (ou dès qu'il est joignable)
+    reviewSale(s, stockWarning, paid);
     return { status: 201, body: { id: s.id, status: 'created', stock_warning: stockWarning, session_closed: sessionClosed === 1 } };
+  }
+
+  /**
+   * Vente faite avec un droit « à vérifier » (allow_review) : remise au-delà du plafond sans accord, vente hors stock
+   * dans un magasin qui ne l'autorise pas à tous, vente à crédit. Ajoutée à la file du back-office, jamais refusée.
+   */
+  function reviewSale(s, stockWarning, paid) {
+    const who = { id: s.cashier_id };
+    const opts = (summary) => ({ storeId: s.store_id, ref: `sale:${s.id}`, summary: `Ticket ${s.number} : ${summary}` });
+    const store = get(db, 'SELECT * FROM stores WHERE id = ?', s.store_id);
+    const special = s.customer_id ? get(db, 'SELECT discount_percent FROM customers WHERE id = ?', s.customer_id)?.discount_percent : null;
+    if (store && !s.approved_by && discountOverLimit({ ...s, customer_discount: Boolean(special) }, store)) {
+      flagForReview(db, who, 'sale.discount', opts(`remise au-delà du plafond (${dh(s.totals.ttc)})`));
+    }
+    const beyond = stockWarning || s.lines.some((l) => l.sold_without_stock === true);
+    if (store && store.allow_out_of_stock !== 1 && beyond) flagForReview(db, who, 'sale.out_of_stock', opts('vente hors stock'));
+    const due = creditOf(s.payments) + (s.totals.ttc - paid);
+    if (due > 0) flagForReview(db, who, 'customer.credit', opts(`${dh(due)} à crédit`));
   }
 
   r.post('/sales', (req, res) => {
@@ -457,6 +489,10 @@ export function posRoutes(db) {
       run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = 'Vente annulée'
         WHERE sale_id = ? AND resolved_at IS NULL`, nowIso(), req.user.id, row.id);
       audit(db, { userId: req.user.id, code: 'sale.cancel', storeId: row.store_id, ref: row.id, level: approved ? 'approval' : granted.level });
+      if (!approved) {
+        flagForReview(db, req.user, 'sale.cancel', { storeId: row.store_id, ref: `sale:${row.id}`, level: granted.level,
+          summary: `Ticket ${row.number} annulé (${dh(row.total_ttc)})` });
+      }
     });
     res.json({ id: row.id, status: 'cancelled' });
   });
@@ -531,6 +567,10 @@ export function posRoutes(db) {
         credit, doc, session_closed, approval_warning, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       b.id, b.number, b.original_sale_id, b.store_id, b.register_id, b.session_id, b.customer_id, b.created_at, b.totals.ttc,
       creditOf(b.payments), JSON.stringify(b), sessionClosed, approvalWarning(db, b.approved_by, b.store_id), nowIso());
+      if (!b.approved_by) {
+        flagForReview(db, { id: b.cashier_id }, 'sale.refund', { storeId: b.store_id, ref: `refund:${b.id}`,
+          summary: `Retour ${b.number} sur le ticket ${row.number} : ${dh(b.totals.ttc)}` });
+      }
       // §8 point 8 (à trancher) : tout article retourné revient en stock, même défectueux.
       for (const l of b.lines) {
         moveStock(db, { productId: sale.lines[l.line_index].product_id, storeId: b.store_id, delta: toMilli(l.quantity), kind: 'refund', refId: b.id, userId: b.cashier_id });
@@ -582,6 +622,10 @@ export function posRoutes(db) {
     run(db, `INSERT INTO cash_movements (id, session_id, type, amount, reason, created_by, approved_by, created_at, session_closed,
       approval_warning, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, b.id, b.session_id, b.type, b.amount, clean(b.reason),
     b.created_by, b.approved_by ?? null, b.created_at, sessionClosed, approvalWarning(db, b.approved_by, session.store_id), nowIso());
+    if (b.type === 'out' && !b.approved_by) {
+      flagForReview(db, { id: b.created_by }, 'cash.movement', { storeId: session.store_id, ref: `cash-movement:${b.id}`,
+        summary: `Sortie d’espèces : ${dh(b.amount)} (${clean(b.reason)})` });
+    }
     res.status(201).json({ id: b.id, status: 'created', session_closed: sessionClosed === 1 });
   });
 
@@ -614,6 +658,12 @@ export function posRoutes(db) {
       closing_note = ?, expected_mismatch = ?, api_expected = ?, approval_warning = ? WHERE id = ?`,
     b.closed_by, b.approved_by ?? null, b.closed_at, JSON.stringify(b.counts), b.cash_count ? JSON.stringify(b.cash_count) : null,
     clean(b.closing_note), mismatch, JSON.stringify(recomputed), approvalWarning(db, b.approved_by, session.store_id), session.id);
+    const threshold = get(db, 'SELECT closing_difference_threshold AS t FROM stores WHERE id = ?', session.store_id)?.t ?? 0;
+    const gap = b.counts.reduce((m, c) => Math.max(m, Math.abs(c.difference)), 0);
+    if (gap > threshold && !b.approved_by) {
+      flagForReview(db, { id: b.closed_by }, 'cash.close_gap', { storeId: session.store_id, ref: `cash-session:${session.id}`,
+        summary: `Clôture avec un écart de ${dh(gap)} (seuil ${dh(threshold)})` });
+    }
     res.json({ id: session.id, status: 'closed', expected_mismatch: mismatch === 1 });
   });
 

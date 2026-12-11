@@ -10,7 +10,7 @@
 import { moveStock, requireStore } from '../core.js';
 import { all, fromMilli, get, nowIso, run, toMilli, tx } from '../db.js';
 import { clean, fail, fitsUnit, isQuantity, isUuid } from '../validate.js';
-import { requireCan } from '../permissions.js';
+import { flagForReview, requireCan } from '../permissions.js';
 import { inList, pageOf, periodOf, storesOf } from './common.js';
 
 /** Lignes d'un arrivage au plus (une livraison de grossiste tient largement dedans). */
@@ -103,6 +103,8 @@ export function receptionPosRoutes(r, db) {
         moveStock(db, { productId: l.product_id, storeId: b.store_id, delta: toMilli(l.quantity), kind: 'receipt', refId: b.id,
           note: `Arrivage ${number} (caisse, à rattacher)`, userId: req.user.id, at });
       });
+      flagForReview(db, req.user, 'stock.reception', { storeId: b.store_id, ref: `reception:${b.id}`,
+        summary: `Arrivage ${number} saisi à la caisse (${lines.length} article${lines.length > 1 ? 's' : ''})` });
     });
     res.status(201).json({ ...receptionDetail(db, b.id), status: 'created' });
   });

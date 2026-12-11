@@ -9,7 +9,7 @@ import { PhotoImport } from '../components/PhotoImport'
 import { shrinkPhoto } from '../lib/photos'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
-import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
+import { go, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
 
 type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg'
 
@@ -35,6 +35,7 @@ const productBody = (p: Product, set: Partial<Product> = {}) => {
 
 export function ProductsPage() {
   const { storeId, me, notify } = useApp()
+  const seesCost = useRight('catalog.cost') // prix d'achat : permission catalog.cost
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<Status>('active')
   const [category, setCategory] = useState('')
@@ -84,9 +85,9 @@ export function ProductsPage() {
 
   function exportCsv() {
     downloadCsv('articles.csv', toCsv(
-      ['Code', 'Code-barres', 'Nom', 'Nom arabe', 'Catégorie', 'Marque', 'Unité', 'Stock', 'Prix d’achat', 'Prix de vente TTC', 'TVA %', 'Statut'],
+      ['Code', 'Code-barres', 'Nom', 'Nom arabe', 'Catégorie', 'Marque', 'Unité', 'Stock', ...(seesCost ? ['Prix d’achat'] : []), 'Prix de vente TTC', 'TVA %', 'Statut'],
       rows.map((p) => [p.code, p.barcode, p.name, p.name_ar, p.category_name, p.brand_name, p.unit === 'kg' ? 'kg' : 'pièce',
-        String(stockOf(p)).replace('.', ','), p.cost_price === null ? '' : csvMad(p.cost_price), csvMad(p.price_ttc), p.tva_rate,
+        String(stockOf(p)).replace('.', ','), ...(seesCost ? [p.cost_price === null ? '' : csvMad(p.cost_price)] : []), csvMad(p.price_ttc), p.tva_rate,
         p.active ? 'Actif' : 'Inactif']),
     ))
   }
@@ -131,7 +132,7 @@ export function ProductsPage() {
             <table>
               <thead><tr>
                 <th className="pick"><input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Sélectionner la page" /></th>
-                <th>Code</th><th>Nom</th><th>Catégorie</th><th>Unité</th><th className="num">Stock</th><th className="num">Prix d’achat</th>
+                <th>Code</th><th>Nom</th><th>Catégorie</th><th>Unité</th><th className="num">Stock</th>{seesCost && <th className="num">Prix d’achat</th>}
                 <th className="num">Prix de vente</th><th className="num">TVA</th><th>Statut</th>
               </tr></thead>
               <tbody>
@@ -148,7 +149,7 @@ export function ProductsPage() {
                       <td>{p.unit === 'kg' ? 'kg' : 'pièce'}</td>
                       <td className="num">{stock <= 0 ? <Badge tone="red">{formatQuantity(stock, p.unit)}</Badge>
                         : stock <= alertOf(p) ? <Badge tone="amber">{formatQuantity(stock, p.unit)}</Badge> : formatQuantity(stock, p.unit)}</td>
-                      <td className="num">{p.cost_price === null ? <span className="muted">—</span> : formatMad(p.cost_price)}</td>
+                      {seesCost && <td className="num">{p.cost_price == null ? <span className="muted">—</span> : formatMad(p.cost_price)}</td>}
                       <td className="num" onClick={status === 'noprice' ? (e) => e.stopPropagation() : undefined}>
                         {status === 'noprice' ? (
                           <input className="price-input" value={prices[p.id] ?? ''} inputMode="decimal" placeholder="DH TTC" aria-label={`Prix de vente : ${p.name}`}
@@ -248,6 +249,7 @@ export function ProductPage({ id }: { id: string }) {
   const [sending, setSending] = useState(false)
   const { data, error, loading, reload } = useLoad(() => api.get<{ product: Product; moves: StockMove[] }>(`/admin/products/${encodeURIComponent(id)}`), id)
   const [editing, setEditing] = useState(false)
+  const seesCost = useRight('catalog.cost') // prix d'achat et marge : permission catalog.cost
   if (error) return <><PageHeader title="Article" back="#/articles" /><ErrorBox error={error} onRetry={reload} /></>
   if (!data) return loading ? <Loading /> : null
   const p = data.product
@@ -265,7 +267,7 @@ export function ProductPage({ id }: { id: string }) {
       setSending(false)
     }
   }
-  const margin = p.cost_price === null ? null : p.price_ttc - p.cost_price
+  const margin = p.cost_price == null ? null : p.price_ttc - p.cost_price
   return (
     <>
       <PageHeader title={p.name} back="#/articles" subtitle={<>{p.code}{p.barcode && ` · ${p.barcode}`}{p.name_ar && <span dir="rtl"> · {p.name_ar}</span>}</>}
@@ -281,8 +283,10 @@ export function ProductPage({ id }: { id: string }) {
         <Panel title="Fiche">
           <dl className="kv">
             <dt>Prix de vente</dt><dd>{formatMad(p.price_ttc)} TTC{p.unit === 'kg' ? ' le kg' : ''} · TVA {p.tva_rate} %</dd>
-            <dt>Prix d’achat</dt><dd>{p.cost_price === null ? '—' : formatMad(p.cost_price)}</dd>
-            <dt>Marge unitaire</dt><dd>{margin === null ? '—' : `${formatMad(margin)} (${p.price_ttc ? Math.round((margin / p.price_ttc) * 100) : 0} % du prix TTC)`}</dd>
+            {seesCost && <>
+              <dt>Prix d’achat</dt><dd>{p.cost_price == null ? '—' : formatMad(p.cost_price)}</dd>
+              <dt>Marge unitaire</dt><dd>{margin === null ? '—' : `${formatMad(margin)} (${p.price_ttc ? Math.round((margin / p.price_ttc) * 100) : 0} % du prix TTC)`}</dd>
+            </>}
             <dt>Catégorie</dt><dd>{p.category_name ?? '—'}</dd>
             <dt>Marque</dt><dd>{p.brand_name ?? '—'}</dd>
             <dt>Unité</dt><dd>{p.unit === 'kg' ? 'Au poids (kg)' : 'À la pièce'}</dd>
@@ -336,6 +340,7 @@ export function ProductPage({ id }: { id: string }) {
 /** Création ou modification d'un article. Prix saisis en DH, envoyés en centimes. */
 export function ProductForm({ product, onClose, onSaved }: { product?: Product; onClose: () => void; onSaved: (p: Product) => void }) {
   const { me, notify } = useApp()
+  const seesCost = useRight('catalog.cost')
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
   const brands = useLoad(() => api.get<Category[]>('/admin/brands'), 'brands')
   const rates = me.settings.tva_rates
@@ -367,7 +372,7 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
     setError(null)
     const body = {
       code: f.code.trim(), barcode: f.barcode.trim() || null, name: f.name.trim(), name_ar: f.name_ar.trim() || null,
-      category_id: f.category_id || null, brand_id: f.brand_id || null, price_ttc: price, cost_price: cost, tva_rate: Number(f.tva_rate),
+      category_id: f.category_id || null, brand_id: f.brand_id || null, price_ttc: price, ...(seesCost ? { cost_price: cost } : {}), tva_rate: Number(f.tva_rate),
       unit: f.unit, stock_alert: alert, expiry_date: f.expiry_date || null, image_url: f.image_url.trim() || null, active: f.active,
       stock_tracked: f.stock_tracked,
     }
@@ -420,9 +425,9 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
         <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
           <input value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
         </Field>
-        <Field label="Prix d’achat (DH, facultatif)" hint="Sert au calcul de la marge." error={f.cost.trim() && cost === null ? 'Montant invalide' : null}>
+        {seesCost && <Field label="Prix d’achat (DH, facultatif)" hint="Sert au calcul de la marge." error={f.cost.trim() && cost === null ? 'Montant invalide' : null}>
           <input value={f.cost} inputMode="decimal" onChange={(e) => set('cost')(e.target.value)} placeholder="0,00" />
-        </Field>
+        </Field>}
         <Field label="TVA" hint="Taux définis dans les réglages.">
           <select value={f.tva_rate} onChange={(e) => set('tva_rate')(e.target.value)}>
             {rates.map((r) => <option key={r} value={r}>{r} %</option>)}

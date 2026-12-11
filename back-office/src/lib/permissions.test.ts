@@ -28,6 +28,13 @@ describe('pages ouvertes', () => {
     expect(pageAllowed({ 'backoffice.users': g('deny'), 'backoffice.reset_code': g('allow') }, 'manager', 'utilisateurs')).toBe(true)
     expect(pageAllowed({ 'backoffice.users': g('deny'), 'backoffice.reset_code': g('deny') }, 'manager', 'utilisateurs')).toBe(false)
   })
+
+  it('à vérifier : backoffice.review, sinon les responsables', () => {
+    expect(pageAllowed(undefined, 'manager', 'a-verifier')).toBe(true)
+    expect(pageAllowed(undefined, 'cashier', 'a-verifier')).toBe(false)
+    expect(pageAllowed({ 'backoffice.review': g('allow') }, 'cashier', 'a-verifier')).toBe(true)
+    expect(pageAllowed({ 'backoffice.review': g('deny') }, 'manager', 'a-verifier')).toBe(false)
+  })
 })
 
 describe('modifications de la page Permissions', () => {

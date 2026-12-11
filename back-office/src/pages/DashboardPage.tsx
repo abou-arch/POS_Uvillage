@@ -235,6 +235,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             <Warning n={d.warnings.approval} label="Autorisations par un non-responsable" href="#/ventes" />
             <Warning n={d.warnings.session_closed} label="Opérations reçues après la clôture" href="#/ventes" />
             <Warning n={d.warnings.expected_mismatch} label="Clôtures aux attendus différents" href="#/sessions" />
+            <Warning n={d.warnings.review ?? 0} label="Opérations à vérifier" href="#/a-verifier" />
             <Warning n={d.warnings.out_of_stock ?? 0} label="Ventes hors stock à régulariser" href="#/stock" />
             <Warning n={d.warnings.receptions_open ?? 0} label="Arrivages saisis à la caisse à rattacher" href="#/achats" />
             <Warning n={d.warnings.reserved_sold ?? 0} label="Pièces réservées en ligne vendues au comptoir" href="#/ventes" />

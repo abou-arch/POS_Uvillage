@@ -7,7 +7,7 @@ import { OutOfStockPanel } from '../components/OutOfStockPanel'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { formatDateTime, formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
-import { useApp, useLoad } from '../lib/hooks'
+import { useApp, useLoad, useRight } from '../lib/hooks'
 import { periodRange } from '../lib/period'
 
 type Kind = 'receipt' | 'adjustment' | 'inventory'
@@ -72,6 +72,7 @@ interface Line { product: Product; quantity: string; cost: string }
 
 function MoveForm({ kind, onClose, onSaved }: { kind: Kind; onClose: () => void; onSaved: () => void }) {
   const { me, storeId, notify } = useApp()
+  const costs = useRight('catalog.cost') // prix d'achat à la réception : permission catalog.cost
   const [store, setStore] = useState(storeId || me.stores[0]?.id || '')
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<Line[]>([])
@@ -106,7 +107,7 @@ function MoveForm({ kind, onClose, onSaved }: { kind: Kind; onClose: () => void;
     try {
       await api.post('/admin/stock-moves', {
         store_id: store, kind, note: note.trim() || null,
-        lines: lines.map((l, i) => ({ product_id: l.product.id, quantity: parsed[i].quantity, ...(kind === 'receipt' && parsed[i].cost !== null ? { unit_cost: parsed[i].cost } : {}) })),
+        lines: lines.map((l, i) => ({ product_id: l.product.id, quantity: parsed[i].quantity, ...(kind === 'receipt' && costs && parsed[i].cost !== null ? { unit_cost: parsed[i].cost } : {}) })),
       })
       notify(`${info.label} enregistrée pour ${plural(lines.length, 'article')}.`)
       onSaved()
@@ -153,7 +154,7 @@ function MoveForm({ kind, onClose, onSaved }: { kind: Kind; onClose: () => void;
           <table className="lines-editor">
             <thead><tr><th>Article</th><th className="num">Stock actuel</th>
               <th>{kind === 'inventory' ? 'Quantité comptée' : kind === 'adjustment' ? 'Quantité (±)' : 'Quantité reçue'}</th>
-              {kind === 'receipt' && <th>Prix d’achat (DH)</th>}<th /></tr></thead>
+              {kind === 'receipt' && costs && <th>Prix d’achat (DH)</th>}<th /></tr></thead>
             <tbody>
               {lines.map((l, i) => (
                 <tr key={l.product.id}>
@@ -161,7 +162,7 @@ function MoveForm({ kind, onClose, onSaved }: { kind: Kind; onClose: () => void;
                   <td className="num">{formatQuantity(l.product.stock_by_store[store] ?? 0, l.product.unit)}</td>
                   <td><input value={l.quantity} inputMode="decimal" aria-label="Quantité" aria-invalid={parsed[i].quantity === null}
                     onChange={(e) => update(i, { quantity: e.target.value })} /></td>
-                  {kind === 'receipt' && <td><input value={l.cost} inputMode="decimal" aria-label="Prix d’achat" placeholder="inchangé"
+                  {kind === 'receipt' && costs && <td><input value={l.cost} inputMode="decimal" aria-label="Prix d’achat" placeholder="inchangé"
                     onChange={(e) => update(i, { cost: e.target.value })} /></td>}
                   <td><Button small variant="ghost" icon="trash" title="Retirer" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} /></td>
                 </tr>

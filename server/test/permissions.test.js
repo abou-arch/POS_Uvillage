@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openDb } from '../src/db.js';
 import { can, CATALOG, permissionsOf, SYSTEM_ROLES } from '../src/permissions.js';
-import { line, P1, sale, sessionBody, startServer } from './helpers.js';
+import { line, P1, P6, sale, sessionBody, startServer } from './helpers.js';
 
 let srv;
 let admin;
@@ -353,5 +353,95 @@ describe('vente hors stock sans passer par l’administrateur', () => {
     db = openDb(file);
     assert.equal(level('cashier'), 'allow');
     db.close();
+  });
+});
+
+describe('file « à vérifier » (allow_review)', () => {
+  const sessionId = () => srv.db.prepare(`SELECT id FROM cash_sessions WHERE register_id = 'reg_3' AND status = 'open'`).get().id;
+
+  test('opérations de la caisse faites « à vérifier » : listées, sans rien refuser ; contrôlées par un responsable', async () => {
+    await setExceptions('u_2', [
+      { code: 'sale.refund', level: 'allow_review' }, { code: 'cash.movement', level: 'allow_review' },
+      { code: 'customer.create', level: 'allow_review' }, { code: 'stock.reception', level: 'allow' },
+    ]);
+    const s = sale({ session: { id: sessionId(), store_id: 'st_2', register_id: 'reg_3' }, lines: [line(P1, 2)], cashier_id: 'u_2' });
+    assert.equal((await cashier.post('/sales', s)).status, 201);
+    const refund = {
+      id: crypto.randomUUID(), number: 'R-ST2-0001', original_sale_id: s.id, store_id: 'st_2', register_id: 'reg_3', session_id: sessionId(),
+      cashier_id: 'u_2', approved_by: null, customer_id: null, created_at: new Date().toISOString(), reason: 'changed_mind',
+      lines: [{ line_index: 0, original_line_id: s.lines[0].id, product_id: 'p_1', name: P1.name, unit: 'unit', quantity: 1, unit_price_ttc: 150,
+        tva_rate: 0, total_ht: 150, total_tva: 0, total_ttc: 150 }],
+      totals: { ht: 150, tva: 0, ttc: 150 }, payments: [{ method: 'cash', amount: 150 }],
+    };
+    const created = await cashier.post('/refunds', refund);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal((await cashier.post('/cash-movements', { id: crypto.randomUUID(), session_id: sessionId(), type: 'out', amount: 2000,
+      reason: 'Achat de sacs', created_by: 'u_2', approved_by: null, created_at: new Date().toISOString() })).status, 201);
+    assert.equal((await cashier.post('/cash-movements', { id: crypto.randomUUID(), session_id: sessionId(), type: 'in', amount: 1000,
+      reason: 'Monnaie', created_by: 'u_2', approved_by: null, created_at: new Date().toISOString() })).status, 201); // entrée : rien
+    assert.equal((await cashier.post('/customers', { name: 'Nouveau client' })).status, 201);
+    assert.equal((await cashier.post('/receptions', { id: crypto.randomUUID(), store_id: 'st_2', lines: [{ product_id: 'p_1', quantity: 5 }] })).status, 201);
+
+    const list = (await manager.get('/admin/reviews')).body;
+    const codes = list.rows.map((r) => r.code).sort();
+    assert.deepEqual(codes, ['cash.movement', 'customer.create', 'sale.refund']); // pas l'arrivage (permis), pas l'entrée
+    assert.ok(list.rows.every((r) => r.user_name === 'Caissier 1' && r.summary));
+    assert.match(list.rows.find((r) => r.code === 'cash.movement').summary, /20,00 DH/);
+    assert.equal((await manager.get('/admin/dashboard')).body.warnings.review, 3);
+    // Le caissier n'y a pas accès ; le responsable contrôle.
+    assert.equal((await cashier.get('/admin/reviews')).status, 403);
+    const done = await manager.post('/admin/reviews/done', { ids: list.rows.map((r) => r.id) });
+    assert.equal(done.body.done, 3);
+    assert.equal((await manager.post('/admin/reviews/done', { ids: [list.rows[0].id] })).body.done, 0); // déjà fait
+    assert.equal((await manager.get('/admin/reviews')).body.total, 0);
+    assert.equal((await manager.get('/admin/reviews?status=done')).body.rows[0].reviewed_by_name, 'Responsable');
+    assert.equal((await manager.post('/admin/reviews/done', { ids: ['pas-un-id'] })).status, 400);
+    await setExceptions('u_2', []);
+  });
+
+  test('vente hors stock et remise au-delà du plafond, à vérifier', async () => {
+    await setExceptions('u_2', [{ code: 'sale.out_of_stock', level: 'allow_review' }, { code: 'sale.discount', level: 'allow_review' }]);
+    const stock = srv.db.prepare(`SELECT quantity FROM stock WHERE product_id = 'p_1' AND store_id = 'st_2'`).get().quantity / 1000;
+    const big = { ...line(P1, stock + 1), sold_without_stock: true };
+    const s1 = sale({ session: { id: sessionId(), store_id: 'st_2', register_id: 'reg_3' }, lines: [big], cashier_id: 'u_2' });
+    assert.equal((await cashier.post('/sales', s1)).status, 201);
+    const s2 = sale({ session: { id: sessionId(), store_id: 'st_2', register_id: 'reg_3' }, lines: [line(P6, 10, { discount: 500 })], cashier_id: 'u_2' });
+    assert.equal((await cashier.post('/sales', s2)).status, 201); // 5 DH sur 10 DH : au-delà des 10 % du magasin
+    const s3 = sale({ session: { id: sessionId(), store_id: 'st_2', register_id: 'reg_3' }, lines: [line(P6, 10, { discount: 100 })], cashier_id: 'u_2' });
+    assert.equal((await cashier.post('/sales', s3)).status, 201); // 1 DH sur 10 DH : le plafond, rien à vérifier
+    const rows = (await manager.get('/admin/reviews')).body.rows;
+    assert.deepEqual(rows.map((r) => `${r.code} ${r.ref}`).sort(), [`sale.discount sale:${s2.id}`, `sale.out_of_stock sale:${s1.id}`]);
+    await manager.post('/admin/reviews/done', { ids: rows.map((r) => r.id) });
+    await setExceptions('u_2', []);
+  });
+
+  test('back-office : action « à vérifier » listée une fois réussie, pas si elle échoue', async () => {
+    await setExceptions('u_2', [{ code: 'backoffice.access', level: 'allow' }, { code: 'backoffice.stock', level: 'allow' },
+      { code: 'stock.adjust', level: 'allow_review' }]);
+    const move = (lines) => cashier.post('/admin/stock-moves', { kind: 'adjustment', store_id: 'st_2', note: 'Recompte', lines });
+    assert.equal((await move([{ product_id: 'p_6', quantity: 2 }])).status, 201);
+    assert.equal((await move([{ product_id: 'inconnu', quantity: 2 }])).status, 422);
+    const rows = (await manager.get('/admin/reviews')).body.rows;
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].code, 'stock.adjust');
+    assert.equal(rows[0].store_id, 'st_2');
+    await manager.post('/admin/reviews/done', { ids: rows.map((r) => r.id) });
+    await setExceptions('u_2', []);
+  });
+});
+
+describe('prix d’achat (catalog.cost)', () => {
+  test('masqués à qui n’a pas le droit, et non modifiables par lui', async () => {
+    assert.equal(typeof (await manager.get('/admin/products/p_1')).body.product.cost_price, 'number');
+    await setExceptions('u_2', [{ code: 'backoffice.access', level: 'allow' }, { code: 'catalog.edit', level: 'allow' }]);
+    const list = (await cashier.get('/admin/products')).body;
+    assert.ok(list.length > 0 && list.every((p) => !('cost_price' in p)));
+    assert.ok(!('cost_price' in (await cashier.get('/admin/products/p_1')).body.product));
+    const before = srv.db.prepare(`SELECT cost_price FROM products WHERE id = 'p_1'`).get().cost_price;
+    const res = await cashier.put('/admin/products/p_1', { cost_price: 1, name: 'PAIN NORMAL' });
+    assert.equal(res.status, 200);
+    assert.ok(!('cost_price' in res.body));
+    assert.equal(srv.db.prepare(`SELECT cost_price FROM products WHERE id = 'p_1'`).get().cost_price, before);
+    await setExceptions('u_2', []);
   });
 });

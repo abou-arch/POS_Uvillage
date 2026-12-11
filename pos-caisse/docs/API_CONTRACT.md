@@ -22,6 +22,11 @@ Changements par version :
     spécial : `customer.special`. Pages de gestion de la caisse : `backoffice.reports` (tableau de bord, rapports) et
     `backoffice.sales` (sessions). Sans permissions : les règles par rôle.
   - §12 : le back-office s'ouvre à qui a `backoffice.access` (caissier compris), et chaque page selon sa permission.
+  - File « à vérifier » : une opération faite seul avec `allow_review` est enregistrée normalement, puis inscrite dans
+    `GET /api/admin/reviews` ; le contrôleur la marque vue (`POST /api/admin/reviews/done`). Tableau de bord :
+    `warnings.review`. Permission `backoffice.review` pour la consulter.
+  - Prix d'achat : permission `catalog.cost`. Sans elle, `GET /api/admin/products` (liste et fiche) n'envoie ni
+    `cost_price` ni `unit_cost`, et un `cost_price` ou `unit_cost` envoyé est ignoré (création à la caisse comprise).
   - Avec les réglages d'origine, chaque rôle fait exactement ce qu'il faisait avant : `admin` tout, `manager` ses
     magasins sans utilisateurs ni réglages, `cashier` la caisse, avec l'accord d'un responsable pour les opérations du §11.
 - **0.15 (proposé le 10 décembre 2026)** : la déconnexion du caissier libère la caisse.
@@ -1168,6 +1173,20 @@ délèguent pas (`422 NOT_DELEGABLE`).
 | `PUT /api/admin/users/{id}/permissions` | `{ exceptions: [...] }` remplace toutes ses exceptions (500 au plus ; `[]` les retire). Magasin inconnu `422 UNKNOWN_REFERENCE`, même code deux fois pour le même magasin `400 DUPLICATE`, administrateur `422 ROLE_LOCKED`. |
 
 `GET /api/admin/me` renvoie aussi `permissions` (code → `{ level, limits }`).
+
+#### Opérations à vérifier (0.18 proposé)
+
+Permission `backoffice.review` (par défaut : `admin` et `manager`). Une opération faite seul par quelqu'un dont le niveau
+est `allow_review` (vente avec remise au-delà du plafond, vente hors stock, crédit client, retour, annulation, sortie de
+caisse, écart de clôture, article ou code-barres créé, arrivage, opération du back-office…) n'est jamais refusée : elle
+s'ajoute à cette liste.
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/reviews?status=open\|done\|all&store_id=` | `{ total, rows: [{ id, code, label, store_id, store_name, user_id, user_name, ref, summary, created_at, reviewed_at, reviewed_by_name }] }`, plus récentes d'abord. `open` par défaut. Limitée aux magasins de l'utilisateur (une ligne sans magasin est visible de tous les contrôleurs). |
+| `POST /api/admin/reviews/done` | `{ ids: [uuid, …] }` (1 à 500) : marque vues ; renvoie `{ done }` (celles qui étaient encore ouvertes). |
+
+Tableau de bord : `warnings.review`, nombre d'opérations encore à vérifier.
 
 ### Utilisateurs, magasins, balance (admin)
 

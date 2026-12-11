@@ -186,7 +186,7 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number; review?: number }
   customers_due: { count: number; total: number; top: Customer[] }
   /** Dernier contrôle de concordance POS ↔ BreakLine (contrat 0.14) ; null : jamais lancé. */
   breakline_check?: BreaklineCheck | null
@@ -288,3 +288,10 @@ export interface BreaklineCheck {
   samples?: { code: string; name: string; pos: number; breakline: number }[]
   findings?: { level: string; text: string }[]
 }
+
+/** Opération faite avec un droit « permis, à vérifier » (contrat 0.18), contrôlée au back-office. */
+export interface ReviewItem {
+  id: string; code: string; label: string; store_id: string | null; store_name: string | null; user_id: string; user_name: string
+  ref: string | null; summary: string; created_at: string; reviewed_at: string | null; reviewed_by_name: string | null
+}
+export interface ReviewList { total: number; rows: ReviewItem[] }

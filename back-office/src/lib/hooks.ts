@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { Me } from '../api/types'
 import type { Period } from './period'
+import { hasRight } from './permissions'
 
 export interface AppState {
   me: Me
@@ -73,3 +74,9 @@ export function useRoute(): string[] {
 }
 
 export const go = (path: string) => { window.location.hash = path }
+
+/** Droit de l'utilisateur sur un code (contrat 0.18) ; sans permissions (API plus ancienne) : responsables et admin. */
+export function useRight(code: string): boolean {
+  const { me } = useApp()
+  return hasRight(me.permissions, me.user.role, code, (r) => r !== 'cashier')
+}

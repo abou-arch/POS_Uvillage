@@ -28,6 +28,7 @@ export const PAGE_RIGHTS: Record<string, { codes: string[]; byRole: (r: Role) =>
   rapports: { codes: ['backoffice.reports'], byRole: responsible },
   'ventes-par-article': { codes: ['backoffice.reports'], byRole: responsible },
   breakline: { codes: ['backoffice.reports'], byRole: responsible },
+  'a-verifier': { codes: ['backoffice.review'], byRole: responsible },
   ventes: { codes: ['backoffice.sales'], byRole: responsible },
   retours: { codes: ['backoffice.sales'], byRole: responsible },
   sessions: { codes: ['backoffice.sales'], byRole: responsible },
