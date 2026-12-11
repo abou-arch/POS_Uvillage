@@ -4,6 +4,7 @@ import { formatMad } from '../lib/totals.js';
 import { METHOD_LABELS, paymentsError } from '../state/payment';
 import type { Payment, PaymentMethod } from '../types';
 import { Modal } from './Modal';
+import { useRight } from './rightsContext';
 import { Icon } from './ui';
 
 interface Row { key: number; method: PaymentMethod; text: string }
@@ -25,6 +26,10 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
   onPay: (payments: Payment[]) => void;
   onClose: () => void;
 }) {
+  // Vente à crédit (permission customer.credit, 0.18) : retirée si elle est refusée, avec le PIN d'un responsable sinon.
+  const creditRight = useRight('customer.credit');
+  const methods = METHODS.filter((m) => m !== 'credit' || refund || creditRight.visible);
+  const creditPin = !refund && creditRight.state === 'pin';
   const creditAllowed = refund ? refund.creditAllowed : hasCustomer;
   const creditHint = refund ? ' (pas de crédit à réduire)' : ' (choisir un client)';
   const nextKey = useRef(100); // clés des lignes ajoutées ; les lignes de départ ont 1, 2…
@@ -40,7 +45,7 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
   // Une nouvelle ligne propose un autre moyen de paiement et ce qui reste à payer.
   function addRow() {
     const used = new Set(rows.map((r) => r.method));
-    const method = METHODS.find((m) => !used.has(m) && (m !== 'credit' || creditAllowed)) ?? 'card';
+    const method = methods.find((m) => !used.has(m) && (m !== 'credit' || creditAllowed)) ?? 'card';
     setRows([...rows, { key: nextKey.current++, method, text: total > paid ? madInput(total - paid) : '' }]);
   }
 
@@ -58,9 +63,9 @@ export function MultiPaymentModal({ total, hasCustomer, refund, onPay, onClose }
             <div className="pay-row" key={r.key}>
               <select value={r.method} aria-label={refund ? 'Moyen de remboursement' : 'Moyen de paiement'}
                 onChange={(e) => update(r.key, { method: e.target.value as PaymentMethod })}>
-                {METHODS.map((m) => (
+                {methods.map((m) => (
                   <option key={m} value={m} disabled={m === 'credit' && !creditAllowed}>
-                    {METHOD_LABELS[m]}{m === 'credit' && !creditAllowed ? creditHint : ''}
+                    {METHOD_LABELS[m]}{m === 'credit' && !creditAllowed ? creditHint : m === 'credit' && creditPin ? ' (PIN responsable)' : ''}
                   </option>
                 ))}
               </select>

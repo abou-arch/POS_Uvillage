@@ -311,6 +311,7 @@ function migrate(db) {
   add('customer_payments', 'session_id', 'TEXT');
   add('customer_payments', 'session_closed', 'INTEGER NOT NULL DEFAULT 0');
   add('customer_payments', 'balance_exceeded', 'INTEGER NOT NULL DEFAULT 0');
+  add('customer_payments', 'approved_by', 'TEXT'); // 0.19 : responsable qui a autorisé le règlement (permission customer.payment)
   db.exec('CREATE INDEX IF NOT EXISTS customer_payments_session ON customer_payments(session_id)');
   // Contrat 0.15 : session lâchée par son poste à la déconnexion, reprise par un autre (§9).
   add('cash_sessions', 'released_at', 'TEXT');

@@ -5,6 +5,17 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.19 (proposé le 11 décembre 2026)** : droits visibles à la caisse. Ajouts seulement.
+  - §12 : `pos` dans chaque permission de `GET /api/admin/permissions/catalog` : où elle agit à la caisse (même texte que
+    la fenêtre « Mes droits » de la caisse) ; `null` si elle ne change rien à la caisse.
+  - §4 : `approved_by` (facultatif) dans `POST /api/customer-payments` : responsable qui a autorisé le règlement quand la
+    permission `customer.payment` est « avec accord » ou que le montant dépasse sa limite. Un règlement autorisé n'est pas
+    mis « à vérifier ».
+  - §11 : la caisse demande aussi le PIN d'un responsable pour `sale.out_of_stock` et `customer.credit` au niveau
+    `approval` (un seul accord à l'encaissement, `approved_by` de la vente), et pour `customer.payment` ; au niveau
+    `deny`, l'action n'est pas proposée. Une limite `max_amount` (retour, annulation, sortie, clôture, crédit, règlement)
+    demande le PIN au-delà, comme le serveur le contrôle.
+  - §3 : `POST /api/products` : `is_online` est ignoré sans la permission `catalog.online`.
 - **0.18 (proposé le 11 décembre 2026)** : permissions configurables. Ajouts seulement : rien n'est retiré ni
   changé, une caisse ou un back-office plus ancien continue de fonctionner en ignorant les nouveaux champs.
   - §2 : `permissions` dans la réponse de `POST /api/auth/login` (code → `{ level, limits }`), et
@@ -433,6 +444,8 @@ Règlement d'une dette (ventes à crédit) encaissé à la caisse, dans la sessi
 ```
 
 - `method` : `cash`, `card`, `mobile` ou `qr` (0.9) (pas `credit`). `amount` > 0. `note` : texte de 200 caractères au plus, ou `null`.
+- `approved_by` (0.19, facultatif) : `id` du responsable qui a autorisé le règlement avec son PIN (permission
+  `customer.payment` « avec accord », ou montant au-delà de sa limite) ; absent ou `null` sinon.
 - Idempotent par `id` : renvoyé, il donne `200` avec `status: "duplicate"` et le reste dû actuel.
 - `balance` : reste dû du client après ce règlement.
 - Session : mêmes règles qu'une vente (§5) : `422 SESSION_UNKNOWN`, `422 SESSION_MISMATCH` ; une session déjà clôturée n'empêche pas l'enregistrement (`session_closed: true`, signalé au back-office).
@@ -1166,7 +1179,7 @@ délèguent pas (`422 NOT_DELEGABLE`).
 
 | Route | Rôle |
 |---|---|
-| `GET /api/admin/permissions/catalog` | `{ levels, domains, permissions: [{ code, label, domain, limits, delegable }] }`. |
+| `GET /api/admin/permissions/catalog` | `{ levels, domains, permissions: [{ code, label, domain, limits, delegable, pos }] }`. `pos` (0.19) : où la permission agit à la caisse, ou `null`. |
 | `GET /api/admin/roles` · `GET /api/admin/roles/{id}/permissions` | Rôles (`id`, `name`, `system`) et leurs permissions (code → `{ level, limits }`). |
 | `PUT /api/admin/roles/{id}/permissions` | `{ permissions: { code: { level, limits } } }` : les codes donnés changent, les autres restent. Le rôle `admin` ne se modifie pas (`422 ROLE_LOCKED`). Code inconnu `400 UNKNOWN_PERMISSION`, niveau `400 INVALID_LEVEL`, limite non prévue pour ce code ou hors bornes `400 INVALID_LIMITS`. Tout ou rien. |
 | `GET /api/admin/users/{id}/permissions` | `role_id`, `exceptions` (`[{ code, store_id, level, limits }]`, `store_id` `null` = tous ses magasins), `permissions` qui s'appliquent, `store_overrides` par magasin. |

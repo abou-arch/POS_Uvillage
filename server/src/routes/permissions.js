@@ -29,7 +29,7 @@ export function permissionRoutes(r, db) {
     res.json({
       levels: LEVELS,
       domains: DOMAINS,
-      permissions: CATALOG.map((p) => ({ code: p.code, label: p.label, domain: p.domain, limits: p.limits, delegable: p.delegable })),
+      permissions: CATALOG.map((p) => ({ code: p.code, label: p.label, domain: p.domain, limits: p.limits, delegable: p.delegable, pos: p.pos })),
     });
   });
 

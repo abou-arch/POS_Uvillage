@@ -4,6 +4,8 @@ import { byPopularity, matchesSearch, scannedCode } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
 import type { Brand, Category, Product } from '../types';
+import { RightMark } from './rights';
+import { useRight } from './rightsContext';
 import { Icon } from './ui';
 
 interface Props {
@@ -26,6 +28,10 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
   const [brandId, setBrandId] = useState('');
   const [query, setQuery] = useState('');
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  // Droits visibles (0.18) : création d'article, et vente d'un article en rupture (seul, avec PIN, ou non).
+  const createRight = useRight('catalog.create');
+  const stockRight = useRight('sale.out_of_stock');
+  const outLabel = stockRight.state === 'off' ? 'Rupture' : stockRight.state === 'pin' ? 'Rupture · vente avec PIN' : 'Rupture · vente permise';
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,9 +60,11 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <option value="">Toutes les marques</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
-        <button type="button" className="btn secondary new-product" onClick={onNewProduct} title="Créer un article absent du catalogue">
-          <Icon name="plus" size={16} />Nouvel article
-        </button>
+        {createRight.visible && (
+          <button type="button" className="btn secondary new-product" onClick={onNewProduct} title="Créer un article absent du catalogue">
+            <Icon name="plus" size={16} />Nouvel article<RightMark code="catalog.create" />
+          </button>
+        )}
       </div>
       <div className="chips" role="group" aria-label="Catégories">
         <button type="button" className={`chip ${categoryId === '' ? 'active' : ''}`}
@@ -93,7 +101,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
                   </strong>
                 ) : <strong className="price">{unitPrice(p.price_ttc, p.unit)}</strong>}
                 <span className={`stock ${level}`}>
-                  {level === 'out' ? 'Rupture' : level === 'low' ? `Stock bas : ${stock}` : `Stock ${stock}`}
+                  {level === 'out' ? outLabel : level === 'low' ? `Stock bas : ${stock}` : `Stock ${stock}`}
                 </span>
               </span>
             </button>

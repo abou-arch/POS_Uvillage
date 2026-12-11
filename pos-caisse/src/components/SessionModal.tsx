@@ -3,6 +3,7 @@ import { MOVEMENT_LABELS, type Expected, type LocalCashMovement, type LocalCashS
 import { receiptDate, receiptTime, signedMad } from '../lib/receipt';
 import { formatMad } from '../lib/totals.js';
 import { Modal } from './Modal';
+import { RightMark } from './rights';
 import { Icon } from './ui';
 
 // Session en cours : où en est la caisse, et ce qu'on peut y faire (entrée / sortie, rapport X, clôture).
@@ -59,7 +60,7 @@ export function SessionModal({
           <button type="button" className="choice" data-autofocus onClick={onMovement}>
             <span className="choice-icon"><Icon name="swap" /></span>
             <span className="choice-text">
-              <strong>Entrée / sortie d’espèces</strong>
+              <strong>Entrée / sortie d’espèces<RightMark code="cash.movement" /></strong>
               <span className="muted">Achat de fournitures, dépôt en banque, appoint de monnaie…</span>
             </span>
             <Icon name="chevronRight" />
@@ -75,7 +76,7 @@ export function SessionModal({
           <button type="button" className="choice danger" onClick={onCloseSession}>
             <span className="choice-icon"><Icon name="lock" /></span>
             <span className="choice-text">
-              <strong>Fermer la caisse</strong>
+              <strong>Fermer la caisse<RightMark code="cash.close_gap" /></strong>
               <span className="muted">Compter l’argent du tiroir et fermer la caisse.</span>
             </span>
             <Icon name="chevronRight" />

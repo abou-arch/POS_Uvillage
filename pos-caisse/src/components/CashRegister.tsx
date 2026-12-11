@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { releaseOpenSession, useCashSessions } from '../db/cashSessions';
 import { releaseNotice } from '../lib/registers';
 import { allowedPage, type ManagementPage } from '../state/permissions';
-import { useRights } from '../db/storeSettings';
+import { useRights, useStoreSettings } from '../db/storeSettings';
+import { formatMad } from '../lib/totals.js';
+import { limitLabel } from '../state/permissions';
+import { discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
+import { RightsProvider } from './rights';
 import { useSync } from '../sync/useSync';
 import type { Session } from '../types';
 import { ManageContext, type SaleRequest } from './management/shared';
@@ -30,6 +34,11 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
 }) {
   const sync = useSync(session.storeId);
   const rights = useRights(session); // pages de gestion ouvertes selon les permissions (0.18)
+  // Droits visibles à l'écran (0.18) : réglage du magasin (vente hors stock) et plafond de remise, pour « Mes droits ».
+  const settings = useStoreSettings(session.storeId);
+  const storeAllowsOutOfStock = settings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
+  const rightsContext = useMemo(() => ({ storeAllowsOutOfStock }), [storeAllowsOutOfStock]);
+  const discountLimit = limitLabel(discountLimits(session), formatMad);
   const [leaving, setLeaving] = useState(false);
   const cash = useCashSessions(session.registerId);
   const [closedNow, setClosedNow] = useState<string | null>(null);
@@ -70,6 +79,8 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
   if (leaving) return <div className="auth-screen"><p className="muted">Déconnexion : envoi des opérations et libération de la caisse…</p></div>;
   if (!cash.loaded) return <div className="auth-screen"><p className="muted">Chargement de la caisse…</p></div>;
   return (
+    <RightsProvider rights={rights} context={rightsContext} discountLimit={discountLimit} userId={session.user.id}
+      storeId={session.storeId} name={session.user.name} storeName={placeOf(session).storeName}>
     <ManageContext.Provider value={navigate}>
       {cash.open ? (
         <PosScreen key={cash.open.id} session={session} cashSession={cash.open} sync={sync} unreadableSessions={cash.unreadable}
@@ -86,5 +97,6 @@ export function CashRegister({ session, onLogout, onChangeRegister }: {
           onLogout={logoutFromManagement} />
       )}
     </ManageContext.Provider>
+    </RightsProvider>
   );
 }

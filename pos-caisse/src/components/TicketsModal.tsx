@@ -8,6 +8,7 @@ import { searchTickets, SEND_LABELS, ticketRows } from '../state/tickets';
 import type { OutboxItem } from '../sync/sync';
 import type { Refund } from '../types';
 import { Modal } from './Modal';
+import { RightMark } from './rights';
 import { Icon } from './ui';
 
 // Tickets de la session en cours (étape 6e) : retrouver une vente par son numéro ou son client, la réimprimer
@@ -65,7 +66,7 @@ export function TicketsModal({ sessionId, outbox, refunds, onReprint, onRefund, 
                   <button type="button" className="btn secondary danger-text" disabled={data.sale.status === 'cancelled' || refunded > 0}
                     title={refunded > 0 ? 'Cette vente a déjà un retour : elle ne peut plus être annulée' : 'Annuler la vente : tout est rendu au client'}
                     onClick={() => onCancel(data)} aria-label={`Annuler la vente ${data.sale.number}`}>
-                    <Icon name="x" size={18} />Annuler
+                    <Icon name="x" size={18} />Annuler<RightMark code="sale.cancel" />
                   </button>
                 </div>
               </li>

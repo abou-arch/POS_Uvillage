@@ -5,6 +5,7 @@ import { formatMad, saleTotals } from '../lib/totals.js';
 import type { HeldSale } from '../state/held';
 import { articleCount } from '../state/cart';
 import { Modal } from './Modal';
+import { RightMark } from './rights';
 import { Icon } from './ui';
 
 
@@ -63,7 +64,7 @@ export function HeldListModal({ list, cartEmpty, onResume, onDelete, onClose }: 
                       <button type="button" className="btn primary" data-autofocus={i === 0 || undefined}
                         onClick={() => resume(h.id)}>Reprendre</button>
                       <button type="button" className="remove" aria-label="Supprimer la vente en attente" title="Supprimer"
-                        onClick={() => setConfirm({ id: h.id, kind: 'delete' })}><Icon name="trash" size={18} /></button>
+                        onClick={() => setConfirm({ id: h.id, kind: 'delete' })}><Icon name="trash" size={18} /><RightMark code="sale.delete_held" /></button>
                     </div>
                   )}
                 </li>

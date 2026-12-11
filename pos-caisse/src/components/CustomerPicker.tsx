@@ -4,6 +4,7 @@ import { formatMad } from '../lib/totals.js';
 import { prefillFrom, type CustomerForm } from '../state/customers';
 import type { Customer } from '../types';
 import { NewCustomerModal } from './NewCustomerModal';
+import { useRight } from './rightsContext';
 import { Icon } from './ui';
 
 const MIN_SEARCH = 2; // caractères tapés avant de lancer la recherche
@@ -32,6 +33,7 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
   const [found, setFound] = useState<{ q: string; list: Customer[]; offline: boolean } | null>(null);
   const [creating, setCreating] = useState<Partial<CustomerForm> | null>(null);
   const [special, setSpecial] = useState(false); // la fiche en cours est celle d'un client spécial
+  const canCreate = useRight('customer.create').visible; // permission customer.create (0.18)
   const q = query.trim();
 
   useEffect(() => {
@@ -49,7 +51,7 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
   const results = found && found.q === q && q.length >= MIN_SEARCH ? found : null;
   // Hors ligne, pas de création : le client doit exister sur le serveur avant d'être rattaché à une vente.
   const options: Option[] = results
-    ? [...results.list.map((c): Option => ({ kind: 'customer', customer: c })), ...(results.offline ? [] : [{ kind: 'create' } as const])]
+    ? [...results.list.map((c): Option => ({ kind: 'customer', customer: c })), ...(results.offline || !canCreate ? [] : [{ kind: 'create' } as const])]
     : [];
   const activeIndex = Math.min(active, options.length - 1);
 
@@ -110,8 +112,10 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
           onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
           onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} />
       </div>
-      <button type="button" className="add" title="Nouveau client" aria-label="Nouveau client"
-        onClick={() => { setSpecial(false); setCreating(prefillFrom(q)); }}><Icon name="plus" /></button>
+      {canCreate && (
+        <button type="button" className="add" title="Nouveau client" aria-label="Nouveau client"
+          onClick={() => { setSpecial(false); setCreating(prefillFrom(q)); }}><Icon name="plus" /></button>
+      )}
       {canAddSpecial && (
         <button type="button" className="add special" title="Nouveau client spécial (avec une remise)" aria-label="Nouveau client spécial"
           onClick={() => { setSpecial(true); setCreating({ ...prefillFrom(q), discount: '' }); }}><Icon name="tag" /></button>

@@ -1,12 +1,14 @@
 // Droits du caissier (§11 du contrat) : ce qu'un caissier ne fait pas seul, le plafond de remise, et le blocage
 // après des PIN faux. Fonctions pures (le stockage est passé en paramètre) : tout est testé.
 import { browserStorage, isRecord, readJson, writeJson } from '../lib/storage';
-import type { MethodCount, Permissions, Role } from '../types';
+import type { MethodCount, Role } from '../types';
 import { isSpecialCustomer, lineGross, type CartState } from './cart';
 import { allowsAlone } from './grants';
+import { overAmountLimit, rightState, type Rights } from './rights';
 
-/** Opérations qu'un caissier fait autoriser par un responsable (§11). */
-export type GuardedAction = 'discount' | 'refund' | 'cash_out' | 'closing' | 'delete_held' | 'cancel_sale';
+/** Opérations qu'un caissier fait autoriser par un responsable (§11, et 0.18 pour les trois dernières). */
+export type GuardedAction = 'discount' | 'refund' | 'cash_out' | 'closing' | 'delete_held' | 'cancel_sale'
+  | 'out_of_stock' | 'credit' | 'customer_payment';
 
 /** Ce que la fenêtre d'autorisation dit de l'opération. */
 export const ACTION_LABELS: Record<GuardedAction, string> = {
@@ -16,29 +18,35 @@ export const ACTION_LABELS: Record<GuardedAction, string> = {
   closing: 'Clôture avec un écart au-delà du seuil',
   delete_held: 'Suppression d’une vente en attente',
   cancel_sale: 'Annulation d’une vente',
+  out_of_stock: 'Vente d’un article au-delà du stock',
+  credit: 'Vente à crédit',
+  customer_payment: 'Règlement d’une dette',
 };
 
-/** Permission (contrat 0.18) de chaque opération du §11. */
+/** Permission (contrat 0.18) de chaque opération. */
 export const ACTION_CODES: Record<GuardedAction, string> = {
   discount: 'sale.discount', refund: 'sale.refund', cash_out: 'cash.movement', closing: 'cash.close_gap',
-  delete_held: 'sale.delete_held', cancel_sale: 'sale.cancel',
+  delete_held: 'sale.delete_held', cancel_sale: 'sale.cancel', out_of_stock: 'sale.out_of_stock', credit: 'customer.credit',
+  customer_payment: 'customer.payment',
 };
 
-/** Droits de l'utilisateur connecté : son rôle, et ses permissions si l'API les envoie (0.18). */
-export interface Rights { role: Role; permissions?: Permissions }
+export type { Rights };
 
 const rightsOf = (who: Role | Rights): Rights => (typeof who === 'string' ? { role: who } : who);
 
 /**
- * L'opération demande-t-elle l'accord d'un responsable (PIN) ? Avec les permissions (0.18) : non si elle est permise
- * seule (allow, allow_review), oui sinon (approval, et deny : faite seulement avec un responsable, jamais bloquée hors
- * ligne). Sans permissions (API plus ancienne) : un caissier fait autoriser, un manager ou un admin fait seul.
+ * L'opération demande-t-elle l'accord d'un responsable (PIN) ? Non si elle est permise seule (allow, allow_review) et
+ * dans la limite de montant de la permission (`amount`, en centimes) ; oui sinon (approval, deny : faite seulement avec
+ * un responsable, jamais bloquée hors ligne). Sans permissions (API plus ancienne) : les valeurs d'origine du rôle
+ * (un caissier fait autoriser les opérations du §11, un manager ou un admin les fait seul).
  */
-export function needsApproval(who: Role | Rights, action?: GuardedAction): boolean {
+export function needsApproval(who: Role | Rights, action?: GuardedAction, amount?: number): boolean {
   const rights = rightsOf(who);
-  const grant = action ? rights.permissions?.[ACTION_CODES[action]] : undefined;
-  if (grant) return !allowsAlone(grant);
-  return rights.role === 'cashier';
+  if (!action) return rights.role === 'cashier';
+  const code = ACTION_CODES[action];
+  const state = rightState(rights, code);
+  if (state !== 'alone' && state !== 'review') return true;
+  return amount !== undefined && overAmountLimit(rights, code, amount);
 }
 
 /** Droit à part (client spécial, pages de gestion…) : la permission si l'API l'envoie, sinon la règle du rôle. */
@@ -92,8 +100,12 @@ export function limitLabel(limits: DiscountLimits, formatMad: (cents: number) =>
 // --- Clôture au-delà du seuil (§9) ----------------------------------------------------------------------
 
 /** Clôture d'un caissier dont un écart dépasse le seuil du magasin, en valeur absolue : il faut une autorisation. */
-export const closingNeedsApproval = (who: Role | Rights, counts: MethodCount[], threshold: number) =>
-  needsApproval(who, 'closing') && counts.some((c) => Math.abs(c.difference) > threshold);
+export function closingNeedsApproval(who: Role | Rights, counts: MethodCount[], threshold: number): boolean {
+  const over = counts.filter((c) => Math.abs(c.difference) > threshold);
+  if (over.length === 0) return false;
+  // Limite de la permission (max_amount) : le plus grand écart au-delà du seuil.
+  return needsApproval(who, 'closing', Math.max(...over.map((c) => Math.abs(c.difference))));
+}
 
 // --- Blocage après des PIN faux (§11) -------------------------------------------------------------------
 

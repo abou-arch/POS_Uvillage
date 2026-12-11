@@ -14,6 +14,8 @@ import { AttachBarcodeModal } from './AttachBarcodeModal';
 import { CashModal } from './CashModal';
 import { ChargesModal } from './ChargesModal';
 import { CustomerPicker } from './CustomerPicker';
+import { RightMark } from './rights';
+import { useRight, useRightsValue } from './rightsContext';
 import { HoldModal } from './HoldModal';
 import { LastSalePanel } from './LastSalePanel';
 import { MultiPaymentModal } from './MultiPaymentModal';
@@ -47,6 +49,13 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   const [scanError, setScanError] = useState<string | null>(null);
   const [unknownCode, setUnknownCode] = useState<string | null>(null); // code scanné absent du catalogue
   const [attaching, setAttaching] = useState<string | null>(null); // fenêtre « Associer à un article »
+  // Droits visibles (0.18) : article en rupture (PIN au paiement), création et association d'un code inconnu, remise.
+  const stockRight = useRight('sale.out_of_stock');
+  const createRight = useRight('catalog.create');
+  const barcodeRight = useRight('catalog.barcode');
+  const discountRight = useRight('sale.discount');
+  const { discountLimit } = useRightsValue();
+  const stockPin = stockRight.state === 'pin';
   const [paying, setPaying] = useState<'cash' | 'qr' | 'multiple' | 'hold' | null>(null);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const articles = articleCount(cart.lines);
@@ -138,6 +147,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           {scanError && <p className="scan-error" role="alert">{scanError}</p>}
           {unknownCode && (
             <UnknownCodeActions code={unknownCode} attachFirst={hasProductsWithoutBarcode(products)}
+              canAttach={barcodeRight.visible} canCreate={createRight.visible}
               onAttach={() => setAttaching(unknownCode)}
               onCreate={() => { setScanError(null); setUnknownCode(null); onNewProduct(unknownCode); }} />
           )}
@@ -201,7 +211,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                               {unitPrice(l.unit_price_ttc, unit)}
                               {l.regular_price && <span className="promo-meta"> · promo, au lieu de {unitPrice(l.regular_price, unit)}</span>}
                               {l.discount > 0 && <> · remise {formatMad(l.discount)}</>}
-                              {outOfStock && <span className="warn"> · hors stock</span>}
+                              {outOfStock && <span className="warn">{stockPin ? ' · hors stock : PIN responsable au paiement' : ' · hors stock'}</span>}
                               {needsPin && <span className="warn approval-needed"> · PIN responsable</span>}
                             </div>
                           </div>
@@ -229,7 +239,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                             <div className="detail-facts">
                               <span>TVA {l.tva_rate} % : {formatMad(t.tva)} (HT {formatMad(t.ht)})</span>
                               <span className={outOfStock ? 'warn' : ''}>
-                                {outOfStock ? 'Hors stock, vente signalée' : 'Stock'} : {formatQuantity(l.stock, unit)}
+                                {outOfStock ? (stockPin ? 'Hors stock, PIN responsable au paiement' : 'Hors stock, vente signalée') : 'Stock'} : {formatQuantity(l.stock, unit)}
                               </span>
                               {needsPin && <span className="warn">Remise au-delà du plafond : PIN responsable au paiement</span>}
                             </div>
@@ -256,7 +266,9 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
               <Icon name="plus" size={16} />{cart.otherCharges > 0 ? `Frais ${formatMad(cart.otherCharges)}` : 'Frais'}
             </button>
           </div>
-          <label title={special ? undefined : 'Remise globale sur le ticket'}>{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise'}
+          <label title={special ? undefined : discountRight.state === 'pin' && discountLimit
+            ? `Remise globale : seul jusqu’à ${discountLimit}, au-delà avec le PIN d’un responsable` : 'Remise globale sur le ticket'}>
+            <span className="label-with-mark">{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise'}{!special && <RightMark code="sale.discount" />}</span>
             <span className="money">
               <input type="number" min={0} step={0.5} value={cart.globalDiscount / 100} disabled={special}
                 title={special ? 'Remise fixée par le propriétaire pour ce client' : undefined}
@@ -330,9 +342,13 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
 
 // Sous « Aucun article » : donner ce code à un article existant (catalogue Falcon sans codes-barres, mis en avant tant
 // qu'il en reste) ou créer l'article.
-function UnknownCodeActions({ code, attachFirst, onAttach, onCreate }: {
-  code: string; attachFirst: boolean; onAttach: () => void; onCreate: () => void;
+function UnknownCodeActions({ code, attachFirst, canAttach, canCreate, onAttach, onCreate }: {
+  code: string; attachFirst: boolean; canAttach: boolean; canCreate: boolean; onAttach: () => void; onCreate: () => void;
 }) {
+  // Sans les droits catalog.barcode et catalog.create (0.18) : dire quoi faire plutôt que proposer un bouton refusé.
+  if (!canAttach && !canCreate) {
+    return <p className="scan-unknown muted">Article inconnu : appelez un responsable pour le créer, ou demandez ce droit à l’administrateur.</p>;
+  }
   const attach = (
     <button key="attach" type="button" className={`btn ${attachFirst ? 'primary' : 'secondary'}`} onClick={onAttach}>
       <Icon name="tag" size={16} />Associer à un article
@@ -343,5 +359,6 @@ function UnknownCodeActions({ code, attachFirst, onAttach, onCreate }: {
       <Icon name="plus" size={16} />Créer l’article {code}
     </button>
   );
-  return <div className="scan-unknown">{attachFirst ? [attach, create] : [create, attach]}</div>;
+  const buttons = (attachFirst ? [attach, create] : [create, attach]).filter((b) => (b === attach ? canAttach : canCreate));
+  return <div className="scan-unknown">{buttons}</div>;
 }

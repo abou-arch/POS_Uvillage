@@ -6,6 +6,7 @@ import { buildProduct, MAX_PRODUCT_NAME, type ProductErrors, type ProductForm } 
 import { matchCategory } from '../state/unknownCode';
 import type { BarcodeLookup, Category, Product } from '../types';
 import { Modal } from './Modal';
+import { useRight } from './rightsContext';
 import { Icon } from './ui';
 
 const LOOKUP_TIMEOUT_MS = 7_000; // le serveur répond en 6 s au plus ; la saisie reste libre pendant ce temps
@@ -78,6 +79,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
   const existing = fiche?.item ?? null;
   const photo = fiche?.suggestion?.image_url ?? null;
   const breaklineEnabled = lookup?.breakline_enabled ?? false;
+  const canPublish = useRight('catalog.online').visible; // précommande BreakLine : permission catalog.online (0.18)
 
   async function addExisting(item: Product) {
     await db.products.put({ ...item, store_id: storeId }).catch(() => {}); // catalogue de la caisse en retard
@@ -88,7 +90,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
     e.preventDefault();
     const result = buildProduct(form, storeId, {
       imageUrl: photo && useImage ? photo : null,
-      ...(breaklineEnabled ? { online: publish } : {}),
+      ...(breaklineEnabled ? { online: canPublish && publish } : {}),
     });
     if (!result.ok) return setErrors(result.errors);
     setSaving(true);
@@ -167,7 +169,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
             Utiliser cette photo
           </label>
         )}
-        {breaklineEnabled && (
+        {breaklineEnabled && canPublish && (
           <label className="check">
             <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />
             Proposer aussi en précommande (BreakLine)

@@ -309,6 +309,7 @@ export interface CustomerPayment {
   amount: number; // centimes, > 0
   note: string | null;
   created_by: string;
+  approved_by?: string | null; // 0.19 : responsable qui a autorisé (permission customer.payment « avec accord »)
   created_at: string;
 }
 

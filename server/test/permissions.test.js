@@ -2,12 +2,12 @@
 // exceptions par personne et par magasin passent avant le rôle, la migration se relance sans rien abîmer, les routes
 // d'administration sont réservées à l'administrateur et validées strictement.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { openDb } from '../src/db.js';
-import { can, CATALOG, permissionsOf, SYSTEM_ROLES } from '../src/permissions.js';
+import { can, CATALOG, permissionsOf, POS_WHERE, SYSTEM_ROLES } from '../src/permissions.js';
 import { line, P1, P6, sale, sessionBody, startServer } from './helpers.js';
 
 let srv;
@@ -442,6 +442,49 @@ describe('prix d’achat (catalog.cost)', () => {
     assert.equal(res.status, 200);
     assert.ok(!('cost_price' in res.body));
     assert.equal(srv.db.prepare(`SELECT cost_price FROM products WHERE id = 'p_1'`).get().cost_price, before);
+    await setExceptions('u_2', []);
+  });
+});
+
+describe('caisse et back-office disent la même chose (0.19)', () => {
+  test('droits de la caisse : codes, libellés, emplacements et valeurs d’origine identiques à ceux du serveur', () => {
+    const src = readFileSync(new URL('../../pos-caisse/src/state/rights.ts', import.meta.url), 'utf8');
+    const rows = [...src.matchAll(/\{ code: '([^']+)', label: '([^']+)', where: '([^']+)', kind: '(\w+)', group: '[^']+', defaults: \[(\w), (\w), (\w)\] \}/g)];
+    assert.ok(rows.length >= 15, 'droits de la caisse lus');
+    const LETTER = { A: 'allow', P: 'approval', D: 'deny' };
+    for (const [, code, label, where, , a, m, c] of rows) {
+      const p = CATALOG.find((x) => x.code === code);
+      assert.ok(p, `${code} : inconnu du serveur`);
+      assert.equal(label, p.label, `${code} : libellé`);
+      assert.equal(where, POS_WHERE[code], `${code} : emplacement`);
+      assert.deepEqual([LETTER[a], LETTER[m], LETTER[c]], p.defaults, `${code} : valeurs d’origine`);
+    }
+    // Et dans l'autre sens : toute permission qui agit à la caisse y est montrée.
+    assert.deepEqual(Object.keys(POS_WHERE).sort(), rows.map((r) => r[1]).sort());
+  });
+
+  test('page Permissions : chaque permission dit où elle agit à la caisse', async () => {
+    const { permissions } = (await admin.get('/admin/permissions/catalog')).body;
+    assert.equal(permissions.find((p) => p.code === 'stock.reception').pos, 'Bouton « Arrivage » en haut de l’écran');
+    assert.equal(permissions.find((p) => p.code === 'backoffice.users').pos, null);
+  });
+
+  test('règlement d’une dette autorisé par un responsable : enregistré avec approved_by, rien à vérifier', async () => {
+    const sessionId = srv.db.prepare(`SELECT id FROM cash_sessions WHERE register_id = 'reg_3' AND status = 'open'`).get().id;
+    await setExceptions('u_2', [{ code: 'customer.payment', level: 'allow_review' }]);
+    const customer = (await cashier.post('/customers', { name: 'Client à crédit' })).body;
+    const pay = (approved_by) => cashier.post('/customer-payments', {
+      id: crypto.randomUUID(), store_id: 'st_2', register_id: 'reg_3', session_id: sessionId, customer_id: customer.id, method: 'cash',
+      amount: 500, note: null, created_by: 'u_2', ...(approved_by === undefined ? {} : { approved_by }), created_at: new Date().toISOString(),
+    });
+    const approved = await pay('u_3');
+    assert.equal(approved.status, 201, JSON.stringify(approved.body));
+    assert.equal(srv.db.prepare('SELECT approved_by FROM customer_payments WHERE id = ?').get(approved.body.id).approved_by, 'u_3');
+    assert.equal((await pay(undefined)).status, 201); // caisse plus ancienne : sans le champ
+    assert.equal((await pay(42)).status, 400);
+    const rows = (await manager.get('/admin/reviews')).body.rows.filter((r) => r.code === 'customer.payment');
+    assert.equal(rows.length, 1); // seulement celui fait sans accord
+    await manager.post('/admin/reviews/done', { ids: rows.map((r) => r.id) });
     await setExceptions('u_2', []);
   });
 });

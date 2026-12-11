@@ -103,7 +103,8 @@ export function posRoutes(db) {
         stock_alert, expiry_date, active, stock_tracked, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
       fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, 1, fields.stock_tracked ? 1 : 0, stampNow(), nowIso());
-      productCreated(db, id, { online: b.is_online !== false }); // envoyé à BreakLine si la connexion est en marche
+      // Envoyé à BreakLine si la connexion est en marche, et seulement avec la permission catalog.online (sinon ignoré).
+      productCreated(db, id, { online: b.is_online !== false && isAllowed(can(db, req.user, 'catalog.online', { storeId }).level) });
       flagForReview(db, req.user, 'catalog.create', { storeId, ref: `product:${id}`, summary: `Article créé à la caisse : ${fields.name} (${dh(fields.price_ttc)})` });
     });
     res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
@@ -311,7 +312,7 @@ export function posRoutes(db) {
         session_closed: known.session_closed === 1, balance_exceeded: known.balance_exceeded === 1 });
     }
     if (!isUuid(b.id) || !isId(b.store_id) || !isId(b.register_id) || !isId(b.session_id) || !isId(b.customer_id)
-      || !COUNTED_METHODS.includes(b.method) || !isInt(b.amount, 1, 1e10) || !isNote(b.note) || !isId(b.created_by) || !isDate(b.created_at)) {
+      || !COUNTED_METHODS.includes(b.method) || !isInt(b.amount, 1, 1e10) || !isNote(b.note) || !isId(b.created_by) || !isOptId(b.approved_by) || !isDate(b.created_at)) {
       fail(400, 'INVALID_DATA', 'Règlement invalide');
     }
     requireStore(req, b.store_id);
@@ -321,10 +322,11 @@ export function posRoutes(db) {
     const sessionClosed = session.status === 'closed' ? 1 : 0;
     const exceeded = b.amount > customerBalance(db, b.customer_id) ? 1 : 0;
     run(db, `INSERT INTO customer_payments (id, customer_id, store_id, register_id, session_id, method, amount, note, user_id, created_at,
-      session_closed, balance_exceeded) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      session_closed, balance_exceeded, approved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     b.id, b.customer_id, b.store_id, b.register_id, b.session_id, b.method, b.amount, clean(b.note), b.created_by, b.created_at,
-    sessionClosed, exceeded);
-    flagForReview(db, { id: b.created_by }, 'customer.payment', { storeId: b.store_id, ref: `customer-payment:${b.id}`,
+    sessionClosed, exceeded, b.approved_by ?? null);
+    // Autorisé par un responsable (0.19) : rien à contrôler ensuite.
+    if (!b.approved_by) flagForReview(db, { id: b.created_by }, 'customer.payment', { storeId: b.store_id, ref: `customer-payment:${b.id}`,
       summary: `Règlement d’une dette : ${dh(b.amount)}` });
     res.status(201).json({ id: b.id, status: 'created', balance: customerBalance(db, b.customer_id),
       session_closed: sessionClosed === 1, balance_exceeded: exceeded === 1 });

@@ -32,8 +32,10 @@ import {
   closingNeedsApproval, discountNeedsApproval, discountsOverLimit, hasRight, limitLabel, needsApproval, type GuardedAction,
 } from '../state/permissions';
 import type { LastSale } from '../state/sales';
-import { closingThreshold, discountLimits, loginAllowsOutOfStock, loginPermission, placeOf } from '../state/session';
-import { cleanPermissions, outOfStockAllowed } from '../state/grants';
+import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
+import { rightState } from '../state/rights';
+import { RightMark } from './rights';
+import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
 import { usePrint } from '../state/usePrint';
 import type { SyncState } from '../sync/useSync';
@@ -113,19 +115,25 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
   const reservations = useReservations(session.storeId);
+  // Droits du caissier (§11, contrat 0.18) : permissions relues à chaque synchro, sinon la règle du rôle.
+  const rights = useRights(session);
   // Vente hors stock (contrat 0.11, 0.18) : réglage et permissions relus à chaque synchro, sinon ceux de la connexion.
   const storeSettings = useStoreSettings(session.storeId);
   // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
   const clockWrong = useClockCheck(TIME_ZONE);
-  // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18).
-  const allowOutOfStock = outOfStockAllowed(storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session),
-    cleanPermissions(storeSettings?.permissions)?.['sale.out_of_stock'] ?? loginPermission(session, 'sale.out_of_stock'));
+  // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18) : seul, ou avec le PIN
+  // d'un responsable au paiement (niveau « approval »). Refusé : l'article en rupture n'entre pas au panier.
+  const outOfStock = rightState(rights, 'sale.out_of_stock',
+    { storeAllowsOutOfStock: storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session) });
+  const allowOutOfStock = outOfStock !== 'off';
+  const reception = useRight('stock.reception');
+  const customerPayment = useRight('customer.payment');
+  const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
-  // Droits du caissier (§11, contrat 0.18) : permissions relues à chaque synchro, sinon la règle du rôle.
-  const role = useRights(session);
+  const role = rights;
   // Remises d'un caissier au-delà du plafond (§11) : signalées dans le panier, autorisées par un responsable au paiement.
   const overLimit = needsApproval(role, 'discount') ? discountsOverLimit(cart, limits) : null;
   const discountApproval = discountNeedsApproval(role, cart, limits);
@@ -135,8 +143,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
    * besoin, ni une opération qui reste dans les droits du caissier (required = false) : la fenêtre ne s'ouvre pas et
    * rien n'est enregistré dans approved_by. Renvoie null si elle est annulée.
    */
-  function authorize(action: GuardedAction, detail: string | null, required = true): Promise<Approval | null> {
-    if (!required || !needsApproval(role, action)) return Promise.resolve({ approvedBy: null, approverName: null });
+  function authorize(action: GuardedAction, detail: string | null, required = true, amount?: number): Promise<Approval | null> {
+    if (!required || !needsApproval(role, action, amount)) return Promise.resolve({ approvedBy: null, approverName: null });
     return new Promise((resolve) => {
       setApproval({
         action, detail,
@@ -183,6 +191,21 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     return `${limit ? `Plafond ${limit} · ` : ''}${names.join(', ')}`;
   }
 
+  /** Ce que le responsable doit autoriser à l'encaissement ; vide si l'utilisateur fait tout seul. */
+  function checkoutApprovals(payments: Payment[]): { action: GuardedAction; detail: string; refused: string }[] {
+    const out: { action: GuardedAction; detail: string; refused: string }[] = [];
+    if (discountApproval) out.push({ action: 'discount', detail: `Remise : ${discountDetail()}`, refused: 'la remise au-delà du plafond' });
+    const beyond = outOfStock === 'pin' ? cart.lines.filter((l) => l.quantity > l.stock) : [];
+    if (beyond.length > 0) {
+      out.push({ action: 'out_of_stock', detail: `Hors stock : ${beyond.map((l) => l.name).join(', ')}`, refused: 'la vente hors stock' });
+    }
+    const credit = payments.filter((p) => p.method === 'credit').reduce((n, p) => n + p.amount, 0);
+    if (credit > 0 && needsApproval(role, 'credit', credit)) {
+      out.push({ action: 'credit', detail: `Crédit : ${formatMad(credit)}`, refused: 'la vente à crédit' });
+    }
+    return out;
+  }
+
   // Encaissement : la vente est d'abord écrite dans l'outbox (avec son numéro de ticket), puis envoyée.
   // Si la base locale refuse l'écriture, rien n'est encaissé et le panier reste là : aucune vente ne se perd.
   async function checkout(payments: Payment[], amountReceived: number) {
@@ -198,11 +221,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       return;
     }
     checkingOut.current = true;
-    // Remise au-delà du plafond du caissier (§11) : un responsable l'autorise, pour toute la vente, au paiement.
-    const approval = await authorize('discount', discountDetail(), discountApproval);
+    // Un responsable autorise, pour toute la vente, au paiement (§11, 0.18) : remise au-delà du plafond, articles au-delà
+    // du stock (permission « avec accord »), vente à crédit (niveau ou montant au-delà de la limite).
+    const reasons = checkoutApprovals(payments);
+    const approval = reasons.length === 0 ? { approvedBy: null, approverName: null }
+      : await authorize(reasons[0].action, reasons.map((r) => r.detail).join(' · '));
     if (!approval) {
       checkingOut.current = false;
-      setError('Vente non enregistrée : la remise au-delà du plafond n’a pas été autorisée. Le panier est conservé.');
+      setError(`Vente non enregistrée : ${reasons.map((r) => r.refused).join(', ')} n’a pas été autorisé${reasons.length > 1 ? 's' : ''}. Le panier est conservé.`);
       return;
     }
     const input = { ...base, approvedBy: approval.approvedBy };
@@ -316,6 +342,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const fetchingOrder = useRef(false);
   async function takeOrder(code: string) {
     if (fetchingOrder.current) return;
+    if (!pickupRight.visible) {
+      setError(`Commande ${code} : le retrait des précommandes BreakLine ne vous est pas permis. Appelez un responsable, ou demandez ce droit à l’administrateur.`);
+      return;
+    }
     if (sync.connection === 'offline') {
       setError(`Commande ${code} : la caisse est hors ligne, le retrait d'une précommande demande la connexion au serveur.`);
       return;
@@ -347,7 +377,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     const { sale } = found;
     // Un caissier fait autoriser chaque retour par un responsable (§11), une fois le remboursement choisi.
     const total = payments.reduce((s, p) => s + p.amount, 0);
-    const approval = await authorize('refund', `Ticket ${sale.number} · ${formatMad(total)} à rembourser`);
+    const approval = await authorize('refund', `Ticket ${sale.number} · ${formatMad(total)} à rembourser`, true, total);
     if (!approval) return 'Retour non autorisé : rien n’est enregistré.';
     const names = { saleNumber: sale.number, cashier: session.user.name, customer: found.customer, approver: approval.approverName };
     let refund;
@@ -383,7 +413,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   async function saveCancel(): Promise<string | null> {
     if (!cancelling) return null;
     const { sale } = cancelling;
-    const approval = await authorize('cancel_sale', `Ticket ${sale.number} · ${formatMad(sale.totals.ttc)} à rendre`);
+    const approval = await authorize('cancel_sale', `Ticket ${sale.number} · ${formatMad(sale.totals.ttc)} à rendre`, true, sale.totals.ttc);
     if (!approval) return 'Annulation non autorisée : rien n’est enregistré.';
     let row;
     try {
@@ -414,11 +444,15 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
 
   // L'argent entre dans la caisse : le règlement est écrit sur la caisse et dans la file, puis le reçu est imprimé.
   async function savePayment(choice: PaymentChoice): Promise<string | null> {
+    // Règlement d'une dette (0.18) : avec le PIN d'un responsable si la permission le demande, ou au-delà de sa limite.
+    const approval = await authorize('customer_payment', `${choice.customer.name} · ${formatMad(choice.amount)}`, true, choice.amount);
+    if (!approval) return 'Règlement non autorisé : rien n’est enregistré.';
     let payment;
     try {
       payment = buildCustomerPayment({
         id: uuidv4(), storeId: session.storeId, registerId: session.registerId, sessionId: cashSession.id, customerId: choice.customer.id,
-        method: choice.method, amount: choice.amount, balance: choice.balance, note: choice.note, createdBy: session.user.id, now: new Date(),
+        method: choice.method, amount: choice.amount, balance: choice.balance, note: choice.note, createdBy: session.user.id,
+        approvedBy: approval.approvedBy, now: new Date(),
       });
     } catch (e) {
       return e instanceof Error ? e.message : 'Règlement invalide.'; // saisie refusée (montant, reste dû)
@@ -445,7 +479,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
 
   async function saveMovement(type: CashMovementType, amount: number, reason: string) {
     // Sortie d'espèces d'un caissier : autorisée par un responsable (§11). Annulée : la fenêtre du mouvement reste ouverte.
-    const approval = await authorize('cash_out', `${formatMad(amount)} · ${reason.trim()}`, type === 'out');
+    const approval = await authorize('cash_out', `${formatMad(amount)} · ${reason.trim()}`, type === 'out', amount);
     if (!approval) return;
     try {
       const movement = buildMovement({
@@ -510,12 +544,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       <TopBar session={session} sync={sync} onLogout={onLogout}>
         <button className="held-button" disabled={!sessionReady} onClick={() => { setRefundDone(null); setRefunding(''); }}
           aria-label="Retour d’articles et remboursement" title="Retour d’articles : retrouver le ticket, rembourser">
-          <Icon name="swap" size={18} /><span className="label">Retour</span>
+          <Icon name="swap" size={18} /><span className="label">Retour</span><RightMark code="sale.refund" />
         </button>
-        <button className="held-button" disabled={!sessionReady} onClick={() => { setPaymentDone(null); setPaying(true); }}
-          aria-label="Règlement d’un client : payer ce qu’il doit" title="Règlement d’un client qui a acheté à crédit">
-          <Icon name="users" size={18} /><span className="label">Règlement</span>
-        </button>
+        {customerPayment.visible && (
+          <button className="held-button" disabled={!sessionReady} onClick={() => { setPaymentDone(null); setPaying(true); }}
+            aria-label="Règlement d’un client : payer ce qu’il doit" title="Règlement d’un client qui a acheté à crédit">
+            <Icon name="users" size={18} /><span className="label">Règlement</span><RightMark code="customer.payment" />
+          </button>
+        )}
         <button className="held-button" disabled={!sessionReady} onClick={() => setShowTickets(true)}
           aria-label="Tickets de la session : rechercher, réimprimer, retour, annulation"
           title="Tickets de la session : rechercher, réimprimer, retour, annulation">
@@ -525,10 +561,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           aria-label="Session de caisse : entrées et sorties d’espèces, rapport X, clôture" title="Entrée / sortie d’espèces, rapport X, clôture">
           <Icon name="cash" size={18} /><span className="label">Session</span>
         </button>
-        <button className="held-button" onClick={() => setReceiving(true)} aria-label="Arrivage d’un fournisseur : mettre le stock à jour"
-          title="Arrivage d’un fournisseur : les articles rangés en rayon entrent en stock (caisse et BreakLine)">
-          <Icon name="box" size={18} /><span className="label">Arrivage</span>
-        </button>
+        {reception.visible && (
+          <button className="held-button" onClick={() => setReceiving(true)} aria-label="Arrivage d’un fournisseur : mettre le stock à jour"
+            title="Arrivage d’un fournisseur : les articles rangés en rayon entrent en stock (caisse et BreakLine)">
+            <Icon name="box" size={18} /><span className="label">Arrivage</span><RightMark code="stock.reception" />
+          </button>
+        )}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>

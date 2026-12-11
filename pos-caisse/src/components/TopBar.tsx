@@ -4,7 +4,8 @@ import { describeItem } from '../sync/sync';
 import type { SyncState } from '../sync/useSync';
 import type { Session } from '../types';
 import { ManageContext } from './management/shared';
-import { ChangePasswordModal } from './ChangePasswordModal';
+import { RightsNewsBanner } from './rights';
+import { useRightsValue } from './rightsContext';
 import { SyncStatus } from './SyncStatus';
 import { Avatar, Icon } from './ui';
 
@@ -20,7 +21,7 @@ export function TopBar({ session, sync, children, onLogout }: {
   const { storeName, registerName } = placeOf(session);
   const rejected = sync.outbox.filter((e) => e.error !== null).length;
   const openManagement = useContext(ManageContext); // null dans l'espace Gestion lui-même
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  const { openMyRights, fresh } = useRightsValue();
   return (
     <header className="topbar">
       <span className="brand"><span className="logo"><Icon name="register" size={18} /></span>Caisse</span>
@@ -37,10 +38,11 @@ export function TopBar({ session, sync, children, onLogout }: {
         </button>
       )}
       {children}
-      <button type="button" className="who" title={`${session.user.name} : changer mon mot de passe`} onClick={() => setPasswordOpen(true)}>
-        <Avatar name={session.user.name} /><span className="label">{session.user.name}</span>
+      <button type="button" className={`who${fresh.size ? ' has-news' : ''}`} title={`${session.user.name} : mes droits, mon mot de passe`}
+        onClick={openMyRights} aria-label={`${session.user.name} : mes droits${fresh.size ? ' (nouveaux droits)' : ''}`}>
+        <span className="who-avatar"><Avatar name={session.user.name} /><span className="who-badge" aria-hidden="true"><Icon name="lock" size={10} /></span></span>
+        <span className="label">{session.user.name} · mes droits</span>
       </button>
-      {passwordOpen && <ChangePasswordModal username="" onClose={() => setPasswordOpen(false)} />}
       <button className="btn ghost" onClick={onLogout} title="Déconnexion">
         <Icon name="logout" size={18} /><span className="label optional">Déconnexion</span>
       </button>
@@ -48,12 +50,13 @@ export function TopBar({ session, sync, children, onLogout }: {
   );
 }
 
-// Opérations refusées par l'API ou illisibles : elles restent sur la caisse, à faire vérifier.
+// Droits qui viennent de changer (0.18), puis opérations refusées par l'API ou illisibles, à faire vérifier.
 export function SyncBanners({ sync, unreadable }: { sync: SyncState; unreadable: number }) {
   const rejected = sync.outbox.filter((e) => e.error !== null);
   const shown = rejected.slice(0, 2).map((e) => `${describeItem(e)} : ${e.error}`).join(' · ');
   return (
     <>
+      <RightsNewsBanner />
       {rejected.length > 0 && (
         <p className="banner notice">
           <Icon name="alert" size={18} />

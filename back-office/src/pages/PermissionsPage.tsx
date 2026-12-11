@@ -36,7 +36,8 @@ export function PermissionsPage() {
       <PageHeader title="Permissions" subtitle="Donnez les droits une fois : caissiers et responsables font ensuite seuls, à la caisse et au back-office." />
       <p className="notice"><Icon name="info" />
         « Avec l’accord d’un responsable » : la caisse demande le PIN d’un responsable. « Permis, à vérifier » : permis, l’opération
-        sera listée pour contrôle. Les caisses reçoivent les changements à leur synchronisation suivante, sans reconnexion.
+        sera listée pour contrôle. Les caisses reçoivent les changements à leur synchronisation suivante, sans reconnexion :
+        la personne voit un bandeau « nouveau droit » qui lui dit où le trouver, et le bouton apparaît (cadenas : PIN d’un responsable).
       </p>
       <div className="row" style={{ display: 'flex', gap: 'var(--sp-2)', marginBottom: 'var(--sp-3)' }}>
         <Button variant={tab === 'people' ? 'primary' : 'default'} icon="user" onClick={() => setTab('people')}>Par personne</Button>
@@ -123,7 +124,7 @@ function PeopleTab({ catalog }: { catalog: PermissionCatalog }) {
     setBusy(true)
     try {
       await api.put(`/admin/users/${user.id}/permissions`, { exceptions: mergeExceptions(detail.data.exceptions, storeId, choices) })
-      notify(`Droits de ${user.name} enregistrés.`)
+      notify(`Droits de ${user.name} enregistrés : la caisse les reçoit à sa prochaine synchronisation et le lui annonce.`)
       setChoices({})
       detail.reload()
     } catch (err) {
@@ -191,7 +192,13 @@ function PermissionTable({ catalog, head, render }: {
         <tbody>
           {byDomain(catalog).map(([domain, list]) => [
             <tr key={`d-${domain}`} className="group-row"><th colSpan={4}>{catalog.domains[domain] ?? domain}</th></tr>,
-            ...list.map((p) => <tr key={p.code}><td>{p.label}<span className="sub muted small"> · {p.code}</span></td>{render(p)}</tr>),
+            ...list.map((p) => (
+              <tr key={p.code}>
+                <td>{p.label}<span className="sub muted small"> · {p.code}</span>
+                  {p.pos && <span className="sub small pos-where">À la caisse : {p.pos}</span>}</td>
+                {render(p)}
+              </tr>
+            )),
           ])}
         </tbody>
       </table>

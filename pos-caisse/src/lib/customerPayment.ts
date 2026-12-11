@@ -35,7 +35,7 @@ const contractDate = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 /** Le règlement envoyé à l'API. Lève une erreur (message pour le caissier) si la saisie est refusée. */
 export function buildCustomerPayment(input: {
   id: string; storeId: string; registerId: string; sessionId: string; customerId: string; method: CountedMethod;
-  amount: number | null; balance: number | null; note: string; createdBy: string; now: Date;
+  amount: number | null; balance: number | null; note: string; createdBy: string; approvedBy?: string | null; now: Date;
 }): CustomerPayment {
   const error = paymentError(input.amount, input.balance);
   if (error || input.amount === null) throw new Error(error ?? 'Montant invalide.');
@@ -43,7 +43,7 @@ export function buildCustomerPayment(input: {
   return {
     id: input.id, store_id: input.storeId, register_id: input.registerId, session_id: input.sessionId, customer_id: input.customerId,
     method: input.method, amount: input.amount, note: cleanText(input.note) || null, created_by: input.createdBy,
-    created_at: contractDate(input.now),
+    ...(input.approvedBy ? { approved_by: input.approvedBy } : {}), created_at: contractDate(input.now),
   };
 }
 
@@ -51,7 +51,8 @@ export function buildCustomerPayment(input: {
 export const isCustomerPayment = (v: unknown): v is CustomerPayment =>
   isRecord(v) && isUuid(v.id) && isId(v.store_id) && isId(v.register_id) && isUuid(v.session_id) && isId(v.customer_id)
   && COUNTED_METHODS.includes(v.method as CountedMethod) && isCents(v.amount) && v.amount > 0
-  && (v.note === null || (typeof v.note === 'string' && v.note !== '')) && isId(v.created_by) && isDate(v.created_at);
+  && (v.note === null || (typeof v.note === 'string' && v.note !== '')) && isId(v.created_by) && isDate(v.created_at)
+  && (v.approved_by === undefined || v.approved_by === null || isId(v.approved_by));
 
 export const isLocalCustomerPayment = (v: unknown): v is LocalCustomerPayment =>
   isCustomerPayment(v) && isRecord(v) && typeof v.customer_name === 'string' && typeof v.cashier_name === 'string'

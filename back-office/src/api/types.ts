@@ -31,7 +31,8 @@ export type LimitKey = 'max_percent' | 'max_quantity' | 'max_amount'
 export interface Grant { level: PermissionLevel; limits: Partial<Record<LimitKey, number>> }
 /** Code (« stock.adjust »…) → niveau et limites. */
 export type Permissions = Record<string, Grant>
-export interface PermissionInfo { code: string; label: string; domain: string; limits: LimitKey[]; delegable: boolean }
+/** pos (0.19) : où la permission agit à la caisse, même texte que la fenêtre « Mes droits » ; null : rien à la caisse. */
+export interface PermissionInfo { code: string; label: string; domain: string; limits: LimitKey[]; delegable: boolean; pos?: string | null }
 export interface PermissionCatalog { levels: PermissionLevel[]; domains: Record<string, string>; permissions: PermissionInfo[] }
 export interface RoleInfo { id: string; name: string; system: boolean; permissions: Permissions }
 export interface UserException { code: string; store_id: string | null; level: PermissionLevel; limits: Grant['limits'] }

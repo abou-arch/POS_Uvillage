@@ -35,6 +35,33 @@ const P = 'approval';
  * Catalogue. `defaults` : niveau de chaque rôle système (admin, manager, cashier), tel qu'avant les permissions.
  * `limits` : limites que ce code accepte. `delegable: false` : réservé à l'administrateur, non modifiable.
  */
+/**
+ * Où chaque permission agit à la caisse (contrat 0.19) : même texte que la caisse (pos-caisse/src/state/rights.ts,
+ * vérifié par les tests) et que la page Permissions du back-office. Absent : la permission ne change rien à la caisse.
+ */
+export const POS_WHERE = {
+  'sale.discount': 'Champ « Remise » du panier, au-delà du plafond du magasin',
+  'sale.out_of_stock': 'Article en rupture ajouté au panier',
+  'sale.cancel': 'Bouton « Tickets », puis « Annuler » sur la vente',
+  'sale.refund': 'Bouton « Retour » en haut de l’écran',
+  'sale.delete_held': 'Bouton « Liste d’attente », puis la corbeille',
+  'breakline.pickup': 'Code de la précommande tapé ou scanné dans le champ de scan',
+  'cash.movement': 'Bouton « Session », puis « Entrée / sortie d’espèces »',
+  'cash.close_gap': 'Bouton « Session », puis « Fermer la caisse »',
+  'approval.grant': 'Fenêtre « Autorisation responsable » : votre nom et votre PIN',
+  'stock.reception': 'Bouton « Arrivage » en haut de l’écran',
+  'catalog.create': 'Bouton « Nouvel article », ou code-barres inconnu scanné',
+  'catalog.barcode': 'Code-barres inconnu scanné : « Associer à un article »',
+  'catalog.online': 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »',
+  'customer.create': 'Bouton « + » à côté du client',
+  'customer.special': 'Bouton étiquette à côté du client',
+  'customer.credit': 'Bouton « Paiement mixte », moyen « Crédit »',
+  'customer.payment': 'Bouton « Règlement » en haut de l’écran',
+  'backoffice.reports': 'Bouton « Gestion » : tableau de bord et rapports',
+  'backoffice.sales': 'Bouton « Gestion » : sessions de caisse',
+  'backoffice.access': 'Back-office, à l’adresse /admin : même identifiant et mot de passe',
+};
+
 export const CATALOG = [
   // Stock
   { code: 'stock.reception', domain: 'stock', label: 'Saisir un arrivage de marchandise', limits: ['max_quantity'], defaults: [A, A, A] },
@@ -87,7 +114,8 @@ export const CATALOG = [
   { code: 'backoffice.permissions', domain: 'backoffice', label: 'Gérer les rôles et les permissions', limits: [], defaults: [A, D, D], delegable: false },
   { code: 'backoffice.test_reset', domain: 'backoffice', label: 'Remise à zéro avant ouverture', limits: [], defaults: [A, D, D], delegable: false },
   { code: 'store.all', domain: 'backoffice', label: 'Accès à tous les magasins', limits: [], defaults: [A, D, D], delegable: false },
-].map((p) => ({ ...p, delegable: p.delegable !== false }));
+].map((p) => ({ ...p, delegable: p.delegable !== false, pos: POS_WHERE[p.code] ?? null }));
+
 
 export const DOMAINS = {
   stock: 'Stock', catalog: 'Catalogue', sale: 'Vente', cash: 'Caisse', customer: 'Clients', breakline: 'BreakLine', backoffice: 'Back-office',
