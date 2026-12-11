@@ -100,6 +100,13 @@ export function overAmountLimit(rights: Rights, code: string, amount: number): b
   return Number.isSafeInteger(max) && amount > (max as number);
 }
 
+/** Limite de quantité de la permission (max_quantity), ou null s'il n'y en a pas (administrateur : jamais). */
+export function quantityLimit(rights: Rights, code: string): number | null {
+  if (rights.role === 'admin') return null;
+  const max = grantOf(rights, code).limits?.max_quantity;
+  return Number.isSafeInteger(max) ? (max as number) : null;
+}
+
 /** Quantité au-delà de la limite de la permission (max_quantity, en unités ou en grammes pour le poids). */
 export function overQuantityLimit(rights: Rights, code: string, quantity: number): boolean {
   if (rights.role === 'admin') return false;

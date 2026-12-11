@@ -125,6 +125,11 @@ app.post('/api/products', (req, res) => {
   if (barcode !== null && !/^\d{4,20}$/.test(barcode)) return err(res, 400, 'INVALID_BARCODE', 'Code-barres : 4 à 20 chiffres');
   if (barcode && products.some((p) => p.barcode === barcode)) return err(res, 409, 'BARCODE_TAKEN', 'Code-barres déjà utilisé');
   if (b.category_id && !categories.some((c) => c.id === b.category_id)) return err(res, 422, 'UNKNOWN_REFERENCE', 'Catégorie inconnue');
+  // Stock de départ (0.19) : un arrivage enregistré avec l'article.
+  const start = b.reception ?? null;
+  if (start !== null && (!UUID.test(start.id ?? '') || typeof start.quantity !== 'number' || start.quantity <= 0 || start.quantity > 1000
+    || (b.unit === 'unit' && !Number.isInteger(start.quantity)))) return err(res, 400, 'INVALID_DATA', 'reception : { id (UUID), quantity }');
+  if (start && receptions.has(start.id)) return err(res, 409, 'DUPLICATE', 'Arrivage déjà enregistré');
   const max = Math.max(0, ...products.map((p) => (/^IT\d+$/.test(p.code) ? Number(p.code.slice(2)) : 0)));
   const product = {
     id: `p_${crypto.randomUUID().slice(0, 8)}`, code: `IT${String(max + 1).padStart(4, '0')}`, barcode, name, name_ar: null,
@@ -132,9 +137,20 @@ app.post('/api/products', (req, res) => {
     stock_alert: 0, expiry_date: null, active: true, updated_at: new Date().toISOString(), stock_by_store: {}, created_here: true,
   };
   products.push(product);
+  let reception = null;
+  if (start) {
+    product.stock_by_store[b.store_id] = start.quantity;
+    reception = {
+      id: start.id, number: `ARR-${String(receptions.size + 1).padStart(6, '0')}`, store_id: b.store_id, supplier_name: null,
+      note: 'Stock de départ, saisi à la création de l’article', created_by_name: users.find((u) => u.id === req.user.id)?.name ?? req.user.id,
+      created_at: new Date().toISOString(), status: 'open',
+      lines: [{ line: 1, product_id: product.id, code: product.code, name: product.name, unit: product.unit, quantity: start.quantity }],
+    };
+    receptions.set(start.id, reception);
+  }
   save();
   const { stock_by_store: _s, created_here: _c, ...rest } = product;
-  res.status(201).json({ ...rest, stock: 0 });
+  res.status(201).json({ ...rest, stock: start ? start.quantity : 0, ...(reception ? { reception: { id: reception.id, number: reception.number } } : {}) });
 });
 
 app.get('/api/stores/:id/approvers', (req, res) => {

@@ -66,6 +66,45 @@ function lineFields(db, lines) {
   });
 }
 
+/**
+ * Contrôle d'un arrivage saisi à la caisse : permission stock.reception (seul) et sa limite de quantité par ligne
+ * (max_quantity, 0.19). Renvoie les lignes propres. À appeler avant d'écrire quoi que ce soit.
+ */
+export function checkReception(db, req, storeId, rawLines) {
+  const granted = requireCan(db, req, 'stock.reception', { storeId, message: 'Saisie d’arrivage non autorisée' });
+  const lines = lineFields(db, rawLines);
+  const limit = granted.limits?.max_quantity;
+  if (Number.isSafeInteger(limit)) {
+    const index = lines.findIndex((l) => l.quantity > limit);
+    if (index !== -1) {
+      fail(403, 'LIMIT_EXCEEDED', `Quantité au-delà de votre limite (${limit}) : un responsable saisit cet arrivage`, { line_index: index });
+    }
+  }
+  return lines;
+}
+
+/**
+ * Enregistre un arrivage de la caisse (dans la transaction de l'appelant) : le stock monte tout de suite (mouvement
+ * « receipt »), l'arrivage reste « à rattacher » à la facture du fournisseur. `lines` déjà contrôlées ou brutes.
+ */
+export function createReception(db, req, { id, storeId, lines: rawLines, supplierName = null, note = null, checked = false }) {
+  const lines = checked ? rawLines : checkReception(db, req, storeId, rawLines);
+  const seq = get(db, 'SELECT COALESCE(MAX(CAST(substr(number, 5) AS INTEGER)), 0) + 1 AS n FROM receptions').n;
+  const number = `ARR-${String(seq).padStart(6, '0')}`;
+  const at = nowIso();
+  run(db, `INSERT INTO receptions (id, number, store_id, supplier_name, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    id, number, storeId, clean(supplierName, 100), clean(note), req.user.id, at);
+  lines.forEach((l, i) => {
+    run(db, 'INSERT INTO reception_lines (reception_id, line, product_id, quantity) VALUES (?, ?, ?, ?)',
+      id, i + 1, l.product_id, toMilli(l.quantity));
+    moveStock(db, { productId: l.product_id, storeId, delta: toMilli(l.quantity), kind: 'receipt', refId: id,
+      note: `Arrivage ${number} (caisse, à rattacher)`, userId: req.user.id, at });
+  });
+  flagForReview(db, req.user, 'stock.reception', { storeId, ref: `reception:${id}`,
+    summary: `Arrivage ${number} saisi à la caisse (${lines.length} article${lines.length > 1 ? 's' : ''})` });
+  return number;
+}
+
 /** Routes de la caisse (/api/receptions) : tout utilisateur du magasin, caissier compris. */
 export function receptionPosRoutes(r, db) {
   // Arrivages du jour du magasin (les 24 dernières heures) : la caisse les montre pour éviter de saisir deux fois la
@@ -89,23 +128,7 @@ export function receptionPosRoutes(r, db) {
       return res.json({ ...known, status: 'duplicate' });
     }
     requireStore(req, String(b.store_id ?? ''));
-    requireCan(db, req, 'stock.reception', { storeId: b.store_id, message: 'Saisie d’arrivage non autorisée' });
-    const lines = lineFields(db, b.lines);
-    tx(db, () => {
-      const seq = get(db, 'SELECT COALESCE(MAX(CAST(substr(number, 5) AS INTEGER)), 0) + 1 AS n FROM receptions').n;
-      const number = `ARR-${String(seq).padStart(6, '0')}`;
-      const at = nowIso();
-      run(db, `INSERT INTO receptions (id, number, store_id, supplier_name, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        b.id, number, b.store_id, clean(b.supplier_name, 100), clean(b.note), req.user.id, at);
-      lines.forEach((l, i) => {
-        run(db, 'INSERT INTO reception_lines (reception_id, line, product_id, quantity) VALUES (?, ?, ?, ?)',
-          b.id, i + 1, l.product_id, toMilli(l.quantity));
-        moveStock(db, { productId: l.product_id, storeId: b.store_id, delta: toMilli(l.quantity), kind: 'receipt', refId: b.id,
-          note: `Arrivage ${number} (caisse, à rattacher)`, userId: req.user.id, at });
-      });
-      flagForReview(db, req.user, 'stock.reception', { storeId: b.store_id, ref: `reception:${b.id}`,
-        summary: `Arrivage ${number} saisi à la caisse (${lines.length} article${lines.length > 1 ? 's' : ''})` });
-    });
+    tx(db, () => createReception(db, req, { id: b.id, storeId: b.store_id, lines: b.lines, supplierName: b.supplier_name, note: b.note }));
     res.status(201).json({ ...receptionDetail(db, b.id), status: 'created' });
   });
 }

@@ -1,6 +1,6 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, CountedMethod, Customer,
+  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, CountedMethod, CreatedProduct, Customer,
   CustomerPayment, Product, Reception, ReceptionLineSaved, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
@@ -91,7 +91,7 @@ export const api = {
   products: (storeId: string, updatedSince?: string) =>
     request<Product[]>(`/products?store_id=${encodeURIComponent(storeId)}${updatedSince ? `&updated_since=${encodeURIComponent(updatedSince)}` : ''}`),
   /** Nouvel article créé à la caisse (contrat 0.9) : l'API donne le code IT suivant ; stock 0. */
-  createProduct: (p: NewProduct) => request<Product>('/products', { method: 'POST', body: JSON.stringify(p) }),
+  createProduct: (p: NewProduct) => request<CreatedProduct>('/products', { method: 'POST', body: JSON.stringify(p) }),
   /** Code scanné absent du catalogue de la caisse : article du serveur, article BreakLine ou fiche proposée. */
   lookupBarcode: (storeId: string, code: string, signal?: AbortSignal) =>
     request<BarcodeLookup>(`/products/lookup?store_id=${encodeURIComponent(storeId)}&barcode=${encodeURIComponent(code)}`, { signal }),

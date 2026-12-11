@@ -4,9 +4,11 @@ import { db } from '../db/db';
 import { normalizeBarcode } from '../lib/barcode.js';
 import { buildProduct, MAX_PRODUCT_NAME, type ProductErrors, type ProductForm } from '../state/newProduct';
 import { matchCategory } from '../state/unknownCode';
-import type { BarcodeLookup, Category, Product } from '../types';
+import type { BarcodeLookup, Category, CreatedProduct, Product } from '../types';
 import { Modal } from './Modal';
-import { useRight } from './rightsContext';
+import { useRight, useRightsValue } from './rightsContext';
+import { quantityLimit } from '../state/rights';
+import { uuidv4 } from '../lib/uuid';
 import { Icon } from './ui';
 
 const LOOKUP_TIMEOUT_MS = 7_000; // le serveur répond en 6 s au plus ; la saisie reste libre pendant ce temps
@@ -15,15 +17,22 @@ const LOOKUP_TIMEOUT_MS = 7_000; // le serveur répond en 6 s au plus ; la saisi
 // vérifie que le code-barres n'est pas déjà pris. L'article est gardé dans le catalogue de la caisse puis ajouté au panier.
 // Avec un code-barres, le serveur est interrogé : article déjà connu (pas de doublon), ou fiche proposée (nom, photo,
 // catégorie) ; relié à BreakLine, l'article peut aussi être proposé en précommande.
-export function NewProductModal({ storeId, categories, initialBarcode = '', online = true, onCreated, onClose }: {
+// Stock de départ (0.19) : avec le droit d'arrivage, la quantité rangée en rayon est enregistrée avec l'article (un
+// arrivage « à rattacher » pour le responsable), sans passer ensuite par le bouton « Arrivage ».
+export function NewProductModal({ storeId, categories, initialBarcode = '', online = true, withQuantity = true, onCreated, onClose }: {
   storeId: string;
   categories: Category[];
   initialBarcode?: string;
   online?: boolean;
-  onCreated: (product: Product) => void;
+  withQuantity?: boolean; // false depuis l'arrivage : la quantité se tape dans sa liste
+  onCreated: (product: CreatedProduct) => void;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<ProductForm>({ name: '', price: '', barcode: initialBarcode, categoryId: '', unit: 'unit' });
+  const [form, setForm] = useState<ProductForm>({ name: '', price: '', barcode: initialBarcode, categoryId: '', unit: 'unit', quantity: '' });
+  const { rights } = useRightsValue();
+  const receptionRight = useRight('stock.reception');
+  const canReceive = withQuantity && receptionRight.visible;
+  const receptionId = useRef(uuidv4()); // gardé pour un nouvel essai : l'arrivage n'est jamais compté deux fois
   const [errors, setErrors] = useState<ProductErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -91,6 +100,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
     const result = buildProduct(form, storeId, {
       imageUrl: photo && useImage ? photo : null,
       ...(breaklineEnabled ? { online: canPublish && publish } : {}),
+      ...(canReceive ? { reception: { id: receptionId.current, limit: quantityLimit(rights, 'stock.reception') } } : {}),
     });
     if (!result.ok) return setErrors(result.errors);
     setSaving(true);
@@ -144,6 +154,16 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
           </span>
           {errors.price && <span className="field-error">{errors.price}</span>}
         </label>
+        {canReceive && (
+          <label>
+            <span>Quantité reçue maintenant <small>facultatif : {form.unit === 'kg' ? 'le poids rangé, en kg' : 'le nombre de pièces rangées en rayon'}</small></span>
+            <input inputMode="decimal" autoComplete="off" placeholder={form.unit === 'kg' ? 'Ex. : 2,5' : 'Ex. : 24'} value={form.quantity ?? ''}
+              aria-invalid={!!errors.quantity} onChange={(e) => set('quantity', e.target.value)} />
+            {errors.quantity
+              ? <span className="field-error">{errors.quantity}</span>
+              : <small>Devient le stock de l’article (un arrivage à rattacher par le responsable). Vide : l’article arrive plus tard.</small>}
+          </label>
+        )}
         <label>
           <span>Code-barres <small>facultatif : scannez l’article</small></span>
           <input inputMode="text" data-scan="code" autoComplete="off" value={form.barcode} aria-invalid={!!errors.barcode}

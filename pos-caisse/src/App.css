@@ -645,3 +645,4 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .state.off { background:var(--line-soft); color:var(--muted); }
 .my-rights-footer { display:flex; justify-content:space-between; gap:12px; padding:14px 22px 20px; }
 .held-button .right-mark { width:18px; height:18px; margin-right:-4px; }
+.banner.notice.ok { border-bottom-color:var(--ok-line); background:var(--ok-soft); color:var(--ok-strong); }

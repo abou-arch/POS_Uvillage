@@ -16,6 +16,12 @@ Changements par version :
     `deny`, l'action n'est pas proposée. Une limite `max_amount` (retour, annulation, sortie, clôture, crédit, règlement)
     demande le PIN au-delà, comme le serveur le contrôle.
   - §3 : `POST /api/products` : `is_online` est ignoré sans la permission `catalog.online`.
+  - §3 : `reception` (facultatif) dans `POST /api/products` : `{ "id": UUID, "quantity": 24 }`, stock de départ rangé en
+    rayon. L'article et un arrivage « à rattacher » (comme `POST /api/receptions`) sont enregistrés ensemble, ou rien ;
+    réponse avec `stock` et `reception: { id, number }`. Demande la permission `stock.reception` (`403` sinon) ; même
+    arrivage renvoyé : `409 DUPLICATE`.
+  - §3 : limite `max_quantity` de `stock.reception` : une ligne au-delà est refusée (`403 LIMIT_EXCEEDED`, avec
+    `line_index`) ; la caisse le dit avant d'envoyer.
 - **0.18 (proposé le 11 décembre 2026)** : permissions configurables. Ajouts seulement : rien n'est retiré ni
   changé, une caisse ou un back-office plus ancien continue de fonctionner en ignorant les nouveaux champs.
   - §2 : `permissions` dans la réponse de `POST /api/auth/login` (code → `{ level, limits }`), et
@@ -290,6 +296,10 @@ Article absent du catalogue, créé depuis la caisse (caissier compris). En lign
 - `barcode` (0.10) : EAN-8, UPC-A, EAN-13 ou GTIN-14 avec la bonne clé de contrôle, ou QR code / code maison (3 à 128
   caractères imprimables, sans espace) ; sinon `400 INVALID_BARCODE` (« Code-barres mal lu… »).
 - `image_url` (0.10, facultatif) : photo en `https`, par exemple celle proposée par `GET /api/products/lookup`.
+- `reception` (0.19, facultatif) : `{ "id": "<UUID>", "quantity": 24 }` : quantité reçue tout de suite (stock de départ).
+  Article et arrivage « à rattacher » sont enregistrés ensemble (le responsable le rattache à la facture au back-office) ;
+  réponse avec `stock` à cette quantité et `reception: { id, number }`. Mêmes contrôles qu'un arrivage (§3, `POST
+  /api/receptions`) ; sans la permission `stock.reception`, `403` et rien n'est créé.
 - `is_online` (0.10, facultatif, vrai par défaut) : serveur relié à BreakLine, l'article y est aussi proposé en
   précommande. Sans effet pour un article `kg` (jamais envoyé) ou sans connexion BreakLine.
 

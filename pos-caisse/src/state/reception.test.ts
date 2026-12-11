@@ -52,4 +52,10 @@ describe('arrivage saisi à la caisse', () => {
     });
     expect(receptionSummary(lines)).toEqual({ articles: 2, pieces: 24, kg: 1.25 });
   });
+  it('limite de quantité donnée par l’administrateur (stock.reception, max_quantity) : refusée au-delà', () => {
+    const line = (text: string) => [{ product_id: 'p_1', code: 'IT1', name: 'PAIN', unit: 'unit' as const, text }];
+    expect(receptionError(line('50'), 50)).toBeNull();
+    expect(receptionError(line('51'), 50)).toBe('PAIN : 50 au plus pour vous ; au-delà, un responsable saisit l’arrivage');
+    expect(receptionError(line('51'))).toBeNull();
+  });
 });

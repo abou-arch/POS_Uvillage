@@ -22,6 +22,7 @@ import {
   buildMovementReceipt, buildPaymentReceipt, buildReceipt, buildRefundReceipt, type ReceiptData, type RefundReceiptData,
 } from '../lib/receipt';
 import { formatMad, saleTotals } from '../lib/totals.js';
+import { formatQuantity } from '../lib/units';
 import { METHOD_LABELS } from '../state/payment';
 import { uuidv4 } from '../lib/uuid';
 import { actionStockError, cartReducer, cartStockError, emptyCart, pickupError, type CartAction } from '../state/cart';
@@ -39,7 +40,7 @@ import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
 import { usePrint } from '../state/usePrint';
 import type { SyncState } from '../sync/useSync';
-import type { Approver, CashCountLine, CashMovementType, Payment, Product, Sale, Session } from '../types';
+import type { Approver, CashCountLine, CashMovementType, CreatedProduct, Payment, Product, Sale, Session } from '../types';
 import { ApprovalModal } from './ApprovalModal';
 import { CancelSaleModal } from './CancelSaleModal';
 import { CustomerPaymentModal, type PaymentChoice } from './CustomerPaymentModal';
@@ -131,6 +132,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
+  const [productDone, setProductDone] = useState<CreatedProduct | null>(null); // article créé : stock de départ annoncé
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
   const role = rights;
@@ -616,6 +618,16 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <button type="button" className="link" onClick={() => setCancelDone(null)}>Fermer</button>
         </p>
       )}
+      {productDone && (
+        <p className="banner notice ok" role="status">
+          <Icon name="check" size={18} />
+          Article {productDone.name} créé ({productDone.code})
+          {productDone.reception
+            ? ` avec ${formatQuantity(productDone.stock, productDone.unit)} en stock : arrivage ${productDone.reception.number}, que le responsable rattachera à la facture.`
+            : reception.visible ? ' sans stock : faites un « Arrivage » quand il est livré.' : ' sans stock : un responsable saisira son arrivage.'}
+          <button type="button" className="link" onClick={() => setProductDone(null)}>Fermer</button>
+        </p>
+      )}
       {paymentDone && (
         <p className="banner notice" role="status">
           <Icon name="check" size={18} />
@@ -659,13 +671,13 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           onClose={() => { setReservedAsk(null); document.getElementById('scan')?.focus(); }} />
       )}
       {receiving && (
-        <ReceptionModal storeId={session.storeId} products={products.value} barcodeRules={barcodeRules}
+        <ReceptionModal storeId={session.storeId} products={products.value} categories={categories} barcodeRules={barcodeRules}
           online={sync.connection !== 'offline'} onSaved={() => sync.sync(true)} onClose={() => setReceiving(false)} />
       )}
       {creatingProduct && (
         <NewProductModal storeId={session.storeId} categories={categories} initialBarcode={creatingProduct.barcode}
           online={sync.connection !== 'offline'}
-          onCreated={(product) => { setCreatingProduct(null); pick(product); document.getElementById('scan')?.focus(); }}
+          onCreated={(product) => { setCreatingProduct(null); setProductDone(product); pick(product); document.getElementById('scan')?.focus(); }}
           onClose={() => { setCreatingProduct(null); document.getElementById('scan')?.focus(); }} />
       )}
       {weighing && (

@@ -342,3 +342,6 @@ export interface Reception {
   lines_count: number;
   lines?: ReceptionLineSaved[];
 }
+
+/** Réponse de POST /api/products (0.9) ; `reception` (0.19) : l'arrivage du stock de départ, s'il y en a un. */
+export type CreatedProduct = Product & { reception?: { id: string; number: string } };

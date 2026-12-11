@@ -31,4 +31,21 @@ describe('nouvel article créé à la caisse (contrat 0.9)', () => {
     const kg = buildProduct(form({ name: 'Olives', price: '25', unit: 'kg' }), 'st_1', { online: true });
     expect(kg.ok && kg.product.is_online).toBe(true); // au poids : commandable en ligne aussi
   });
+  it('stock de départ (0.19) : un arrivage avec l’article, contrôlé comme un arrivage ; ignoré sans le droit', () => {
+    const reception = { id: 'r-1', limit: null };
+    const r = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '24' }), 'st_1', { reception });
+    expect(r.ok && r.product.reception).toEqual({ id: 'r-1', quantity: 24 });
+    const kg = buildProduct(form({ name: 'Olives', price: '25', unit: 'kg', quantity: '2,5' }), 'st_1', { reception });
+    expect(kg.ok && kg.product.reception).toEqual({ id: 'r-1', quantity: 2.5 });
+    const half = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '1,5' }), 'st_1', { reception });
+    expect(half.ok ? null : half.errors.quantity).toBe('Nombre de pièces entier attendu.');
+    const huge = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '5000' }), 'st_1', { reception });
+    expect(huge.ok ? null : huge.errors.quantity).toMatch(/1000 au plus/);
+    const limited = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '60' }), 'st_1', { reception: { id: 'r-1', limit: 50 } });
+    expect(limited.ok ? null : limited.errors.quantity).toMatch(/50 au plus pour vous/);
+    const empty = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '  ' }), 'st_1', { reception });
+    expect(empty.ok && empty.product.reception).toBeUndefined();
+    const noRight = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '24' }), 'st_1');
+    expect(noRight.ok && noRight.product.reception).toBeUndefined();
+  });
 });

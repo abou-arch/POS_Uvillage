@@ -14,6 +14,7 @@ import {
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
+import { createReception, receptionDetail } from './receptions.js';
 import { receptionPosRoutes } from './receptions.js';
 import { newId } from './common.js';
 import {
@@ -97,7 +98,15 @@ export function posRoutes(db) {
     const fields = productFields(db, { ...b, code: b.code || nextProductCode(db),
       ...(isAllowed(can(db, req.user, 'catalog.cost', { storeId }).level) ? {} : { cost_price: null }) });
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
+    // Quantité reçue dès la création (0.19) : un arrivage « à rattacher », enregistré avec l'article, ou rien du tout.
+    const reception = b.reception ?? null;
+    if (reception !== null) {
+      if (typeof reception !== 'object' || !isUuid(reception.id)) fail(400, 'INVALID_DATA', 'reception : { id (UUID), quantity }');
+      if (receptionDetail(db, reception.id)) fail(409, 'DUPLICATE', 'Arrivage déjà enregistré');
+      requireCan(db, req, 'stock.reception', { storeId, message: 'Saisie d’arrivage non autorisée : créez l’article sans quantité' });
+    }
     const id = newId('p');
+    let receptionNumber = null;
     tx(db, () => {
       run(db, `INSERT INTO products (id, code, barcode, name, name_ar, category_id, brand_id, price_ttc, cost_price, tva_rate, unit, image_url,
         stock_alert, expiry_date, active, stock_tracked, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -106,8 +115,14 @@ export function posRoutes(db) {
       // Envoyé à BreakLine si la connexion est en marche, et seulement avec la permission catalog.online (sinon ignoré).
       productCreated(db, id, { online: b.is_online !== false && isAllowed(can(db, req.user, 'catalog.online', { storeId }).level) });
       flagForReview(db, req.user, 'catalog.create', { storeId, ref: `product:${id}`, summary: `Article créé à la caisse : ${fields.name} (${dh(fields.price_ttc)})` });
+      if (reception) {
+        receptionNumber = createReception(db, req, { id: reception.id, storeId, lines: [{ product_id: id, quantity: reception.quantity }],
+          note: 'Stock de départ, saisi à la création de l’article' });
+      }
     });
-    res.status(201).json(publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock: 0 }));
+    const stock = reception ? toMilli(reception.quantity) : 0; // en millièmes, comme la table stock
+    res.status(201).json({ ...publicProduct({ ...get(db, 'SELECT * FROM products WHERE id = ?', id), stock }),
+      ...(reception ? { reception: { id: reception.id, number: receptionNumber } } : {}) });
   });
 
   // Code scanné inconnu de la caisse (contrat 0.10) : l'article actif qui le porte (catalogue de la caisse en retard),

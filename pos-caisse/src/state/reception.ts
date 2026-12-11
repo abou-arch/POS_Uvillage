@@ -52,15 +52,26 @@ export function cannotReceive(p: Product): string | null {
   return null;
 }
 
-/** Problème de la liste, ou null : vide, trop longue, quantité illisible, non entière pour une pièce ou aberrante. */
-export function receptionError(lines: ReceptionLine[]): string | null {
+/**
+ * Quantité reçue d'un article, ou null si elle passe : illisible, non entière pour une pièce, aberrante, ou au-delà de
+ * la limite donnée par l'administrateur (permission stock.reception, max_quantity ; même contrôle que le serveur).
+ */
+export function receivedQuantityError(name: string, unit: Unit, text: string, limit: number | null = null): string | null {
+  const q = parseQuantity(text);
+  if (q === null) return `${name} : quantité invalide`;
+  if (unit === 'unit' && !Number.isInteger(q)) return `${name} : nombre de pièces entier attendu`;
+  if (q > MAX_RECEPTION_QUANTITY) return `${name} : ${MAX_RECEPTION_QUANTITY} au plus (vérifiez la quantité)`;
+  if (limit !== null && q > limit) return `${name} : ${limit} au plus pour vous ; au-delà, un responsable saisit l’arrivage`;
+  return null;
+}
+
+/** Problème de la liste, ou null : vide, trop longue, ou une quantité refusée (voir receivedQuantityError). */
+export function receptionError(lines: ReceptionLine[], limit: number | null = null): string | null {
   if (lines.length === 0) return 'Scannez ou choisissez au moins un article';
   if (lines.length > MAX_RECEPTION_LINES) return `${MAX_RECEPTION_LINES} articles au plus par arrivage`;
   for (const l of lines) {
-    const q = parseQuantity(l.text);
-    if (q === null) return `${l.name} : quantité invalide`;
-    if (l.unit === 'unit' && !Number.isInteger(q)) return `${l.name} : nombre de pièces entier attendu`;
-    if (q > MAX_RECEPTION_QUANTITY) return `${l.name} : ${MAX_RECEPTION_QUANTITY} au plus (vérifiez la quantité)`;
+    const error = receivedQuantityError(l.name, l.unit, l.text, limit);
+    if (error) return error;
   }
   return null;
 }

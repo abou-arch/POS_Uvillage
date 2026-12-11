@@ -1,9 +1,12 @@
 // Nouvel article créé à la caisse (contrat 0.9) : on refuse les saisies aberrantes avant de l'envoyer à l'API.
 import { normalizeBarcode } from '../lib/barcode.js';
 import { parseMad } from '../lib/money';
+import { parseQuantity } from '../lib/buildRefund';
 import type { Unit } from '../types';
+import { receivedQuantityError } from './reception';
 
-export interface ProductForm { name: string; price: string; barcode: string; categoryId: string; unit: Unit }
+/** quantity (0.19) : quantité reçue tout de suite (stock de départ), vide = l'article arrive plus tard. */
+export interface ProductForm { name: string; price: string; barcode: string; categoryId: string; unit: Unit; quantity?: string }
 export type ProductErrors = Partial<Record<keyof ProductForm, string>>;
 
 /** Ce que la caisse envoie (POST /api/products) ; le code article (IT…) est donné par l'API. */
@@ -13,10 +16,15 @@ export interface NewProduct {
   image_url?: string | null;
   /** Proposé aussi en précommande sur BreakLine (sans effet si le serveur n'est pas relié à BreakLine). */
   is_online?: boolean;
+  /** Stock de départ (0.19) : un arrivage « à rattacher », enregistré avec l'article. */
+  reception?: { id: string; quantity: number };
 }
 
-/** Choix faits dans la fenêtre en plus du formulaire : photo proposée, mise en ligne sur BreakLine. */
-export interface ProductExtras { imageUrl?: string | null; online?: boolean }
+/**
+ * Choix faits dans la fenêtre en plus du formulaire : photo proposée, mise en ligne sur BreakLine, et l'arrivage du
+ * stock de départ (id généré par la caisse, limite de quantité de la permission stock.reception) si le droit est donné.
+ */
+export interface ProductExtras { imageUrl?: string | null; online?: boolean; reception?: { id: string; limit: number | null } }
 
 export const MAX_PRODUCT_NAME = 120;
 export const MAX_PRICE = 10_000_00; // 10 000 DH : au-delà, c'est une erreur de frappe dans une supérette
@@ -40,6 +48,13 @@ export function buildProduct(
   const scanned = normalizeBarcode(form.barcode);
   if (!scanned.ok) errors.barcode = scanned.error;
 
+  // Stock de départ : seulement si le droit d'arrivage est donné ; mêmes contrôles qu'un arrivage.
+  const quantityText = (form.quantity ?? '').trim();
+  if (quantityText && extras.reception) {
+    const error = receivedQuantityError('Quantité', form.unit, quantityText, extras.reception.limit);
+    if (error) errors.quantity = `${error.replace(/^Quantité : /, '')}.`.replace(/^./, (c) => c.toUpperCase());
+  }
+
   if (Object.keys(errors).length > 0 || price === null || !scanned.ok) return { ok: false, errors };
   const product: NewProduct = {
     store_id: storeId, name, price_ttc: price, barcode: scanned.code, category_id: form.categoryId || null, unit: form.unit, tva_rate: NEW_PRODUCT_TVA,
@@ -47,5 +62,6 @@ export function buildProduct(
   if (extras.imageUrl) product.image_url = extras.imageUrl;
   // Article au poids compris : il reste commandable en ligne, le prix final est fixé à la pesée (décision du 9/12/2026).
   if (extras.online !== undefined) product.is_online = extras.online;
+  if (quantityText && extras.reception) product.reception = { id: extras.reception.id, quantity: parseQuantity(quantityText) as number };
   return { ok: true, product };
 }

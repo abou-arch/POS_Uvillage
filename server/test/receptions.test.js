@@ -163,3 +163,49 @@ describe('arrivage saisi par un caissier', () => {
     assert.equal(done.total, 2);
   });
 });
+
+describe('stock de départ saisi à la création de l’article (0.19)', () => {
+  let admin;
+  before(async () => { admin = await srv.login('admin'); });
+  const create = (who, extra = {}) => who.post('/products', {
+    store_id: 'st_2', name: `Biscuit ${randomUUID().slice(0, 6)}`, price_ttc: 500, tva_rate: 0, unit: 'unit', ...extra,
+  });
+
+  test('article et arrivage enregistrés ensemble : stock à jour, arrivage « à rattacher » au back-office', async () => {
+    const receptionId = randomUUID();
+    const res = await create(cashier, { reception: { id: receptionId, quantity: 24 } });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.stock, 24);
+    assert.match(res.body.reception.number, /^ARR-\d{6}$/);
+    assert.equal(stockOf(res.body.id), 24000);
+    const open = (await manager.get('/admin/receptions')).body.rows.find((r) => r.id === receptionId);
+    assert.equal(open.status, 'open');
+    assert.equal(open.note, 'Stock de départ, saisi à la création de l’article');
+    // Le même arrivage renvoyé : refusé, rien n'est compté deux fois.
+    assert.equal((await create(cashier, { reception: { id: receptionId, quantity: 24 } })).status, 409);
+  });
+
+  test('refusé ou quantité invalide : ni article ni stock', async () => {
+    const count = () => srv.db.prepare('SELECT COUNT(*) AS n FROM products').get().n;
+    const before = count();
+    assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: 1.5 } })).status, 400);
+    assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: MAX_RECEPTION_QUANTITY + 1 } })).status, 400);
+    assert.equal((await create(cashier, { reception: { id: 'pas-un-uuid', quantity: 2 } })).status, 400);
+    await admin.put('/admin/users/u_2/permissions', { exceptions: [{ code: 'stock.reception', level: 'deny' }] });
+    assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: 2 } })).status, 403);
+    assert.equal(count(), before);
+    assert.equal((await create(cashier)).status, 201); // sans quantité : toujours possible
+    await admin.put('/admin/users/u_2/permissions', { exceptions: [] });
+  });
+
+  test('limite de quantité de la permission : au-delà, refusé (arrivage comme création)', async () => {
+    await admin.put('/admin/users/u_2/permissions', { exceptions: [{ code: 'stock.reception', level: 'allow', limits: { max_quantity: 50 } }] });
+    const big = await create(cashier, { reception: { id: randomUUID(), quantity: 60 } });
+    assert.equal(big.status, 403);
+    assert.equal(big.body.error.code, 'LIMIT_EXCEEDED');
+    const reception = (quantity) => cashier.post('/receptions', { id: randomUUID(), store_id: 'st_2', lines: [{ product_id: 'p_1', quantity }] });
+    assert.equal((await reception(60)).status, 403);
+    assert.equal((await reception(50)).status, 201);
+    await admin.put('/admin/users/u_2/permissions', { exceptions: [] });
+  });
+});

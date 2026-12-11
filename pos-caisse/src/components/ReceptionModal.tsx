@@ -9,8 +9,12 @@ import {
   addProduct, cannotReceive, receptionBody, receptionError, receptionSummary, removeLine, setQuantityText, type ReceptionLine,
 } from '../state/reception';
 import { attachCandidates } from '../state/unknownCode';
-import type { BarcodeRule, Product, Reception } from '../types';
+import type { BarcodeRule, Category, Product, Reception } from '../types';
 import { Modal } from './Modal';
+import { NewProductModal } from './NewProductModal';
+import { useRight, useRightsValue } from './rightsContext';
+import { quantityLimit } from '../state/rights';
+import { scannedCode } from '../lib/gridSearch';
 import { Icon } from './ui';
 
 const MAX_TEXT_LENGTH = 100;
@@ -18,9 +22,10 @@ const MAX_TEXT_LENGTH = 100;
 // Arrivage d'un fournisseur en l'absence du responsable du stock (contrat 0.14) : le caissier scanne ce qu'il range,
 // le stock monte tout de suite à la caisse et sur BreakLine. Un responsable le rattache ensuite à la facture au
 // back-office. En ligne seulement : c'est le serveur qui compte le stock et le transmet à BreakLine.
-export function ReceptionModal({ storeId, products, barcodeRules, online, onSaved, onClose }: {
+export function ReceptionModal({ storeId, products, categories, barcodeRules, online, onSaved, onClose }: {
   storeId: string;
   products: Product[];
+  categories: Category[];
   barcodeRules: BarcodeRule[];
   online: boolean;
   onSaved: () => void;
@@ -36,6 +41,12 @@ export function ReceptionModal({ storeId, products, barcodeRules, online, onSave
   const [recent, setRecent] = useState<Reception[] | null>(null);
   // Un id par arrivage, gardé tant qu'il n'est pas enregistré : un renvoi après une coupure ne compte pas deux fois.
   const id = useRef(uuidv4());
+  // Code inconnu (0.19) : l'article se crée ici même, puis s'ajoute à la liste ; la quantité se tape dans la liste.
+  const [unknownCode, setUnknownCode] = useState<string | null>(null);
+  const [creating, setCreating] = useState<string | null>(null);
+  const canCreate = useRight('catalog.create').visible;
+  const { rights } = useRightsValue();
+  const limit = quantityLimit(rights, 'stock.reception');
   const searchRef = useRef<HTMLInputElement>(null);
 
   const matches = useMemo(() => (query.trim().length >= 2 ? attachCandidates(products, query).slice(0, 6) : []), [products, query]);
@@ -63,12 +74,17 @@ export function ReceptionModal({ storeId, products, barcodeRules, online, onSave
     e.preventDefault();
     const found = lookupScan(query, products, barcodeRules);
     if (!found) return;
-    if (found.kind === 'error') { setScanError(`${found.message}. Un article nouveau se crée d’abord (bouton « Nouvel article »).`); return; }
+    if (found.kind === 'error') {
+      setScanError(canCreate ? `${found.message} : créez-le, il s’ajoute à l’arrivage.` : `${found.message} : un responsable doit d’abord le créer.`);
+      setUnknownCode(canCreate ? (scannedCode(query) ?? '') : null); // nom tapé : article créé sans code-barres
+      return;
+    }
+    setUnknownCode(null);
     add(found.product, found.kind === 'weighed' ? found.quantity : undefined);
   }
 
   async function save() {
-    const error = receptionError(lines);
+    const error = receptionError(lines, limit);
     if (error) { setFailure(error); return; }
     setSaving(true);
     setFailure(null);
@@ -101,10 +117,18 @@ export function ReceptionModal({ storeId, products, barcodeRules, online, onSave
         <label>
           <span>Code-barres, code ou nom de l’article</span>
           <input ref={searchRef} data-autofocus data-scan="search" autoComplete="off" value={query} placeholder="Scannez ou tapez"
-            onChange={(e) => { setQuery(e.target.value); setScanError(null); }} />
+            onChange={(e) => { setQuery(e.target.value); setScanError(null); setUnknownCode(null); }} />
         </label>
       </form>
       {scanError && <p className="field-error" role="alert">{scanError}</p>}
+      {unknownCode !== null && (
+        <div className="scan-unknown">
+          <button type="button" className="btn primary" onClick={() => setCreating(unknownCode)}>
+            <Icon name="plus" size={16} />Créer l’article{unknownCode ? ` ${unknownCode}` : ''}
+          </button>
+        </div>
+      )}
+      {limit !== null && <p className="muted small">Votre limite : {limit} par article et par arrivage ; au-delà, un responsable le saisit.</p>}
       {matches.length > 0 && (
         <div className="choices reception-matches">
           {matches.map((p) => (
@@ -170,6 +194,11 @@ export function ReceptionModal({ storeId, products, barcodeRules, online, onSave
             ))}
           </ul>
         </details>
+      )}
+      {creating !== null && (
+        <NewProductModal storeId={storeId} categories={categories} initialBarcode={creating} online={online} withQuantity={false}
+          onCreated={(product) => { setCreating(null); setUnknownCode(null); setScanError(null); add(product); }}
+          onClose={() => { setCreating(null); searchRef.current?.focus(); }} />
       )}
     </Modal>
   );
