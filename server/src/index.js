@@ -9,12 +9,14 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { serveApps } from './apps.js';
+import { backupDb } from './backup.js';
 import { startBreakline } from './breakline.js';
 import { openDb } from './db.js';
 import { startPopularity } from './popularity.js';
 import { timezoneOf } from './reports.js';
 import { passwordProblem } from './security.js';
 import { isEmpty, seedAdmin, seedDemo } from './seed.js';
+import { fillStockOnce } from './stockFillOnce.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -24,7 +26,8 @@ const dbPath = resolve(root, env.DB_PATH ?? 'data/pos.db');
 mkdirSync(dirname(dbPath), { recursive: true });
 const db = openDb(dbPath);
 
-if (isEmpty(db)) {
+const freshDb = isEmpty(db);
+if (freshDb) {
   if (args.has('--demo')) {
     await seedDemo(db);
     console.log('Base créée avec les données de démonstration (admin/admin, responsable/responsable, caissier/caissier).');
@@ -48,6 +51,11 @@ if (args.has('--seed-only')) process.exit(0);
 startPopularity(db);
 startBreakline(db);
 
+const backupDir = resolve(root, env.BACKUP_DIR ?? 'data/backups'); // sauvegarde faite avant une remise à zéro
+// Modification ponctuelle (src/stockFillOnce.js) : après BreakLine, pour que les nouveaux stocks lui partent.
+const filled = fillStockOnce(db, { skip: freshDb || args.has('--demo'), backup: () => backupDb(dbPath, backupDir) });
+if (filled) console.log(`Stocks à 0 ou négatifs mis à 1000 : ${filled} (sauvegarde faite avant dans ${backupDir}).`);
+
 const corsOrigins = env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean) : null;
 const port = Number(env.PORT) || 4100;
 const host = env.HOST ?? '127.0.0.1';
@@ -56,7 +64,6 @@ const host = env.HOST ?? '127.0.0.1';
 const publicUrl = env.PUBLIC_URL ?? (env.POS_DOMAIN ? `https://${env.POS_DOMAIN}` : `http://${host}:${port}`);
 const photos = { dir: resolve(dirname(dbPath), 'photos'), publicUrl };
 const trustProxy = env.TRUST_PROXY?.trim() || undefined; // défaut : « loopback » (voir createApp)
-const backupDir = resolve(root, env.BACKUP_DIR ?? 'data/backups'); // sauvegarde faite avant une remise à zéro
 const app = createApp({ db, corsOrigins, tokenTtlHours: Number(env.TOKEN_TTL_HOURS) || undefined, photos, trustProxy, backupDir });
 // Caisse et back-office servis à la même adresse que l'API (tunnel provisoire, Hostinger) : voir src/apps.js.
 const apps = env.SERVE_APPS === '1' || args.has('--apps') ? serveApps(app, resolve(root, '..')) : [];
