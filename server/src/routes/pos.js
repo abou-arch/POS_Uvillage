@@ -6,8 +6,9 @@ import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
 import {
-  approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore,
+  approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
+import { audit, can, isAllowed, requireCan } from '../permissions.js';
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
@@ -89,6 +90,7 @@ export function posRoutes(db) {
     const storeId = String(b.store_id ?? '');
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
+    requireCan(db, req, 'catalog.create', { storeId, message: 'Création d’article non autorisée' });
     const fields = productFields(db, { ...b, code: b.code || nextProductCode(db) });
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');
@@ -141,6 +143,7 @@ export function posRoutes(db) {
     const storeId = String(req.query.store_id ?? '');
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
+    requireCan(db, req, 'breakline.pickup', { storeId, message: 'Retrait des précommandes non autorisé' });
     const code = String(req.params.code ?? '').trim().toUpperCase().replace(/^#/, '');
     if (!ORDER_CODE.test(code)) fail(400, 'INVALID_ORDER_CODE', 'Code de commande invalide (6 caractères)');
     const bridge = currentBreakline();
@@ -206,6 +209,7 @@ export function posRoutes(db) {
     const storeId = String(b.store_id ?? '');
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
+    requireCan(db, req, 'catalog.barcode', { storeId, message: 'Association de code-barres non autorisée' });
     const scanned = normalizeBarcode(b.barcode);
     if (!scanned.ok) fail(400, 'INVALID_BARCODE', scanned.error);
     if (!scanned.code) fail(400, 'INVALID_BARCODE', 'Code-barres obligatoire');
@@ -227,10 +231,9 @@ export function posRoutes(db) {
 
   r.get('/stores/:id/approvers', (req, res) => {
     requireStore(req, req.params.id);
-    const rows = all(db, `SELECT u.id, u.name, u.role, u.pin_hash FROM users u
-      WHERE u.active = 1 AND u.pin_hash IS NOT NULL AND u.role IN ('admin', 'manager')
-      AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM user_stores us WHERE us.user_id = u.id AND us.store_id = ?))
-      ORDER BY u.name`, req.params.id);
+    // Ceux qui ont la permission approval.grant dans ce magasin (admin et responsables du magasin) et un PIN.
+    const rows = all(db, `SELECT u.id, u.name, u.role, u.role_id, u.pin_hash FROM users u
+      WHERE u.active = 1 AND u.pin_hash IS NOT NULL ORDER BY u.name`).filter((u) => canApprove(db, u, req.params.id));
     res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash) })) });
   });
 
@@ -270,8 +273,13 @@ export function posRoutes(db) {
     const known = b.id ? get(db, 'SELECT id, name, phone, matricule, discount_percent FROM customers WHERE id = ?', b.id) : null;
     if (known) return res.status(200).json({ ...known, balance: customerBalance(db, known.id) });
     const customer = customerFields(b);
-    // Client spécial : seul un responsable (le propriétaire) fixe une remise.
-    if (customer.discount_percent !== null && !isResponsible(req.user.role)) fail(403, 'FORBIDDEN', 'Seul un responsable crée un client spécial');
+    requireCan(db, req, 'customer.create', { message: 'Création de client non autorisée' });
+    // Client spécial : seul un responsable (le propriétaire) fixe une remise (permission customer.special).
+    if (customer.discount_percent !== null) {
+      const granted = requireCan(db, req, 'customer.special', { message: 'Seul un responsable crée un client spécial' });
+      const max = granted.limits.max_percent;
+      if (Number.isInteger(max) && customer.discount_percent > max) fail(403, 'FORBIDDEN', `Remise du client : ${max} % au plus`);
+    }
     const id = b.id ?? randomUUID();
     const now = nowIso();
     run(db, 'INSERT INTO customers (id, name, phone, matricule, discount_percent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -425,8 +433,13 @@ export function posRoutes(db) {
     if (!isOptId(approvedBy)) fail(400, 'INVALID_DATA', 'approved_by invalide');
     const row = get(db, 'SELECT * FROM sales WHERE id = ?', req.params.id);
     if (!row || !req.user.store_ids.includes(row.store_id)) fail(404, 'NOT_FOUND', 'Vente introuvable');
-    if (!isResponsible(req.user.role) && (approvedBy === null || approvalWarning(db, approvedBy, row.store_id) !== 0)) {
-      fail(403, 'FORBIDDEN', 'Annulation réservée à un responsable du magasin');
+    // Permission sale.cancel : permis seul, ou avec l'accord (approved_by) d'un responsable du magasin. En ligne
+    // seulement : la caisse demande l'annulation au serveur, qui peut la refuser.
+    const granted = can(db, req.user, 'sale.cancel', { storeId: row.store_id });
+    const approved = granted.level === 'approval' && approvedBy !== null && approvalWarning(db, approvedBy, row.store_id) === 0;
+    if (!isAllowed(granted.level) && !approved) fail(403, 'FORBIDDEN', 'Annulation réservée à un responsable du magasin');
+    if (Number.isInteger(granted.limits.max_amount) && row.total_ttc > granted.limits.max_amount && !approved) {
+      fail(403, 'FORBIDDEN', 'Annulation au-delà de votre plafond : accord d’un responsable nécessaire');
     }
     if (row.status === 'cancelled') return res.json({ id: row.id, status: 'cancelled' });
     if (get(db, 'SELECT 1 AS x FROM refunds WHERE original_sale_id = ?', row.id)) {
@@ -440,6 +453,7 @@ export function posRoutes(db) {
       // Vente annulée : ses lignes hors stock n'ont plus rien à régulariser (le stock est remis).
       run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = 'Vente annulée'
         WHERE sale_id = ? AND resolved_at IS NULL`, nowIso(), req.user.id, row.id);
+      audit(db, { userId: req.user.id, code: 'sale.cancel', storeId: row.store_id, ref: row.id, level: approved ? 'approval' : granted.level });
     });
     res.json({ id: row.id, status: 'cancelled' });
   });

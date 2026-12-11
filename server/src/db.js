@@ -3,6 +3,7 @@
 // Ventes et retours sont gardés tels que la caisse les envoie (colonne doc, JSON, format du contrat §5 et §10), avec
 // à côté les colonnes qui servent aux recherches et aux rapports.
 import { DatabaseSync } from 'node:sqlite';
+import { migratePermissions } from './permissions.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS stores (
@@ -412,6 +413,8 @@ function migrate(db) {
     console.warn(`Codes-barres en double (${dup.length}) : l'unicité n'est pas encore garantie. À corriger :\n`
       + dup.slice(0, 20).map((d) => `  ${d.barcode} : ${d.codes}`).join('\n'));
   }
+  // Permissions configurables (rôles, exceptions par personne, trace) : src/permissions.js.
+  migratePermissions(db);
 }
 
 /** Exécute fn dans une transaction : tout ou rien. */

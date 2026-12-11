@@ -5,6 +5,7 @@ import express from 'express';
 import { ensureSchema } from './breakline.js';
 import { publicStore, storeIdsOf } from './core.js';
 import { all, get, nowIso, run } from './db.js';
+import { permissionsOf, storeOverrides } from './permissions.js';
 import { adminRoutes } from './routes/admin.js';
 import { photoRoutes } from './routes/photos.js';
 import { posRoutes } from './routes/pos.js';
@@ -132,10 +133,13 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
       tokenHash(token), user.id, nowIso(), nowIso(new Date(Date.now() + tokenTtlHours * 3_600_000)));
     const storeIds = storeIdsOf(db, user);
     const stores = storeIds.length ? all(db, `SELECT * FROM stores WHERE id IN (${storeIds.map(() => '?').join(',')}) ORDER BY name`, ...storeIds) : [];
+    // Permissions (proposition 0.18) : ajoutées à la réponse, rien n'est retiré ; une caisse ancienne les ignore.
+    const permissions = permissionsOf(db, user);
     res.json({
       token,
       user: { id: user.id, name: user.name, role: user.role },
-      stores: stores.map((s) => publicStore(db, s)),
+      stores: stores.map((s) => ({ ...publicStore(db, s), permission_overrides: storeOverrides(db, user, s.id, permissions) })),
+      permissions,
     });
   });
 
@@ -146,7 +150,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   app.use('/api', (req, _res, next) => {
     const header = req.headers.authorization ?? '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const row = token ? get(db, `SELECT u.id, u.name, u.role, u.username FROM auth_tokens t JOIN users u ON u.id = t.user_id
+    const row = token ? get(db, `SELECT u.id, u.name, u.role, u.role_id, u.username FROM auth_tokens t JOIN users u ON u.id = t.user_id
       WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1`, tokenHash(token), nowIso()) : null;
     if (!row) fail(401, 'UNAUTHENTICATED', 'Connexion requise');
     req.user = { ...row, store_ids: storeIdsOf(db, row), token_hash: tokenHash(token) };

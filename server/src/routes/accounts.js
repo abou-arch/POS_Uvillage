@@ -7,6 +7,7 @@ import { all, get, nowIso, run, tx } from '../db.js';
 import { hashPassword, passwordProblem, resetCode, tokenHash, verifyPassword } from '../security.js';
 import { clean, fail } from '../validate.js';
 import { newId } from './common.js';
+import { allows, requireCan } from '../permissions.js';
 
 export const USERNAME = /^[A-Za-z0-9._-]{3,40}$/;
 export const RESET_MINUTES = 15;
@@ -100,8 +101,8 @@ export function accountRoutes(db) {
 }
 
 /**
- * Back-office : demandes à approuver ou refuser, codes de réinitialisation. Un administrateur gère tout le monde ;
- * un responsable donne un code aux caissiers de ses magasins seulement.
+ * Back-office : demandes à approuver ou refuser, codes de réinitialisation. Un administrateur (backoffice.users) gère
+ * tout le monde ; avec backoffice.reset_code (responsable), on donne un code aux caissiers de ses magasins seulement.
  */
 export function adminAccountRoutes(r, db, { adminOnly, userRow }) {
   r.post('/users/:id/approve', (req, res) => {
@@ -132,9 +133,11 @@ export function adminAccountRoutes(r, db, { adminOnly, userRow }) {
   r.post('/users/:id/reset-code', (req, res) => {
     const u = get(db, 'SELECT * FROM users WHERE id = ? AND active = 1 AND pending = 0', req.params.id);
     if (!u) fail(404, 'NOT_FOUND', 'Compte introuvable ou désactivé');
-    if (req.user.role !== 'admin') {
+    if (!allows(db, req.user, 'backoffice.users')) {
+      const message = 'Un responsable donne un code aux caissiers de ses magasins seulement';
+      requireCan(db, req, 'backoffice.reset_code', { message });
       const shared = all(db, 'SELECT store_id FROM user_stores WHERE user_id = ?', u.id).some((s) => req.user.store_ids.includes(s.store_id));
-      if (u.role !== 'cashier' || !shared) fail(403, 'FORBIDDEN', 'Un responsable donne un code aux caissiers de ses magasins seulement');
+      if (u.role !== 'cashier' || !shared) fail(403, 'FORBIDDEN', message);
     }
     const code = resetCode();
     const expires = nowIso(new Date(Date.now() + RESET_MINUTES * 60_000));

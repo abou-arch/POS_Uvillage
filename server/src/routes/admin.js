@@ -1,11 +1,13 @@
-// Routes du back-office (/api/admin/*, contrat §12 proposé). Réservées aux responsables :
-// - admin : tout, dans tous les magasins ; seul à gérer utilisateurs, magasins et réglages ;
+// Routes du back-office (/api/admin/*, contrat §12 proposé). Ouvertes selon les permissions (src/permissions.js) :
+// backoffice.access pour entrer, puis une permission par partie (backoffice.stock, backoffice.sales…) et par action
+// (catalog.edit, stock.adjust…). Rôles système, comme avant :
+// - admin : tout, dans tous les magasins ; seul à gérer utilisateurs, permissions, magasins et réglages ;
 // - manager : ses magasins (ventes, stock, sessions, clients) et le catalogue commun.
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline } from '../breakline.js';
-import { customerBalance, isResponsible, moveStock, nextInternalBarcode, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
+import { customerBalance, moveStock, nextInternalBarcode, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
 import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
@@ -22,21 +24,35 @@ import { breaklineContribution } from '../breaklineReport.js';
 import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
+import { permissionRoutes } from './permissions.js';
+import { allows, permissionsOf, requireCan, requirePermission } from '../permissions.js';
 
 const bool = (v) => v === true || v === 1;
 /** Au-delà, un élément « à régulariser » est en retard et s'affiche en haut de chaque page du back-office. */
 export const OVERDUE_HOURS = 48;
 
-const adminOnly = (req) => { if (req.user.role !== 'admin') fail(403, 'FORBIDDEN', 'Réservé à l’administrateur'); };
+const ADMIN_ONLY = 'Réservé à l’administrateur';
+
+/** Parties du back-office et la permission qui les ouvre (en plus de backoffice.access). */
+const SECTIONS = [
+  ['backoffice.reports', ['/dashboard', '/reports']],
+  ['backoffice.stock', ['/stock-moves', '/receptions', '/out-of-stock']],
+  ['stock.inventory', ['/inventories']],
+  ['backoffice.sales', ['/sales', '/refunds', '/cash-sessions']],
+  ['backoffice.customers', ['/customers']],
+  ['backoffice.purchases', ['/suppliers', '/purchases', '/expenses']],
+  ['backoffice.breakline', ['/breakline']],
+  ['backoffice.test_reset', ['/test-reset'], ADMIN_ONLY],
+];
 const tvaRates = (db) => getSetting(db, 'tva_rates', DEFAULT_TVA_RATES);
 
 export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = null } = {}) {
   const r = Router();
 
-  r.use((req, _res, next) => {
-    if (!isResponsible(req.user.role)) fail(403, 'FORBIDDEN', 'Back-office réservé aux responsables');
-    next();
-  });
+  r.use(requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }));
+  for (const [code, paths, message = 'Partie du back-office non autorisée'] of SECTIONS) r.use(paths, requirePermission(db, code, { message }));
+  const can = (req, code, opts = {}) => requireCan(db, req, code, { message: 'Action non autorisée', ...opts });
+  const adminOnly = (code) => (req) => requireCan(db, req, code, { message: ADMIN_ONLY });
 
   // --- Session du back-office ----------------------------------------------------------------------------------
 
@@ -44,6 +60,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json({
       user: { id: req.user.id, name: req.user.name, role: req.user.role, username: req.user.username },
       stores: storeList(db, req.user.store_ids),
+      permissions: permissionsOf(db, req.user), // proposition 0.18 : code → { level, limits }
       settings: { tva_rates: tvaRates(db), timezone: timezoneOf(db) },
     });
   });
@@ -160,6 +177,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.post('/products', (req, res) => {
+    can(req, 'catalog.create');
     const b = req.body ?? {};
     const fields = productFields(db, b);
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
@@ -176,8 +194,10 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/products/:id', (req, res) => {
+    can(req, 'catalog.edit');
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
+    if (req.body?.price_ttc !== undefined && req.body.price_ttc !== current.price_ttc) can(req, 'catalog.price');
     if (current.source && currentBreakline()?.mode !== 'mirror') {
       // Article géré par BreakLine : la synchro écraserait la modification (le code-barres reste modifiable ici).
       const b = req.body ?? {};
@@ -208,6 +228,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   // Promotion d'un article (contrat 0.17) : prix promo en centimes (sous le prix), début et fin facultatifs. null : arrêtée.
   // Datée : BreakLine la reprend si elle est plus récente que la sienne, et inversement.
   r.put('/products/:id/promo', (req, res) => {
+    can(req, 'catalog.price');
     const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
     if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
     const b = req.body ?? {};
@@ -235,6 +256,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif, passage au kg. Tout ou rien.
   r.post('/products/bulk', (req, res) => {
+    can(req, 'catalog.edit');
     const b = req.body ?? {};
     const ids = Array.isArray(b.ids) ? [...new Set(b.ids)] : [];
     if (ids.length === 0 || ids.length > 5000 || !ids.every(isId)) fail(400, 'INVALID_DATA', 'Choisissez au moins un article');
@@ -297,6 +319,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
       res.json(all(db, `SELECT t.*, (SELECT COUNT(*) FROM products p WHERE p.${column} = t.id) AS product_count FROM ${table} t ORDER BY t.name`));
     });
     r.post(`/${path}`, (req, res) => {
+      can(req, 'catalog.edit');
       const f = fieldsOf(req.body ?? {});
       const id = newId(prefix);
       if (withAr) run(db, 'INSERT INTO categories (id, name, name_ar) VALUES (?, ?, ?)', id, f.name, f.name_ar);
@@ -304,6 +327,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
       res.status(201).json(get(db, `SELECT * FROM ${table} WHERE id = ?`, id));
     });
     r.put(`/${path}/:id`, (req, res) => {
+      can(req, 'catalog.edit');
       if (!get(db, `SELECT id FROM ${table} WHERE id = ?`, req.params.id)) fail(404, 'NOT_FOUND', `${label} introuvable`);
       const f = fieldsOf(req.body ?? {});
       tx(db, () => {
@@ -313,6 +337,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
       res.json(get(db, `SELECT * FROM ${table} WHERE id = ?`, req.params.id));
     });
     r.delete(`/${path}/:id`, (req, res) => {
+      can(req, 'catalog.edit');
       const column = table === 'categories' ? 'category_id' : 'brand_id';
       if (get(db, `SELECT 1 AS x FROM products WHERE ${column} = ?`, req.params.id)) {
         fail(409, 'IN_USE', `${label} utilisée par des articles : changez-les d’abord`);
@@ -322,6 +347,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     });
     // Fusion de deux doublons (« LRS EPICES » dans « LES EPICES ») : les articles passent dans `into`, l'autre disparaît.
     r.post(`/${path}/:id/merge`, (req, res) => {
+      can(req, 'catalog.edit');
       const column = table === 'categories' ? 'category_id' : 'brand_id';
       const into = req.body?.into;
       if (!get(db, `SELECT id FROM ${table} WHERE id = ?`, req.params.id)) fail(404, 'NOT_FOUND', `${label} introuvable`);
@@ -352,6 +378,13 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     const b = req.body ?? {};
     if (!['receipt', 'adjustment', 'inventory'].includes(b.kind)) fail(400, 'INVALID_DATA', 'Type de mouvement invalide');
     requireStore(req, b.store_id);
+    const opts = { storeId: b.store_id };
+    if (b.kind === 'receipt') can(req, 'stock.reception', opts);
+    if (b.kind === 'inventory') can(req, 'stock.inventory', opts);
+    if (b.kind === 'adjustment') {
+      can(req, 'stock.adjust', opts);
+      if (Array.isArray(b.lines) && b.lines.some((l) => typeof l?.quantity === 'number' && l.quantity < 0)) can(req, 'stock.loss', opts);
+    }
     const note = clean(b.note);
     if (b.kind === 'adjustment' && !note) fail(400, 'NOTE_REQUIRED', 'Motif obligatoire pour un ajustement');
     if (!Array.isArray(b.lines) || b.lines.length === 0 || b.lines.length > 500) fail(400, 'INVALID_DATA', 'Lignes invalides');
@@ -500,6 +533,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   r.post('/cash-sessions/:id/force-close', (req, res) => {
     const s = get(db, 'SELECT * FROM cash_sessions WHERE id = ?', req.params.id);
     if (!s || !req.user.store_ids.includes(s.store_id)) fail(404, 'NOT_FOUND', 'Session introuvable');
+    can(req, 'cash.force_close', { storeId: s.store_id });
     if (s.status === 'closed') fail(409, 'SESSION_CLOSED', 'Session déjà clôturée');
     const note = clean(req.body?.note);
     if (!note) fail(400, 'NOTE_REQUIRED', 'Indiquez pourquoi la session est clôturée depuis le back-office');
@@ -533,7 +567,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.post('/customers', (req, res) => {
+    can(req, 'customer.create');
     const f = customerFields(req.body ?? {});
+    if (f.discount_percent !== null) can(req, 'customer.special');
     matriculeFree(db, f.matricule);
     const id = randomUUID();
     const now = nowIso();
@@ -543,8 +579,11 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/customers/:id', (req, res) => {
-    if (!get(db, 'SELECT id FROM customers WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Client introuvable');
+    const before = get(db, 'SELECT id, discount_percent FROM customers WHERE id = ?', req.params.id);
+    if (!before) fail(404, 'NOT_FOUND', 'Client introuvable');
+    can(req, 'customer.create');
     const f = customerFields(req.body ?? {});
+    if (f.discount_percent !== before.discount_percent) can(req, 'customer.special');
     matriculeFree(db, f.matricule, req.params.id);
     run(db, 'UPDATE customers SET name = ?, phone = ?, matricule = ?, discount_percent = ?, updated_at = ? WHERE id = ?',
       f.name, f.phone, f.matricule, f.discount_percent, nowIso(), req.params.id);
@@ -562,6 +601,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     if (known) return res.json({ payment: known, balance: customerBalance(db, c.id), status: 'duplicate' });
     if (!['cash', 'card', 'mobile', 'qr'].includes(b.method) || !isInt(b.amount, 1, 1e10)) fail(400, 'INVALID_DATA', 'Moyen de paiement ou montant invalide');
     requireStore(req, b.store_id);
+    can(req, 'customer.payment', { storeId: b.store_id });
     const balance = customerBalance(db, c.id);
     if (b.amount > balance) fail(422, 'PAYMENT_EXCEEDS_BALANCE', 'Le règlement dépasse le reste dû', { balance });
     run(db, 'INSERT INTO customer_payments (id, customer_id, store_id, method, amount, note, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -578,20 +618,21 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   // --- Utilisateurs (administrateur) ---------------------------------------------------------------------------
 
   r.get('/users', (req, res) => {
-    if (req.user.role === 'admin') {
+    if (allows(db, req.user, 'backoffice.users')) {
       return res.json(all(db, 'SELECT * FROM users ORDER BY pending DESC, active DESC, name').map((u) => userRow(db, u)));
     }
     // Responsable : les caissiers de ses magasins (pour leur donner un code s'ils ont oublié leur mot de passe).
+    can(req, 'backoffice.reset_code');
     const ids = req.user.store_ids;
     const rows = ids.length ? all(db, `SELECT DISTINCT u.* FROM users u JOIN user_stores us ON us.user_id = u.id
       WHERE u.role = 'cashier' AND u.pending = 0 AND us.store_id IN (${inList(ids)}) ORDER BY u.active DESC, u.name`, ...ids) : [];
     res.json(rows.map((u) => userRow(db, u)));
   });
 
-  adminAccountRoutes(r, db, { adminOnly, userRow });
+  adminAccountRoutes(r, db, { adminOnly: adminOnly('backoffice.users'), userRow });
 
   r.post('/users', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.users')(req);
     const b = req.body ?? {};
     const username = typeof b.username === 'string' ? b.username.trim() : '';
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) fail(400, 'INVALID_USERNAME', 'Identifiant : 3 à 40 lettres, chiffres, point, tiret');
@@ -609,7 +650,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/users/:id', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.users')(req);
     const u = get(db, 'SELECT * FROM users WHERE id = ?', req.params.id);
     if (!u) fail(404, 'NOT_FOUND', 'Utilisateur introuvable');
     const b = req.body ?? {};
@@ -627,6 +668,8 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     tx(db, () => {
       run(db, 'UPDATE users SET name = ?, role = ?, active = ?, pin_hash = ? WHERE id = ?', fields.name, fields.role, fields.active ? 1 : 0,
         fields.pin_hash === undefined ? u.pin_hash : fields.pin_hash, u.id);
+      // Rôle changé : le rôle personnalisé éventuel (role_id) est retiré, le nouveau rôle système s'applique.
+      if (fields.role !== u.role) run(db, 'UPDATE users SET role_id = NULL WHERE id = ?', u.id);
       if (passwordHash) run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, u.id);
       run(db, 'DELETE FROM user_stores WHERE user_id = ?', u.id);
       for (const st of fields.store_ids) run(db, 'INSERT INTO user_stores (user_id, store_id) VALUES (?, ?)', u.id, st);
@@ -639,12 +682,12 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   // --- Magasins, caisses, balance (administrateur pour les modifications) --------------------------------------
 
   r.get('/stores', (req, res) => {
-    const ids = req.user.role === 'admin' ? all(db, 'SELECT id FROM stores').map((s) => s.id) : req.user.store_ids;
+    const ids = allows(db, req.user, 'store.all') ? all(db, 'SELECT id FROM stores').map((s) => s.id) : req.user.store_ids;
     res.json(storeList(db, ids, true));
   });
 
   r.post('/stores', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     const f = storeFields(req.body ?? {});
     const id = newId('st');
     tx(db, () => {
@@ -657,7 +700,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/stores/:id', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     const s = get(db, 'SELECT * FROM stores WHERE id = ?', req.params.id);
     if (!s) fail(404, 'NOT_FOUND', 'Magasin introuvable');
     const f = storeFields({ ...s, active: s.active === 1, ...req.body });
@@ -671,6 +714,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   // responsables de ce magasin. Les caisses le relisent à leur synchro suivante (GET /api/stores/{id}/settings).
   r.put('/stores/:id/stock-policy', (req, res) => {
     requireStore(req, req.params.id);
+    can(req, 'backoffice.store_policy', { storeId: req.params.id });
     const allow = req.body?.allow_out_of_stock;
     if (typeof allow !== 'boolean') fail(400, 'INVALID_DATA', 'allow_out_of_stock : vrai ou faux');
     if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
@@ -765,11 +809,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   // Remise à zéro avant ouverture (administrateur) : aperçu, puis effacement des ventes de test (src/testReset.js).
   r.get('/test-reset', (req, res) => {
-    adminOnly(req);
     res.json(resetPreview(db));
   });
   r.post('/test-reset', (req, res) => {
-    adminOnly(req);
     if (req.body?.confirm !== 'EFFACER') fail(400, 'CONFIRMATION_REQUIRED', 'Tapez EFFACER pour confirmer');
     try {
       const dir = backupDir ?? join(tmpdir(), 'pos-backups');
@@ -782,7 +824,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.post('/stores/:id/registers', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
     const name = clean(req.body?.name, 60);
     if (!name) fail(400, 'NAME_REQUIRED', 'Le nom est obligatoire');
@@ -792,7 +834,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/registers/:id', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     const reg = get(db, 'SELECT * FROM registers WHERE id = ?', req.params.id);
     if (!reg) fail(404, 'NOT_FOUND', 'Caisse introuvable');
     const name = req.body?.name === undefined ? reg.name : clean(req.body.name, 60);
@@ -806,7 +848,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   });
 
   r.put('/stores/:id/barcode-rules', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     if (!get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id)) fail(404, 'NOT_FOUND', 'Magasin introuvable');
     const rules = barcodeRules(req.body?.rules);
     tx(db, () => {
@@ -839,6 +881,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   // Envoyer un article du POS vers BreakLine (proposé en précommande ou non).
   r.post('/products/:id/breakline', (req, res) => {
+    can(req, 'catalog.online');
     const online = req.body?.is_online;
     if (online !== undefined && typeof online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const result = bridgeOrFail().queue(req.params.id, { online: online !== false });
@@ -846,12 +889,16 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.status(202).json({ queued: true });
   });
 
+  // --- Rôles et permissions (administrateur, routes/permissions.js) -----------------------------------------------
+
+  permissionRoutes(r, db);
+
   // --- Réglages ------------------------------------------------------------------------------------------------
 
   r.get('/settings', (_req, res) => res.json({ tva_rates: tvaRates(db), timezone: timezoneOf(db) }));
 
   r.put('/settings', (req, res) => {
-    adminOnly(req);
+    adminOnly('backoffice.settings')(req);
     const b = req.body ?? {};
     if (b.tva_rates !== undefined) {
       const rates = b.tva_rates;

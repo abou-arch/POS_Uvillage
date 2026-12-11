@@ -146,6 +146,9 @@ Les données de démonstration viennent des captures de Falcon POS (le POS actue
 - Tokens aléatoires gardés en empreinte SHA-256, valables 7 jours (`TOKEN_TTL_HOURS`), révoqués à la déconnexion, au changement de mot de passe et à la désactivation du compte.
 - 5 connexions ratées de suite bloquent le compte 15 minutes, avec le même message qu'un mauvais mot de passe.
 - Chaque route vérifie que le magasin visé est un de ceux de l'utilisateur (`403`). Le back-office est fermé aux caissiers.
+- Droits configurables (`src/permissions.js`, contrat 0.18 proposé) : rôles système Administrateur, Responsable et
+  Caissier créés au démarrage avec les règles d'origine, exceptions par personne et par magasin, routes
+  `/api/admin/permissions/catalog`, `/api/admin/roles`, `/api/admin/users/{id}/permissions` (administrateur seulement).
 - Recherche de clients : 2 caractères au moins, 20 résultats au plus.
 - Une vente dont un prix diffère du catalogue est acceptée (prix changé pendant une coupure) mais signalée au back-office.
 - Écoute sur 127.0.0.1 par défaut ; en production, derrière un proxy https et avec `CORS_ORIGINS`.
@@ -159,6 +162,8 @@ src/routes/pos.js     routes de la caisse (§2 à §11)
 src/routes/admin.js   routes du back-office (§12)
 src/reports.js        rapports : ventes, retours, TVA par taux, articles, caissiers, marge
 src/core.js           magasins d'un utilisateur, mouvements de stock, reste dû d'un client
+src/permissions.js    catalogue des permissions, rôles système, can() / requirePermission(), trace
+src/routes/permissions.js  administration des rôles et des exceptions (administrateur)
 src/breakline.js      connexion BreakLine : files d'envoi (articles, mouvements), lecture du catalogue, recherche d'un code
 src/breaklineExport.js  envoi unique du catalogue (npm run breakline:export)
 src/db.js             schéma SQLite (montants en centimes, stocks en millièmes)

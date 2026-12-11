@@ -1,13 +1,12 @@
 // Fonctions partagées par les routes de la caisse et du back-office : magasins d'un utilisateur, stock, documents.
 import { randomUUID } from 'node:crypto';
 import { all, fromMilli, get, nowIso, run, stampNow } from './db.js';
+import { allows } from './permissions.js';
 import { fail } from './validate.js';
 
-export const isResponsible = (role) => role === 'admin' || role === 'manager';
-
-/** Magasins (actifs) d'un utilisateur : tous pour un admin, ceux auxquels il est rattaché sinon. */
+/** Magasins (actifs) d'un utilisateur : tous avec la permission store.all (admin), ceux auxquels il est rattaché sinon. */
 export function storeIdsOf(db, user) {
-  const rows = user.role === 'admin'
+  const rows = allows(db, user, 'store.all')
     ? all(db, 'SELECT id FROM stores WHERE active = 1 ORDER BY id')
     : all(db, `SELECT s.id FROM stores s JOIN user_stores us ON us.store_id = s.id
       WHERE us.user_id = ? AND s.active = 1 ORDER BY s.id`, user.id);
@@ -99,13 +98,21 @@ export function promoActive(p, at = new Date()) {
 
 export const parseDoc = (row) => (row ? JSON.parse(row.doc) : null);
 
+/**
+ * Peut donner son accord dans ce magasin (§11) : permission approval.grant, et rattaché au magasin (ou tous les
+ * magasins, store.all). `user` : { id, role, role_id }.
+ */
+export function canApprove(db, user, storeId) {
+  if (!allows(db, user, 'approval.grant', { storeId })) return false;
+  if (allows(db, user, 'store.all')) return true;
+  return Boolean(get(db, 'SELECT 1 AS ok FROM user_stores WHERE user_id = ? AND store_id = ?', user.id, storeId));
+}
+
 /** Responsable du magasin ? Sinon l'opération est acceptée (elle a eu lieu) et signalée au back-office (§11). */
 export function approvalWarning(db, approvedBy, storeId) {
   if (approvedBy === undefined || approvedBy === null) return 0;
-  const user = get(db, 'SELECT id, role FROM users WHERE id = ?', approvedBy);
-  if (!user || !isResponsible(user.role)) return 1;
-  if (user.role === 'admin') return 0;
-  return get(db, 'SELECT 1 AS ok FROM user_stores WHERE user_id = ? AND store_id = ?', approvedBy, storeId) ? 0 : 1;
+  const user = get(db, 'SELECT id, role, role_id FROM users WHERE id = ?', approvedBy);
+  return user && canApprove(db, user, storeId) ? 0 : 1;
 }
 
 /**

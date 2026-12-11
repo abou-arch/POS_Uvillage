@@ -5,6 +5,14 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.18 (proposé le 11 décembre 2026)** : permissions configurables. Ajouts seulement : rien n'est retiré ni
+  changé, une caisse ou un back-office plus ancien continue de fonctionner en ignorant les nouveaux champs.
+  - §2 : `permissions` dans la réponse de `POST /api/auth/login` (code → `{ level, limits }`), et
+    `stores[].permission_overrides` (ce qui change dans ce magasin). Le champ `role` reste, avec les mêmes valeurs.
+  - §12 : `permissions` dans `GET /api/admin/me`. Nouvelles routes de l'administrateur : catalogue des permissions,
+    permissions des rôles, exceptions par utilisateur (§12, « Rôles et permissions »).
+  - Avec les réglages d'origine, chaque rôle fait exactement ce qu'il faisait avant : `admin` tout, `manager` ses
+    magasins sans utilisateurs ni réglages, `cashier` la caisse, avec l'accord d'un responsable pour les opérations du §11.
 - **0.15 (proposé le 10 décembre 2026)** : la déconnexion du caissier libère la caisse.
   - §9 : champ `released_at` de l'objet session. `POST /api/cash-sessions/{id}/release` : le poste qui tient une
     session ouverte la lâche à la déconnexion, une fois tout envoyé ; elle reste ouverte. `POST
@@ -134,6 +142,34 @@ Surveillance du serveur (reverse proxy, service de supervision) : **sans connexi
 ```
 
 Rôles attendus côté caisse : `admin`, `manager`, `cashier`. Un caissier ne voit que les magasins auxquels il est rattaché.
+
+`permissions` (0.18, proposé, facultatif) : ce que l'utilisateur peut faire, code → `{ "level": …, "limits": {…} }`.
+Absent (API plus ancienne) : la caisse garde ses règles par rôle (§11). Exemple (extrait, caissier) :
+
+```json
+"permissions": {
+  "sale.cancel": { "level": "approval", "limits": {} },
+  "sale.discount": { "level": "approval", "limits": {} },
+  "stock.reception": { "level": "allow", "limits": {} },
+  "backoffice.access": { "level": "deny", "limits": {} }
+}
+```
+
+- `level` : `deny` (refusé), `approval` (avec l'accord d'un responsable : PIN et `approved_by`, §11), `allow` (permis
+  seul), `allow_review` (permis seul, l'opération sera « à vérifier » au back-office ; pour la caisse, comme `allow`).
+- `limits` : `max_percent` (entier 0-100), `max_quantity`, `max_amount` (centimes), selon le code ; `{}` sans limite.
+  Pour `sale.discount`, le plafond reste celui du magasin (`cashier_max_discount_percent`, `cashier_max_discount`) ;
+  `approval` veut dire « au-delà du plafond, accord d'un responsable ».
+- Codes : `stock.reception`, `stock.adjust`, `stock.loss`, `stock.inventory`, `catalog.create`, `catalog.edit`,
+  `catalog.barcode`, `catalog.photo`, `catalog.price`, `catalog.online`, `sale.discount`, `sale.free_price`,
+  `sale.out_of_stock`, `sale.cancel`, `sale.refund`, `sale.delete_held`, `cash.movement` (sortie d'espèces),
+  `cash.close_gap`, `cash.force_close`, `approval.grant`, `customer.create`, `customer.special`, `customer.credit`,
+  `customer.payment`, `breakline.pickup`, et ceux du back-office (`backoffice.*`, `store.all`). La liste complète, avec
+  les libellés, est donnée par `GET /api/admin/permissions/catalog` (§12). Un code inconnu de la caisse s'ignore.
+- `stores[].permission_overrides` (0.18) : codes dont le niveau diffère dans ce magasin (exception propre au magasin) ;
+  `{}` le plus souvent. Dans ce magasin, la valeur d'ici remplace celle de `permissions`.
+- Le serveur ne refuse jamais après coup une opération faite hors ligne (vente, retour, mouvement, clôture, règlement) :
+  il l'enregistre et la signale (§11). Les permissions servent à la caisse à décider avant l'opération.
 
 `closing_difference_threshold` : écart de clôture autorisé dans ce magasin, en centimes (entier ≥ 0). Au-delà, un caissier ne peut pas valider seul la clôture de sa session (§9). La caisse garde cette valeur avec la connexion, pour s'en servir hors ligne.
 
@@ -1100,6 +1136,24 @@ Jours au format `AAAA-MM-JJ` (fuseau des réglages), jamais dans le futur (le le
 | `DELETE /api/admin/expenses/{id}` | Dépense saisie par erreur. Réponse `204`. |
 
 Une facture d'achat ne se modifie ni ne se supprime : une erreur se corrige par un ajustement de stock (motif obligatoire). Les règlements fournisseurs et les dépenses payés en espèces ne sortent pas du tiroir d'une caisse : ils ne changent pas les attendus des sessions (§9).
+
+### Rôles et permissions (admin, 0.18 proposé)
+
+Réservées à l'administrateur (`403` pour les autres, permission `backoffice.permissions`, non délégable). Rôles
+système : `admin` (Administrateur, toujours tout), `manager` (Responsable), `cashier` (Caissier). Ordre d'application :
+exception de la personne pour ce magasin > exception de la personne (tous ses magasins) > son rôle > refusé. Les codes
+`backoffice.users`, `backoffice.permissions`, `backoffice.test_reset` et `store.all` restent à l'administrateur et ne se
+délèguent pas (`422 NOT_DELEGABLE`).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/permissions/catalog` | `{ levels, domains, permissions: [{ code, label, domain, limits, delegable }] }`. |
+| `GET /api/admin/roles` · `GET /api/admin/roles/{id}/permissions` | Rôles (`id`, `name`, `system`) et leurs permissions (code → `{ level, limits }`). |
+| `PUT /api/admin/roles/{id}/permissions` | `{ permissions: { code: { level, limits } } }` : les codes donnés changent, les autres restent. Le rôle `admin` ne se modifie pas (`422 ROLE_LOCKED`). Code inconnu `400 UNKNOWN_PERMISSION`, niveau `400 INVALID_LEVEL`, limite non prévue pour ce code ou hors bornes `400 INVALID_LIMITS`. Tout ou rien. |
+| `GET /api/admin/users/{id}/permissions` | `role_id`, `exceptions` (`[{ code, store_id, level, limits }]`, `store_id` `null` = tous ses magasins), `permissions` qui s'appliquent, `store_overrides` par magasin. |
+| `PUT /api/admin/users/{id}/permissions` | `{ exceptions: [...] }` remplace toutes ses exceptions (500 au plus ; `[]` les retire). Magasin inconnu `422 UNKNOWN_REFERENCE`, même code deux fois pour le même magasin `400 DUPLICATE`, administrateur `422 ROLE_LOCKED`. |
+
+`GET /api/admin/me` renvoie aussi `permissions` (code → `{ level, limits }`).
 
 ### Utilisateurs, magasins, balance (admin)
 
