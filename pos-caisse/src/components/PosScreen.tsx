@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
@@ -37,6 +37,7 @@ import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from
 import { quantityLimit, rightState } from '../state/rights';
 import { soldBeyondStock } from '../state/stockCount';
 import { firstName, grantDoneText, grantOffer } from '../state/grantRight';
+import { loadCartWidth, saveCartWidth } from '../state/layout';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
@@ -56,6 +57,7 @@ import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
 import { StockCountModal } from './StockCountModal';
 import { StockLossModal } from './StockLossModal';
+import { Splitter } from './Splitter';
 import { ReservedModal } from './ReservedModal';
 import { useReservations } from '../db/reservations';
 import { reservedConflict, type ReservedConflict } from '../state/reserved';
@@ -99,6 +101,17 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   // « Recompter » (0.19) : null fermé ; sinon les articles à recompter d'office (vide : au choix du caissier).
   const [counting, setCounting] = useState<Product[] | null>(null);
   const [losing, setLosing] = useState(false);
+  // Partage encaissement / articles choisi sur ce poste (barre à tirer) ; null : partage d'origine.
+  const [cartWidth, setCartWidth] = useState<number | null>(() => loadCartWidth());
+  const mainRef = useRef<HTMLElement>(null);
+  function resizeCart(width: number | null, done: boolean) {
+    // Pendant le glissement, seule la variable CSS bouge : l'écran ne se recalcule pas à chaque pixel.
+    if (width === null) mainRef.current?.style.removeProperty('--cart-w');
+    else mainRef.current?.style.setProperty('--cart-w', `${width}px`);
+    if (!done) return;
+    setCartWidth(width);
+    saveCartWidth(width);
+  }
   const [recountAsk, setRecountAsk] = useState<Product[]>([]); // vendus au-delà du stock : « Recompter maintenant »
   // Pièce réservée en ligne demandée au comptoir : l'action attend la confirmation du caissier (contrat 0.14).
   const [reservedAsk, setReservedAsk] = useState<{ action: CartAction; conflict: ReservedConflict } | null>(null);
@@ -705,13 +718,15 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         </p>
       )}
       <SyncBanners sync={sync} unreadable={unreadable} />
-      <main>
+      <main ref={mainRef}
+        style={cartWidth !== null ? ({ '--cart-w': `${cartWidth}px` } as CSSProperties) : undefined}>
         <Cart cart={cart} dispatch={cartDispatch} products={products.value} categories={categories} barcodeRules={barcodeRules} onPick={pick}
           canAddSpecial={hasRight(role, 'customer.special', (r) => r !== 'cashier')}
           lastSale={lastSale && lastSaleView(lastSale)}
           overLimit={overLimit} onCheckout={checkout} onHold={hold}
           storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}
           onOrderCode={takeOrder} />
+        <Splitter main={mainRef} width={cartWidth} onChange={(w, done) => resizeCart(w, done)} onReset={() => resizeCart(null, true)} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
           onNewProduct={() => setCreatingProduct({ barcode: '' })}
           onScanCode={(code) => {

@@ -90,8 +90,10 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .suggested-photo img { width:64px; height:64px; object-fit:contain; border:1px solid var(--line); border-radius:var(--r-md); background:#fff; }
 
 /* Écran de caisse */
+/* Jamais de défilement horizontal : tout se replie dans la largeur de l'écran. */
+html, body, #root { max-width:100%; overflow-x:hidden; }
 .pos { height:100vh; display:flex; flex-direction:column; }
-.topbar { flex:none; display:flex; align-items:center; gap:12px; height:62px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--line); color:var(--ink); position:relative; z-index:2; }
+.topbar { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; min-height:62px; padding:12px 16px; background:var(--surface); border-bottom:1px solid var(--line); color:var(--ink); position:relative; z-index:2; }
 /* Rien ne rétrécit dans l'en-tête, sauf le nom du magasin et de la caisse (coupé par « … », complet en infobulle). */
 .topbar > * { flex:none; } .topbar > .spacer { flex:1; }
 /* Éléments de l'en-tête : fond gris clair et filet, comme des boutons secondaires. */
@@ -107,7 +109,14 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 .btn.ghost { height:38px; padding:0 12px; color:var(--ink-2); font-weight:500; }
 .btn.ghost:hover:not(:disabled) { background:var(--line); color:var(--ink); }
 /* Beta : la grille d'articles prend environ 2/3 de l'écran (68 %), le panier compact le tiers restant (32 %). */
-.pos main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(360px, 1fr) minmax(0, 2.1fr); gap:14px; padding:14px; }
+.pos main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(360px, 1fr) 14px minmax(0, 2.1fr); gap:0; padding:14px; }
+.pos main > * { min-width:0; }
+/* Partage choisi en tirant la barre (variable --cart-w posée sur <main>) : la grille garde toujours 360 px au moins. */
+.pos main[style*="--cart-w"] { grid-template-columns:clamp(320px, var(--cart-w), calc(100% - 374px)) 14px minmax(0, 1fr); }
+.splitter { display:flex; align-items:center; justify-content:center; cursor:col-resize; touch-action:none; border-radius:var(--r-full); outline:none; }
+.splitter-grip { width:4px; height:56px; background:var(--line); border-radius:var(--r-full); transition:background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
+.splitter:hover .splitter-grip, .splitter:active .splitter-grip, .splitter:focus-visible .splitter-grip { height:96px; background:var(--accent); }
+.splitter:focus-visible { box-shadow:inset 0 0 0 2px var(--accent-soft); }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .panel { min-height:0; display:flex; flex-direction:column; gap:12px; padding:16px; background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-card); }
 
@@ -235,6 +244,12 @@ input[type=number] { font-variant-numeric:tabular-nums; }
 /* Grille d'articles */
 .toolbar { display:grid; grid-template-columns:minmax(0, 1fr) 170px auto; gap:8px; }
 .toolbar .new-product { white-space:nowrap; }
+/* Zone des articles rétrécie (barre tirée, petit écran) : la recherche prend toute la ligne, le reste passe dessous. */
+.grid-panel, .cart-panel { container-type:inline-size; }
+@container (max-width: 600px) {
+  .toolbar { grid-template-columns:minmax(0, 1fr) auto; }
+  .toolbar > :first-child { grid-column:1 / -1; }
+}
 .adjust .charges { display:inline-flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; font-weight:500; }
 .adjust .charges .btn { min-height:36px; padding:0 12px; }
 .customer-picker .add.special { background:var(--ok-soft); color:var(--ok-strong); }
@@ -523,7 +538,8 @@ label small { color:var(--muted); font-weight:400; }
 }
 @media (max-width: 860px) {
   .pos { height:auto; min-height:100vh; }
-  .pos main { grid-template-columns:1fr; }
+  .pos main, .pos main[style*="--cart-w"] { grid-template-columns:minmax(0, 1fr); gap:14px; }
+  .splitter { display:none; }
   .lines, .grid { max-height:60vh; }
   .topbar .who { display:none; }
 }
