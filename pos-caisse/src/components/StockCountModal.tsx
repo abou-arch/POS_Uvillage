@@ -42,7 +42,7 @@ export function StockCountModal({ storeId, products, barcodeRules, online, queue
   const approvedBy = useRef<string | null | undefined>(undefined);
   const countRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => (query.trim().length >= 2 ? attachCandidates(products, query).slice(0, 6) : []), [products, query]);
+  const matches = useMemo(() => (query.trim().length >= 2 ? attachCandidates(products, query, { withoutBarcodeFirst: false }).slice(0, 6) : []), [products, query]);
 
   function choose(p: Product) {
     const problem = cannotCount(p);

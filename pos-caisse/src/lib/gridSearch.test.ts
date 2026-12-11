@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byPopularity, matchesSearch, scannedCode } from './gridSearch';
+import { byPopularity, matchesSearch, scannedCode, searchRank, sortForGrid } from './gridSearch';
 
 describe('ordre de la grille', () => {
   it('plus vendu d’abord, puis par nom ; fréquence absente = 0', () => {
@@ -34,5 +34,41 @@ describe('recherche de la grille', () => {
     expect(scannedCode('coca')).toBeNull();
     expect(scannedCode('123')).toBeNull();
     expect(scannedCode('')).toBeNull();
+  });
+});
+
+const item = (name: string, sales_30d = 0, barcode: string | null = '6111000000000', code = 'IT0000') => ({ name, sales_30d, barcode, code });
+
+describe('ordre de la grille sans recherche', () => {
+  it('articles sans code-barres d’abord (ils ne se scannent pas), puis les plus vendus', () => {
+    const list = [item('Coca 33 cl', 90), item('Pain normal', 50, null), item('Tomates', 5, null), item('Eau 1,5 L', 70)];
+    expect(sortForGrid(list, '').map((p) => p.name)).toEqual(['Pain normal', 'Tomates', 'Coca 33 cl', 'Eau 1,5 L']);
+  });
+});
+
+describe('recherche dans l’ordre des lettres tapées', () => {
+  it('« pain » : le nom qui commence par pain, puis un mot qui commence par pain, puis le reste', () => {
+    const list = [
+      item('Copain biscuit', 99), item('Petit pain', 40), item('PAIN NORMAL', 10), item('Pain au chocolat', 30),
+      item('Baguette', 80), item('Pain', 1),
+    ];
+    expect(sortForGrid(list, 'pain').map((p) => p.name))
+      .toEqual(['Pain', 'Pain au chocolat', 'PAIN NORMAL', 'Petit pain', 'Copain biscuit']);
+  });
+
+  it('sans casse ni accents ; à pertinence égale, les plus vendus d’abord, puis par nom', () => {
+    const list = [item('Crème fraîche', 3), item('Crème dessert', 12), item('Crêpes', 50)];
+    expect(sortForGrid(list, 'creme').map((p) => p.name)).toEqual(['Crème dessert', 'Crème fraîche']);
+    expect(sortForGrid(list, 'CRÈ').map((p) => p.name)).toEqual(['Crêpes', 'Crème dessert', 'Crème fraîche']);
+  });
+
+  it('pertinence : nom exact, début du nom, début d’un mot, début d’un code, ailleurs', () => {
+    expect(searchRank(item('Pain'), 'pain')).toBe(0);
+    expect(searchRank(item('Pain de mie'), 'pain')).toBe(1);
+    expect(searchRank(item('Petit-pain'), 'pain')).toBe(2);
+    expect(searchRank(item('Coca', 0, '5449000000996', 'IT0042'), 'it00')).toBe(3);
+    expect(searchRank(item('Coca', 0, '5449000000996'), '5449')).toBe(3);
+    expect(searchRank(item('Copain'), 'pain')).toBe(4);
+    expect(searchRank(item('Lait'), 'pain')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
-import { byPopularity, matchesSearch, scannedCode } from '../lib/gridSearch';
+import { scannedCode, sortForGrid } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
 import type { Brand, Category, Product } from '../types';
@@ -34,12 +34,11 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
   const outLabel = stockRight.state === 'off' ? 'Rupture' : stockRight.state === 'pin' ? 'Rupture · vente avec PIN' : 'Rupture · vente permise';
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return products.filter((p) =>
+    // Sans recherche : sans code-barres puis les plus vendus ; avec : dans l'ordre des lettres tapées (« pain » → PAIN…).
+    return sortForGrid(products.filter((p) =>
       p.active &&
       (!categoryId || p.category_id === categoryId) &&
-      (!brandId || p.brand_id === brandId) &&
-      matchesSearch(p, q)).sort(byPopularity); // les plus vendus d'abord
+      (!brandId || p.brand_id === brandId)), query);
   }, [products, categoryId, brandId, query]);
 
   return (

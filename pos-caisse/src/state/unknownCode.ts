@@ -1,6 +1,7 @@
 // Code scanné absent du catalogue : l'associer à un article existant (articles repris de Falcon, sans code-barres)
 // ou créer l'article avec la fiche proposée par le serveur.
 import { normalizeBarcode } from '../lib/barcode.js';
+import { byPopularity, comparable, searchRank } from '../lib/gridSearch';
 import type { Category, Product } from '../types';
 
 /**
@@ -14,20 +15,24 @@ export function scannedCode(text: string): string | null {
   return r.ok ? r.code : null;
 }
 
-/** Comparable : sans casse ni accents, espaces réduits. */
-const comparable = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 export const MAX_ATTACH_RESULTS = 20;
 
 /**
  * Articles à qui donner le code scanné : recherche par nom ou code IT…, articles sans code-barres en premier
- * (ce sont eux qu'on cherche au démarrage avec le catalogue Falcon), puis par nom.
+ * (ce sont eux qu'on cherche au démarrage avec le catalogue Falcon), puis dans l'ordre des lettres tapées (searchRank),
+ * puis les plus vendus. `withoutBarcodeFirst: false` (Arrivage, Recompter) : l'ordre des lettres d'abord.
  */
-export function attachCandidates(products: Product[], query: string): Product[] {
-  const q = comparable(query);
-  return products
-    .filter((p) => p.active && (!q || comparable(p.name).includes(q) || p.code.toLowerCase().includes(q)))
-    .sort((a, b) => Number(a.barcode !== null) - Number(b.barcode !== null) || a.name.localeCompare(b.name, 'fr'))
+export function attachCandidates(products: Product[], query: string, { withoutBarcodeFirst = true } = {}): Product[] {
+  // Nom ou code IT… (pas le code-barres : on cherche justement l'article à qui le donner).
+  const ranked = products
+    .filter((p) => p.active)
+    .map((p) => ({ p, rank: searchRank({ ...p, barcode: null }, query) }))
+    .filter((r): r is { p: Product; rank: number } => r.rank !== null);
+  return ranked
+    .sort((a, b) => (withoutBarcodeFirst ? Number(a.p.barcode !== null) - Number(b.p.barcode !== null) : 0)
+      || a.rank - b.rank || byPopularity(a.p, b.p))
+    .map((r) => r.p)
     .slice(0, MAX_ATTACH_RESULTS);
 }
 

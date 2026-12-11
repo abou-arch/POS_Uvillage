@@ -1,22 +1,63 @@
-// Barre « Rechercher… » au-dessus de la grille d'articles.
+// Barre « Rechercher… » au-dessus de la grille d'articles, et ordre de la grille.
 //
 // Elle cherche dans le nom, le code interne ET le code-barres : un article scanné ou tapé par son code-barres apparaît.
 // Une douchette tape le code puis « Entrée » : un code (chiffres seulement) validé ici est traité comme au champ de scan
 // du panier (article ajouté, étiquette de balance, code inconnu à créer), et la recherche est vidée.
 import type { Product } from '../types';
 
-/** Article affiché pour cette recherche (déjà en minuscules et sans espaces autour). */
-export function matchesSearch(p: Pick<Product, 'name' | 'code' | 'barcode'>, q: string): boolean {
-  if (!q) return true;
-  return p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || (p.barcode ?? '').includes(q);
-}
+/** Texte comparable : sans casse ni accents, espaces réduits (« Crème » = « creme »). */
+export const comparable = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+type Searchable = Pick<Product, 'name' | 'code' | 'barcode'>;
 
 /**
- * Ordre de la grille : les articles les plus vendus d'abord (tickets des 30 derniers jours, contrat 0.15), puis par nom.
+ * Pertinence d'un article pour une recherche, dans l'ordre où l'on tape les lettres (« pain ») :
+ * 0 nom identique, 1 nom qui commence par « pain » (PAIN NORMAL), 2 un mot du nom qui commence par « pain »
+ * (PETIT PAIN), 3 code ou code-barres qui commence par la recherche, 4 la recherche ailleurs dans le nom ou les codes
+ * (COPAIN). null : l'article ne correspond pas. Recherche vide : 0 pour tous.
+ */
+export function searchRank(p: Searchable, query: string): number | null {
+  const q = comparable(query);
+  if (!q) return 0;
+  const name = comparable(p.name);
+  const code = p.code.toLowerCase();
+  const barcode = p.barcode ?? '';
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (name.split(/[\s\-'’/(.,]+/).some((w, i) => i > 0 && w.startsWith(q))) return 2;
+  if (code.startsWith(q) || barcode.startsWith(q)) return 3;
+  if (name.includes(q) || code.includes(q) || barcode.includes(q)) return 4;
+  return null;
+}
+
+/** Article affiché pour cette recherche. */
+export const matchesSearch = (p: Searchable, query: string) => searchRank(p, query) !== null;
+
+type Sortable = Pick<Product, 'name' | 'sales_30d'> & Partial<Pick<Product, 'barcode'>>;
+
+/**
+ * Les articles les plus vendus d'abord (tickets des 30 derniers jours, contrat 0.15), puis par nom.
  * Un serveur plus ancien n'envoie pas la fréquence : ordre alphabétique.
  */
-export function byPopularity(a: Pick<Product, 'name' | 'sales_30d'>, b: Pick<Product, 'name' | 'sales_30d'>): number {
+export function byPopularity(a: Sortable, b: Sortable): number {
   return (b.sales_30d ?? 0) - (a.sales_30d ?? 0) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true });
+}
+
+/** Sans code-barres d'abord : ce sont les articles qu'on ne peut pas scanner, donc qu'on touche dans la grille. */
+const withoutBarcodeFirst = (a: Sortable, b: Sortable) => Number(Boolean(a.barcode)) - Number(Boolean(b.barcode));
+
+/**
+ * Grille d'articles filtrée et triée.
+ * - Sans recherche : articles sans code-barres d'abord (pain, fruits et légumes, vrac…), puis les plus vendus.
+ * - Avec recherche : dans l'ordre des lettres tapées (voir searchRank), puis les plus vendus, puis par nom.
+ */
+export function sortForGrid<T extends Searchable & Sortable>(products: T[], query: string): T[] {
+  if (!comparable(query)) return [...products].sort((a, b) => withoutBarcodeFirst(a, b) || byPopularity(a, b));
+  return products
+    .map((p) => ({ p, rank: searchRank(p, query) }))
+    .filter((r): r is { p: T; rank: number } => r.rank !== null)
+    .sort((a, b) => a.rank - b.rank || byPopularity(a.p, b.p))
+    .map((r) => r.p);
 }
 
 /** Texte validé par « Entrée » à envoyer au scan du panier : un code de 4 chiffres ou plus. Sinon null (un nom). */

@@ -49,7 +49,7 @@ export function ReceptionModal({ storeId, products, categories, barcodeRules, on
   const limit = quantityLimit(rights, 'stock.reception');
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const matches = useMemo(() => (query.trim().length >= 2 ? attachCandidates(products, query).slice(0, 6) : []), [products, query]);
+  const matches = useMemo(() => (query.trim().length >= 2 ? attachCandidates(products, query, { withoutBarcodeFirst: false }).slice(0, 6) : []), [products, query]);
   const summary = receptionSummary(lines);
 
   useEffect(() => {
