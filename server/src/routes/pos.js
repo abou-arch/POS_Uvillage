@@ -8,7 +8,7 @@ import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup }
 import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
-import { audit, can, isAllowed, requireCan } from '../permissions.js';
+import { audit, can, isAllowed, permissionsOf, requireCan } from '../permissions.js';
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
@@ -244,7 +244,10 @@ export function posRoutes(db) {
     const store = get(db, 'SELECT allow_out_of_stock FROM stores WHERE id = ?', req.params.id);
     if (!store) fail(404, 'NOT_FOUND', 'Magasin introuvable');
     // data_generation : augmente à chaque remise à zéro ; la caisse efface alors ses ventes de test.
-    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, data_generation: dataGeneration(db) });
+    // permissions (0.18) : celles de l'utilisateur dans ce magasin, relues à chaque synchro : un droit donné par
+    // l'administrateur arrive à la caisse sans reconnexion.
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, data_generation: dataGeneration(db),
+      permissions: permissionsOf(db, req.user, { storeId: req.params.id }) });
   });
 
   r.get('/stores/:id/barcode-rules', (req, res) => {

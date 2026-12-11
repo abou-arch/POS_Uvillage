@@ -4,6 +4,12 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { line, P1, P6, sale, sessionBody, startServer } from './helpers.js';
 
+/** Réglages relus par la caisse, sans les permissions (0.18, vérifiées dans permissions.test.js). */
+const settingsOf = ({ permissions, ...rest }) => {
+  assert.equal(typeof permissions, 'object');
+  return rest;
+};
+
 let srv;
 let admin;
 let session;
@@ -21,7 +27,7 @@ const openRows = async () => (await admin.get('/admin/out-of-stock?store_id=st_1
 describe('réglage « vendre hors stock »', () => {
   test('désactivé par défaut : dans la connexion et dans les réglages relus par la caisse', async () => {
     assert.equal(admin.stores.find((s) => s.id === 'st_1').allow_out_of_stock, false);
-    assert.deepEqual((await admin.get('/stores/st_1/settings')).body, { allow_out_of_stock: false, data_generation: 0 });
+    assert.deepEqual(settingsOf((await admin.get('/stores/st_1/settings')).body), { allow_out_of_stock: false, data_generation: 0 });
     const cashier = await srv.login('caissier'); // rattaché au seul magasin st_2
     assert.equal((await cashier.get('/stores/st_1/settings')).status, 403);
   });
@@ -31,7 +37,7 @@ describe('réglage « vendre hors stock »', () => {
     const res = await manager.put('/admin/stores/st_1/stock-policy', { allow_out_of_stock: true, data_generation: 0 });
     assert.equal(res.status, 200);
     assert.equal(res.body.allow_out_of_stock, true);
-    assert.deepEqual((await admin.get('/stores/st_1/settings')).body, { allow_out_of_stock: true, data_generation: 0 });
+    assert.deepEqual(settingsOf((await admin.get('/stores/st_1/settings')).body), { allow_out_of_stock: true, data_generation: 0 });
     assert.equal((await srv.login('admin')).stores.find((s) => s.id === 'st_1').allow_out_of_stock, true);
     assert.equal((await manager.put('/admin/stores/st_1/stock-policy', { allow_out_of_stock: 'oui' })).status, 400);
     const cashier = await srv.login('caissier');

@@ -58,7 +58,15 @@ export function moveStock(db, { productId, storeId, delta, kind, refId = null, n
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, moveId, productId, storeId, delta, kind, refId, note, userId, at);
   run(db, 'UPDATE products SET updated_at = ? WHERE id = ?', stampNow(), productId);
   if (!external) stockHook?.(db, { moveId, productId, storeId, delta, kind });
-  return get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', productId, storeId).quantity;
+  const left = get(db, 'SELECT quantity FROM stock WHERE product_id = ? AND store_id = ?', productId, storeId).quantity;
+  // Arrivage qui ramène le stock à zéro ou plus : les ventes hors stock de cet article sont couvertes, régularisées
+  // sans passer par le back-office.
+  if (kind === 'receipt' && delta > 0 && left >= 0) {
+    run(db, `UPDATE out_of_stock_lines SET resolved_at = ?, resolved_by = ?, resolved_note = ?
+      WHERE product_id = ? AND store_id = ? AND resolved_at IS NULL AND created_at <= ?`,
+    at, userId ?? 'system', `Arrivage reçu : stock revenu à ${fromMilli(left)}`, productId, storeId, at);
+  }
+  return left;
 }
 
 /** Préfixe des codes-barres générés pour les articles du magasin sans code fabricant (EAN-13 « 29… », usage interne GS1). */

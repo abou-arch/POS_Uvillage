@@ -11,7 +11,7 @@
 // - Codes non délégables (utilisateurs, permissions, remise à zéro, tous les magasins) : réservés à l'administrateur,
 //   jamais modifiables, ni par rôle ni par exception.
 // Une opération faite hors ligne par la caisse n'est jamais refusée après coup : elle est acceptée et signalée.
-import { all, get, nowIso, run } from './db.js';
+import { all, get, getSetting, nowIso, run, setSetting } from './db.js';
 import { fail } from './validate.js';
 
 export const LEVELS = ['deny', 'approval', 'allow', 'allow_review'];
@@ -51,7 +51,8 @@ export const CATALOG = [
   // Vente (contrôles faits par la caisse, §11 ; le serveur enregistre approved_by et signale)
   { code: 'sale.discount', domain: 'sale', label: 'Remise au-delà du plafond du magasin', limits: ['max_percent', 'max_amount'], defaults: [A, A, P] },
   { code: 'sale.free_price', domain: 'sale', label: 'Vendre à un autre prix que celui du catalogue', limits: ['max_percent'], defaults: [A, A, A] },
-  { code: 'sale.out_of_stock', domain: 'sale', label: 'Vendre un article hors stock (si le magasin le permet)', limits: ['max_quantity'], defaults: [A, A, A] },
+  // Vente hors stock : permise à tous quand le magasin l'autorise (réglage du magasin) ; sinon, à ceux qui ont ce droit.
+  { code: 'sale.out_of_stock', domain: 'sale', label: 'Vendre un article hors stock, même si le magasin ne l’autorise pas', limits: ['max_quantity'], defaults: [A, D, D] },
   { code: 'sale.cancel', domain: 'sale', label: 'Annuler une vente', limits: ['max_amount'], defaults: [A, A, P] },
   { code: 'sale.refund', domain: 'sale', label: 'Faire un retour et rembourser', limits: ['max_amount'], defaults: [A, A, P] },
   { code: 'sale.delete_held', domain: 'sale', label: 'Supprimer une vente en attente', limits: [], defaults: [A, A, P] },
@@ -135,6 +136,13 @@ export function migratePermissions(db) {
       run(db, 'INSERT OR IGNORE INTO role_permissions (role_id, code, level, limits) VALUES (?, ?, ?, NULL)', role.id, p.code, p.defaults[index]);
     }
   });
+  // Version 2 : sale.out_of_stock devient un droit en plus du réglage du magasin (refusé par défaut au responsable et
+  // au caissier). Les bases créées en version 1 l'avaient à « allow » sans effet : remis à la valeur d'origine, une fois.
+  if (getSetting(db, 'permissions_version', 1) < 2) {
+    run(db, `UPDATE role_permissions SET level = 'deny' WHERE code = 'sale.out_of_stock' AND role_id IN ('manager', 'cashier')
+      AND level = 'allow' AND limits IS NULL`);
+    setSetting(db, 'permissions_version', 2);
+  }
   // Codes non délégables : toujours ceux d'origine, quoi qu'il y ait en base.
   for (const p of CATALOG.filter((x) => !x.delegable)) {
     SYSTEM_ROLES.forEach((role, index) => {

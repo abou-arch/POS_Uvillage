@@ -1,6 +1,7 @@
 // Session de la caisse : connexion, magasin et caisse choisis, conservés dans localStorage pour survivre à un F5.
 import { browserStorage, isId, isRecord } from '../lib/storage';
-import type { Auth, Register, Session, Store, User } from '../types';
+import type { Auth, Grant, Register, Session, Store, User } from '../types';
+import { cleanPermissions } from './grants';
 
 export const SESSION_KEY = 'pos.session';
 
@@ -108,4 +109,13 @@ export function discountLimits(session: Session): { percent: number | null; amou
  */
 export function loginAllowsOutOfStock(session: Session): boolean {
   return session.stores.find((s) => s.id === session.storeId)?.allow_out_of_stock === true;
+}
+
+/**
+ * Permission reçue à la connexion pour le magasin choisi (contrat 0.18) : celle propre au magasin, sinon la générale.
+ * undefined si l'API ne l'a pas envoyée. La caisse préfère celle relue à chaque synchro (useStoreSettings).
+ */
+export function loginPermission(session: Session, code: string): Grant | undefined {
+  const store = session.stores.find((s) => s.id === session.storeId);
+  return cleanPermissions(store?.permission_overrides)?.[code] ?? cleanPermissions(session.permissions)?.[code];
 }

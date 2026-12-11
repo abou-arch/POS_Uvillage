@@ -32,7 +32,8 @@ import {
   closingNeedsApproval, discountNeedsApproval, discountsOverLimit, limitLabel, needsApproval, type GuardedAction,
 } from '../state/permissions';
 import type { LastSale } from '../state/sales';
-import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
+import { closingThreshold, discountLimits, loginAllowsOutOfStock, loginPermission, placeOf } from '../state/session';
+import { cleanPermissions, outOfStockAllowed } from '../state/grants';
 import { useHeldSales } from '../state/useHeldSales';
 import { usePrint } from '../state/usePrint';
 import type { SyncState } from '../sync/useSync';
@@ -112,11 +113,13 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const approvers = useApprovers(session.storeId);
   const barcodeRules = useBarcodeRules(session.storeId);
   const reservations = useReservations(session.storeId);
-  // Vente hors stock (contrat 0.11) : réglage relu à chaque synchro, sinon celui reçu à la connexion.
+  // Vente hors stock (contrat 0.11, 0.18) : réglage et permissions relus à chaque synchro, sinon ceux de la connexion.
   const storeSettings = useStoreSettings(session.storeId);
   // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
   const clockWrong = useClockCheck(TIME_ZONE);
-  const allowOutOfStock = storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session);
+  // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18).
+  const allowOutOfStock = outOfStockAllowed(storeSettings?.allow_out_of_stock ?? loginAllowsOutOfStock(session),
+    cleanPermissions(storeSettings?.permissions)?.['sale.out_of_stock'] ?? loginPermission(session, 'sale.out_of_stock'));
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids

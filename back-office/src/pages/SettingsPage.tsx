@@ -100,6 +100,7 @@ function StockPolicyPanel() {
         <p className="muted small">
           Désactivée : la caisse refuse une quantité supérieure au stock qu’elle connaît (« Stock insuffisant : 2 restants »).
           Activée : la vente passe, le stock peut devenir négatif, et la ligne est listée dans Stock → « Ventes hors stock à régulariser ».
+          Un arrivage qui ramène le stock de l’article à zéro ou plus la régularise tout seul.
           Les caisses prennent le changement à leur synchronisation suivante (30 s au plus en ligne).
         </p>
         <ul className="list">

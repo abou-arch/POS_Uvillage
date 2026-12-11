@@ -18,10 +18,22 @@ export interface Store {
   /** Vente d'un article hors stock autorisée dans ce magasin (contrat 0.11) ; absent d'une API plus ancienne : non. */
   allow_out_of_stock?: boolean;
   registers: Register[];
+  /** Permissions qui changent dans ce magasin (contrat 0.18) ; absent d'une API plus ancienne. */
+  permission_overrides?: Permissions;
 }
 
-/** Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11). */
-export interface StoreSettings { allow_out_of_stock: boolean }
+/** Niveau d'une permission (contrat 0.18, §2). */
+export type PermissionLevel = 'deny' | 'approval' | 'allow' | 'allow_review';
+/** Permission d'un utilisateur : niveau et limites (max_percent, max_quantity, max_amount). */
+export interface Grant { level: PermissionLevel; limits: Record<string, number> }
+/** Code de permission (« sale.out_of_stock »…) → niveau et limites. */
+export type Permissions = Record<string, Grant>;
+
+/**
+ * Réglages du magasin relus à chaque synchro (GET /api/stores/{id}/settings, contrat 0.11) ; permissions de
+ * l'utilisateur dans ce magasin (0.18), absentes d'une API plus ancienne.
+ */
+export interface StoreSettings { allow_out_of_stock: boolean; permissions?: Permissions }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }
@@ -30,7 +42,7 @@ export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt:
 export interface Approver { user_id: string; name: string; pin: PinHash }
 
 // Réponse de POST /auth/login : connecté, magasin et caisse pas encore choisis.
-export interface Auth { token: string; user: User; stores: Store[] }
+export interface Auth { token: string; user: User; stores: Store[]; permissions?: Permissions }
 
 export interface Session extends Auth {
   storeId: string;

@@ -11,6 +11,11 @@ Changements par version :
     `stores[].permission_overrides` (ce qui change dans ce magasin). Le champ `role` reste, avec les mêmes valeurs.
   - §12 : `permissions` dans `GET /api/admin/me`. Nouvelles routes de l'administrateur : catalogue des permissions,
     permissions des rôles, exceptions par utilisateur (§12, « Rôles et permissions »).
+  - §3 : `permissions` dans `GET /api/stores/{store_id}/settings` (celles de l'utilisateur dans ce magasin), relues
+    à chaque synchro : un droit donné par l'administrateur arrive à la caisse sans reconnexion.
+  - Vente hors stock : permise à tous quand le magasin l'autorise (`allow_out_of_stock`), sinon à l'utilisateur qui a
+    `sale.out_of_stock` à `allow` ou `allow_review`. Un arrivage (mouvement `receipt`) qui ramène le stock de l'article à
+    zéro ou plus régularise ses ventes hors stock ouvertes, sans action au back-office.
   - Avec les réglages d'origine, chaque rôle fait exactement ce qu'il faisait avant : `admin` tout, `manager` ses
     magasins sans utilisateurs ni réglages, `cashier` la caisse, avec l'accord d'un responsable pour les opérations du §11.
 - **0.15 (proposé le 10 décembre 2026)** : la déconnexion du caissier libère la caisse.
@@ -173,7 +178,7 @@ Absent (API plus ancienne) : la caisse garde ses règles par rôle (§11). Exemp
 
 `closing_difference_threshold` : écart de clôture autorisé dans ce magasin, en centimes (entier ≥ 0). Au-delà, un caissier ne peut pas valider seul la clôture de sa session (§9). La caisse garde cette valeur avec la connexion, pour s'en servir hors ligne.
 
-`allow_out_of_stock` (0.11, booléen, `false` par défaut) : vente d'un article au-delà du stock connu de la caisse. `false` : la caisse refuse la quantité en trop (« Stock insuffisant : 2 restants »). `true` : la vente passe et la ligne porte `sold_without_stock` (§5). Absent (API plus ancienne) : `false`. La caisse relit ce réglage à chaque synchro (§3, `GET /api/stores/{store_id}/settings`) et garde la dernière valeur pour travailler hors ligne.
+`allow_out_of_stock` (0.11, booléen, `false` par défaut) : vente d'un article au-delà du stock connu de la caisse. `false` : la caisse refuse la quantité en trop (« Stock insuffisant : 2 restants »), sauf pour un utilisateur qui a la permission `sale.out_of_stock` (0.18). `true` : la vente passe et la ligne porte `sold_without_stock` (§5). Absent (API plus ancienne) : `false`. La caisse relit ce réglage à chaque synchro (§3, `GET /api/stores/{store_id}/settings`) et garde la dernière valeur pour travailler hors ligne.
 
 `cashier_max_discount_percent` (entier de 0 à 100) et `cashier_max_discount` (centimes, entier ≥ 0) : remise qu'un caissier peut faire seul dans ce magasin, sur une ligne ou sur la vente. `null` veut dire qu'il n'y a pas de plafond de ce type. Au-delà de l'un des deux, il faut l'autorisation d'un responsable (§11). La caisse garde ces valeurs avec la connexion, comme le seuil d'écart.
 
@@ -328,6 +333,9 @@ Réglages du magasin que la caisse relit à chaque synchro (un changement fait a
 ```
 
 - `allow_out_of_stock` : voir §2.
+- `permissions` (0.18, proposé, facultatif) : permissions de l'utilisateur dans ce magasin, même format qu'au §2 (exceptions
+  du magasin déjà appliquées). La caisse les préfère à celles de la connexion. Absent (API plus ancienne) : celles de la
+  connexion, sinon les règles par rôle.
 - Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN` ; magasin inconnu → `404 NOT_FOUND`.
 
 ### `POST /api/receptions` (0.14, proposé)

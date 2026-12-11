@@ -107,7 +107,7 @@ describe('rôles système : mêmes droits qu’avant', () => {
     }
     const m = permissionsOf(srv.db, { id: 'x', role: 'manager' });
     const denied = Object.entries(m).filter(([, v]) => v.level !== 'allow').map(([k]) => k).sort();
-    assert.deepEqual(denied, ['backoffice.permissions', 'backoffice.settings', 'backoffice.test_reset', 'backoffice.users', 'store.all']);
+    assert.deepEqual(denied, ['backoffice.permissions', 'backoffice.settings', 'backoffice.test_reset', 'backoffice.users', 'sale.out_of_stock', 'store.all']);
     const c = permissionsOf(srv.db, { id: 'x', role: 'cashier' });
     const approval = Object.entries(c).filter(([, v]) => v.level === 'approval').map(([k]) => k).sort();
     assert.deepEqual(approval, ['cash.close_gap', 'cash.movement', 'sale.cancel', 'sale.delete_held', 'sale.discount', 'sale.refund']);
@@ -304,5 +304,54 @@ describe('migration', () => {
     assert.equal((await admin.put(`/admin/users/${created.id}`, { role: 'manager' })).status, 200);
     assert.equal(srv.db.prepare('SELECT role_id FROM users WHERE id = ?').get(created.id).role_id, null);
     assert.equal(can(srv.db, { id: created.id }, 'backoffice.access').level, 'allow');
+  });
+});
+
+describe('vente hors stock sans passer par l’administrateur', () => {
+  test('droit donné à un caissier : relu par la caisse à la synchro, magasin par magasin', async () => {
+    const level = async () => (await cashier.get('/stores/st_2/settings')).body.permissions['sale.out_of_stock'].level;
+    assert.equal(await level(), 'deny'); // par défaut : le réglage du magasin décide
+    assert.equal((await setExceptions('u_2', [{ code: 'sale.out_of_stock', store_id: 'st_2', level: 'allow' }])).status, 200);
+    assert.equal(await level(), 'allow');
+    assert.equal((await admin.get('/stores/st_1/settings')).body.permissions['sale.out_of_stock'].level, 'allow'); // admin : tout
+    await setExceptions('u_2', []);
+  });
+
+  test('un arrivage qui ramène le stock à zéro ou plus régularise les ventes hors stock de l’article', async () => {
+    const sessionId = srv.db.prepare(`SELECT id FROM cash_sessions WHERE register_id = 'reg_3' AND status = 'open'`).get().id;
+    const stock = () => srv.db.prepare(`SELECT quantity FROM stock WHERE product_id = 'p_1' AND store_id = 'st_2'`).get().quantity / 1000;
+    const open = () => srv.db.prepare(`SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE product_id = 'p_1' AND store_id = 'st_2'
+      AND resolved_at IS NULL`).get().n;
+    const s = sale({ session: { id: sessionId, store_id: 'st_2', register_id: 'reg_3' }, lines: [{ ...line(P1, stock() + 3), sold_without_stock: true }],
+      cashier_id: 'u_2' });
+    assert.equal((await cashier.post('/sales', s)).status, 201);
+    assert.equal(stock(), -3);
+    assert.equal(open(), 1);
+    // Arrivage trop petit : le stock reste négatif, la ligne aussi.
+    const receive = (quantity) => cashier.post('/receptions', { id: crypto.randomUUID(), store_id: 'st_2', lines: [{ product_id: 'p_1', quantity }] });
+    assert.equal((await receive(2)).status, 201);
+    assert.equal(open(), 1);
+    assert.equal((await receive(10)).status, 201);
+    assert.equal(stock(), 9);
+    assert.equal(open(), 0);
+    const row = srv.db.prepare(`SELECT resolved_by, resolved_note FROM out_of_stock_lines WHERE sale_id = ?`).get(s.id);
+    assert.deepEqual({ ...row }, { resolved_by: 'u_2', resolved_note: 'Arrivage reçu : stock revenu à 9' });
+  });
+
+  test('base de la version 1 : sale.out_of_stock remis à « refusé » une seule fois, réglage fait ensuite gardé', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'pos-perm-')), 'pos.db');
+    let db = openDb(file);
+    db.prepare(`UPDATE role_permissions SET level = 'allow' WHERE code = 'sale.out_of_stock'`).run();
+    db.prepare(`DELETE FROM settings WHERE key = 'permissions_version'`).run();
+    db.close();
+    db = openDb(file);
+    const level = (role) => db.prepare(`SELECT level FROM role_permissions WHERE role_id = ? AND code = 'sale.out_of_stock'`).get(role).level;
+    assert.equal(level('cashier'), 'deny');
+    assert.equal(level('manager'), 'deny');
+    db.prepare(`UPDATE role_permissions SET level = 'allow' WHERE role_id = 'cashier' AND code = 'sale.out_of_stock'`).run();
+    db.close();
+    db = openDb(file);
+    assert.equal(level('cashier'), 'allow');
+    db.close();
   });
 });

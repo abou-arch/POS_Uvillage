@@ -2,6 +2,7 @@
 // back-office arrive sans reconnexion, et la caisse s'en sert hors ligne.
 import { api } from '../api/client';
 import type { StoreSettings } from '../types';
+import { cleanPermissions } from '../state/grants';
 import { db, storeSettingsKey } from './db';
 import { useLiveQuery } from './useLiveQuery';
 
@@ -12,7 +13,9 @@ const isSettings = (v: unknown): v is StoreSettings =>
 export async function syncStoreSettings(storeId: string): Promise<void> {
   const settings = await api.storeSettings(storeId);
   if (!isSettings(settings)) throw new Error('Réglages du magasin illisibles.');
-  await db.meta.put({ key: storeSettingsKey(storeId), value: { allow_out_of_stock: settings.allow_out_of_stock } });
+  // Permissions (0.18) : un droit donné au back-office arrive à la caisse sans reconnexion.
+  const permissions = cleanPermissions(settings.permissions);
+  await db.meta.put({ key: storeSettingsKey(storeId), value: { allow_out_of_stock: settings.allow_out_of_stock, ...(permissions ? { permissions } : {}) } });
 }
 
 /** Réglages gardés sur la caisse ; null tant que la première synchro n'a pas eu lieu (la connexion sert alors). */
