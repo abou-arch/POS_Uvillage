@@ -31,6 +31,7 @@ interface Props {
   barcodeRules: BarcodeRule[]; // étiquettes de la balance (§3, contrat 0.7)
   onPick: (product: Product) => void; // article trouvé sans poids : au poids, le poids reste à saisir
   lastSale: LastSale | null;
+  onPrintLast?: (() => void) | null; // dernier ticket pas encore imprimé : l'imprimer à la demande
   overLimit: DiscountExcess | null; // remises d'un caissier au-delà du plafond (§11) ; null : pas de plafond pour ce rôle
   onCheckout: (payments: Payment[], amountReceived: number) => void;
   onHold: (note: string) => void;
@@ -41,7 +42,7 @@ interface Props {
   onOrderCode: (code: string) => void; // code d'une précommande BreakLine (« K7M2QX ») : la retirer
 }
 
-export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct, onOrderCode }: Props) {
+export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, online, onNewProduct, onOrderCode }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
@@ -174,7 +175,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       )}
 
       {cart.lines.length === 0 && lastSale ? (
-        <LastSalePanel last={lastSale} />
+        <LastSalePanel last={lastSale} onPrint={onPrintLast} />
       ) : cart.lines.length === 0 ? (
         <div className="empty">
           <span className="empty-art"><Icon name="cart" size={40} /></span>

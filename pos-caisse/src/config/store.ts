@@ -11,9 +11,6 @@ export const STORE_INFO: Record<string, StoreInfo> = {
 export const storeInfo = (storeId: string, fallbackName: string): StoreInfo =>
   STORE_INFO[storeId] ?? { name: fallbackName, address: [], ice: '' };
 
-/** Imprimer le ticket dès que le paiement est validé (sinon : bouton « Réimprimer le dernier ticket »). */
-export const AUTO_PRINT = true;
-
 /** Fuseau des heures imprimées : celui du magasin, quel que soit le réglage du poste. */
 export const TIME_ZONE = 'Africa/Casablanca';
 

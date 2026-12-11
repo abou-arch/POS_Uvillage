@@ -12,7 +12,8 @@ import { formatMad, vatBreakdownOfLines } from './totals.js';
 import { lineUnit, quantityDetail } from './units';
 
 /** Ce qu'il faut garder pour (ré)imprimer un ticket : la vente, et les noms qu'elle ne contient pas. */
-export interface ReceiptData { sale: Sale; cashier: string; customer: string | null }
+/** printed (0.25) : ticket déjà sorti ; faux : sous le seuil d'impression, il sort en original à la demande. */
+export interface ReceiptData { sale: Sale; cashier: string; customer: string | null; printed?: boolean }
 
 export interface ReceiptRow { label: string; value: string }
 

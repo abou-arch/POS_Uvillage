@@ -11,7 +11,8 @@ const SYNC: Record<LastSale['status'], string> = {
 
 // Vente qui vient d'être encaissée, affichée à la place du panier vide : le rendu à donner saute aux yeux,
 // et la douchette reste prête pour le client suivant.
-export function LastSalePanel({ last }: { last: LastSale }) {
+// onPrint : ticket pas imprimé (sous le seuil) : un grand bouton l'imprime si le client le demande.
+export function LastSalePanel({ last, onPrint }: { last: LastSale; onPrint?: (() => void) | null }) {
   const { sale } = last;
   return (
     <div className={`last-sale ${last.status}`} role="status">
@@ -28,6 +29,11 @@ export function LastSalePanel({ last }: { last: LastSale }) {
         {SYNC[last.status]}
         {last.status === 'rejected' && ` : ${last.message}. Elle reste dans les ventes à envoyer, à faire vérifier.`}
       </p>
+      {onPrint && (
+        <button type="button" className="print-ticket" onClick={onPrint} aria-label="Imprimer le ticket pour le client">
+          <Icon name="printer" size={26} /><span>Ticket</span>
+        </button>
+      )}
       <span className="muted">Scannez l’article suivant pour commencer une nouvelle vente.</span>
     </div>
   );

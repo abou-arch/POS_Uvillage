@@ -6,6 +6,7 @@ import type { Session, StoreSettings } from '../types';
 import type { Rights } from '../state/permissions';
 import { loginPermissions } from '../state/session';
 import { cleanPermissions } from '../state/grants';
+import { cleanPrinting } from '../lib/printing';
 import { db, storeSettingsKey } from './db';
 import { useLiveQuery } from './useLiveQuery';
 
@@ -19,7 +20,9 @@ export async function syncStoreSettings(storeId: string, prefetched?: unknown): 
   if (!isSettings(settings)) throw new Error('Réglages du magasin illisibles.');
   // Permissions (0.18) : un droit donné au back-office arrive à la caisse sans reconnexion.
   const permissions = cleanPermissions(settings.permissions);
-  await db.meta.put({ key: storeSettingsKey(storeId), value: { allow_out_of_stock: settings.allow_out_of_stock, ...(permissions ? { permissions } : {}) } });
+  await db.meta.put({ key: storeSettingsKey(storeId), value: {
+    allow_out_of_stock: settings.allow_out_of_stock, printing: cleanPrinting(settings.printing), ...(permissions ? { permissions } : {}),
+  } });
 }
 
 /** Réglages gardés sur la caisse ; null tant que la première synchro n'a pas eu lieu (la connexion sert alors). */

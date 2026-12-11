@@ -359,6 +359,9 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .burst { position:relative; display:grid; place-items:center; }
 .burst > .icon { box-sizing:content-box; padding:10px; border-radius:50%; background:var(--ok-soft); color:var(--ok); }
 .last-sale .title { font-size:20px; font-weight:650; letter-spacing:-.02em; } .last-sale .ticket { font-weight:600; font-variant-numeric:tabular-nums; }
+/* Ticket pas imprimé (sous le seuil, 0.25) : un grand bouton à toucher si le client le demande. */
+.last-sale .print-ticket { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-width:160px; min-height:64px; padding:0 24px; border:2px solid var(--accent-line); border-radius:var(--r-md); background:var(--surface); color:var(--accent); font-size:18px; font-weight:700; cursor:pointer; }
+.last-sale .print-ticket:active { background:var(--accent-soft); }
 .change-due { display:grid; justify-items:center; margin:6px 0; padding:10px 28px; background:var(--ok-soft); border-radius:var(--r-md); color:var(--ok-strong); }
 .change-due span { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; }
 .change-due strong { font-size:36px; font-weight:750; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }

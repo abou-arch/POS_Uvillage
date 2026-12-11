@@ -5,6 +5,9 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.25 (proposé le 11 décembre 2026)** : impression automatique du ticket selon un seuil. Ajouts seulement.
+  - §3 : `printing` dans `GET /api/stores/{id}/settings` : `{ "mode": "threshold" | "always" | "never", "threshold": 5000,
+    "documents": true }`. Réglé par l'administrateur (`PUT /api/admin/stores/{id}/printing`, même corps, champs facultatifs).
 - **0.24 (proposé le 11 décembre 2026)** : article à stock non suivi créé à la caisse. Ajouts seulement.
   - §3 : `stock_tracked` (facultatif, vrai par défaut) dans `POST /api/products` ; `false` avec `reception` : `400`.
 - **0.23 (proposé le 11 décembre 2026)** : articles épinglés en tête de la grille. Ajouts seulement.
@@ -401,6 +404,10 @@ Réglages du magasin que la caisse relit à chaque synchro (un changement fait a
 - `permissions` (0.18, proposé, facultatif) : permissions de l'utilisateur dans ce magasin, même format qu'au §2 (exceptions
   du magasin déjà appliquées). La caisse les préfère à celles de la connexion. Absent (API plus ancienne) : celles de la
   connexion, sinon les règles par rôle.
+- `printing` (0.25, facultatif) : impression automatique du ticket de vente. `mode` : `threshold` (défaut, le ticket sort
+  seul si le total TTC atteint `threshold`, en centimes, 5000 par défaut, sinon rien ne s'imprime), `always` ou `never`
+  (seulement à la demande). `documents` (vrai par défaut) : ventes à crédit, retours, mouvements d'espèces, règlements et
+  rapports de caisse imprimés quel que soit le montant. Absent (API plus ancienne) : les valeurs par défaut.
 - Magasin qui n'est pas dans les `store_ids` de l'utilisateur → `403 FORBIDDEN` ; magasin inconnu → `404 NOT_FOUND`.
 
 ### `POST /api/receptions` (0.14, proposé)

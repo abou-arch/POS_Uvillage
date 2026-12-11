@@ -195,7 +195,9 @@ app.get('/api/stores/:id/settings', (req, res) => {
   if (!req.user.store_ids.includes(req.params.id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
   const store = stores.find((s) => s.id === req.params.id);
   if (!store) return err(res, 404, 'NOT_FOUND', 'Magasin introuvable');
-  res.json({ allow_out_of_stock: store.allow_out_of_stock === true });
+  // printing (0.25) : impression automatique du ticket de vente, à partir de 50 DH par défaut.
+  res.json({ allow_out_of_stock: store.allow_out_of_stock === true,
+    printing: store.printing ?? { mode: 'threshold', threshold: 5000, documents: true } });
 });
 
 // Règles des codes-barres de la balance du magasin (§3, contrat 0.7).

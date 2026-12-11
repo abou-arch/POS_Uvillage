@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/totals.js';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
+import { printingOf } from '../printing.js';
 import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
@@ -272,12 +273,13 @@ export function posRoutes(db) {
   // caisse sans reconnexion.
   r.get('/stores/:id/settings', (req, res) => {
     requireStore(req, req.params.id);
-    const store = get(db, 'SELECT allow_out_of_stock FROM stores WHERE id = ?', req.params.id);
+    const store = get(db, 'SELECT * FROM stores WHERE id = ?', req.params.id);
     if (!store) fail(404, 'NOT_FOUND', 'Magasin introuvable');
     // data_generation : augmente à chaque remise à zéro ; la caisse efface alors ses ventes de test.
     // permissions (0.18) : celles de l'utilisateur dans ce magasin, relues à chaque synchro : un droit donné par
     // l'administrateur arrive à la caisse sans reconnexion.
-    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, data_generation: dataGeneration(db),
+    // printing (0.25) : impression automatique du ticket de vente, réglée par l'administrateur.
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, printing: printingOf(store), data_generation: dataGeneration(db),
       permissions: permissionsOf(db, req.user, { storeId: req.params.id }) });
   });
 

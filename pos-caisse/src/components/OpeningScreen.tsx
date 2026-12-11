@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
+import { storeInfo, TIME_ZONE } from '../config/store';
+import { useStoreSettings } from '../db/storeSettings';
+import { autoPrintsDocuments, cleanPrinting } from '../lib/printing';
 import { claimCashSession, openCashSession, sessionReceipt, unknownServerSession } from '../db/cashSessions';
 import { buildOpening, MAX_TEXT_LENGTH, openingError, type LocalCashSession } from '../lib/cashSession';
 import { receiptDate, signedMad } from '../lib/receipt';
@@ -78,12 +80,13 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
     }
   }, [print, registerName, session.storeId, storeName]);
 
-  // Juste après la clôture, le rapport s'imprime tout seul, comme le ticket après une vente.
+  // Juste après la clôture, le rapport s'imprime tout seul (réglage « documents » du magasin, 0.25).
+  const autoPrint = autoPrintsDocuments(cleanPrinting(useStoreSettings(session.storeId)?.printing));
   useEffect(() => {
-    if (!AUTO_PRINT || !closedNow || lastClosed?.id !== closedNow || autoPrinted.current === closedNow) return;
+    if (!autoPrint || !closedNow || lastClosed?.id !== closedNow || autoPrinted.current === closedNow) return;
     autoPrinted.current = closedNow;
     void printClosing(lastClosed);
-  }, [closedNow, lastClosed, printClosing]);
+  }, [autoPrint, closedNow, lastClosed, printClosing]);
 
   function recheck() {
     setServer({ status: 'checking' });

@@ -1,10 +1,11 @@
-// Réglages : vente hors stock par magasin (responsables et administrateur) ; taux de TVA proposés pour les articles,
+// Réglages : vente hors stock par magasin (responsables et administrateur) ; impression du ticket par magasin, taux de TVA proposés pour les articles,
 // fuseau horaire des rapports, connexion BreakLine (administrateur seulement).
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
-import type { Settings, Store } from '../api/types'
+import type { Printing, Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
+import { centsToInput, formatMad, parseMad } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
 
 export function SettingsPage() {
@@ -37,6 +38,7 @@ export function SettingsPage() {
       <StockPolicyPanel />
       <TestResetPanel />
       {isAdmin && <>
+      <PrintingPanel />
       <form onSubmit={submit} className="grid">
         <Panel title="Taux de TVA">
           <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
@@ -70,6 +72,73 @@ export function SettingsPage() {
       <BreaklinePanel />
       </>}
     </>
+  )
+}
+
+const DEFAULT_PRINTING: Printing = { mode: 'threshold', threshold: 5000, documents: true }
+
+/**
+ * Impression automatique du ticket (contrat 0.25), magasin par magasin (administrateur). Les caisses prennent le
+ * changement à leur synchro suivante.
+ */
+function PrintingPanel() {
+  const { me } = useApp()
+  return (
+    <Panel title="Impression du ticket de caisse">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
+        <p className="muted small">
+          Sous le montant choisi, aucun ticket ne sort : la vente va plus vite. Si le client le demande, le caissier touche
+          le bouton « Ticket » qui s’affiche après la vente. Les caisses prennent le changement à leur synchronisation suivante.
+        </p>
+        {me.stores.map((s) => <PrintingForm key={s.id} store={s} />)}
+      </div>
+    </Panel>
+  )
+}
+
+function PrintingForm({ store }: { store: Store }) {
+  const { reloadMe, notify } = useApp()
+  const saved = store.printing ?? DEFAULT_PRINTING
+  const [mode, setMode] = useState(saved.mode)
+  const [amount, setAmount] = useState(centsToInput(saved.threshold))
+  const [documents, setDocuments] = useState(saved.documents)
+  const [busy, setBusy] = useState(false)
+  const threshold = parseMad(amount)
+  const invalid = mode === 'threshold' && threshold === null
+  const changed = mode !== saved.mode || documents !== saved.documents || (mode === 'threshold' && threshold !== saved.threshold)
+
+  async function save() {
+    if (invalid) return
+    setBusy(true)
+    try {
+      const body: Partial<Printing> = { mode, documents, ...(mode === 'threshold' && threshold !== null ? { threshold } : {}) }
+      await api.put<Store>(`/admin/stores/${encodeURIComponent(store.id)}/printing`, body)
+      await reloadMe()
+      notify(`${store.name} : ${mode === 'always' ? 'ticket imprimé à chaque vente' : mode === 'never' ? 'ticket imprimé seulement à la demande'
+        : `ticket imprimé à partir de ${formatMad(threshold ?? 0)}`}.`)
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <fieldset className="printing-form" style={{ display: 'grid', gap: 'var(--sp-2)', border: 0, padding: 0, margin: 0 }}>
+      <legend><strong>{store.name}</strong></legend>
+      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'threshold'} onChange={() => setMode('threshold')} />
+        Imprimer tout seul à partir de
+        <input inputMode="decimal" value={amount} aria-label="Montant minimum en DH" aria-invalid={invalid} style={{ width: 90 }}
+          onChange={(e) => { setAmount(e.target.value); setMode('threshold') }} /> DH</label>
+      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'always'} onChange={() => setMode('always')} />
+        Imprimer à chaque vente</label>
+      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'never'} onChange={() => setMode('never')} />
+        Ne jamais imprimer tout seul (seulement à la demande)</label>
+      <label className="check"><input type="checkbox" checked={documents} onChange={(e) => setDocuments(e.target.checked)} />
+        Toujours imprimer les preuves : ventes à crédit, retours, entrées et sorties d’espèces, règlements, rapports de caisse</label>
+      {invalid && <p className="alert"><Icon name="alert" />Montant invalide : par exemple 50 ou 50,00.</p>}
+      <div><Button small variant="primary" icon="check" busy={busy} disabled={!changed || invalid} onClick={() => void save()}>Enregistrer</Button></div>
+    </fieldset>
   )
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
-import { AUTO_PRINT, storeInfo, TIME_ZONE } from '../config/store';
+import { storeInfo, TIME_ZONE } from '../config/store';
+import { autoPrintsDocuments, autoPrintsSale, cleanPrinting } from '../lib/printing';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
 import { useRights, useStoreSettings } from '../db/storeSettings';
@@ -148,6 +149,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const rights = useRights(session);
   // Vente hors stock (contrat 0.11, 0.18) : réglage et permissions relus à chaque synchro, sinon ceux de la connexion.
   const storeSettings = useStoreSettings(session.storeId);
+  const printing = cleanPrinting(storeSettings?.printing);
   // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
   const clockWrong = useClockCheck(TIME_ZONE);
   // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18) : seul, ou avec le PIN
@@ -229,6 +231,15 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const store = storeInfo(session.storeId, storeName);
 
   const printSale = (data: ReceiptData, copy: boolean) => print({ kind: 'sale', receipt: buildReceipt(data, store, TIME_ZONE), copy });
+  // Dernier ticket : pas encore imprimé (sous le seuil, 0.25), il sort en original ; sinon en duplicata.
+  function printLast() {
+    if (!receipt) return;
+    if (receipt.printed !== false) return printSale(receipt, true);
+    const done = { ...receipt, printed: true };
+    saveLastReceipt(session.registerId, done);
+    setReceipt(done);
+    printSale(done, false);
+  }
   const printRefund = (data: RefundReceiptData, copy: boolean) =>
     print({ kind: 'refund', receipt: buildRefundReceipt(data, store, TIME_ZONE, copy) });
   const printMovement = (movement: LocalCashMovement, copy: boolean) =>
@@ -299,10 +310,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       checkingOut.current = false;
     }
     sync.sync();
-    const ticket = { sale, ...names };
+    // Sous le seuil d'impression (0.25), rien ne sort : le client qui le demande l'a avec le bouton « Ticket ».
+    const printed = autoPrintsSale(printing, sale);
+    const ticket = { sale, ...names, printed };
     saveLastReceipt(session.registerId, ticket);
     setReceipt(ticket);
-    if (AUTO_PRINT) printSale(ticket, false);
+    if (printed) printSale(ticket, false);
     setRecountAsk(soldBeyondStock(cart.lines, products.value));
     dispatch({ type: 'clear' });
     setError(null);
@@ -453,7 +466,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     const data = { refund, ...names };
     setRefundDone(data);
     setRefunding(null);
-    if (AUTO_PRINT) printRefund(data, false);
+    if (autoPrintsDocuments(printing)) printRefund(data, false);
     document.getElementById('scan')?.focus();
     return null;
   }
@@ -523,7 +536,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     sync.sync();
     setPaymentDone(saved);
     closePayment();
-    if (AUTO_PRINT) printPayment(saved, false); // le reçu remis au client
+    if (autoPrintsDocuments(printing)) printPayment(saved, false); // le reçu remis au client
     return null;
   }
 
@@ -544,7 +557,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         available: expected.cash, now: new Date(),
       });
       const saved = await recordCashMovement(movement, session.user.name, approval.approverName);
-      if (AUTO_PRINT) printMovement(saved, false); // la preuve papier du mouvement, à signer
+      if (autoPrintsDocuments(printing)) printMovement(saved, false); // la preuve papier du mouvement, à signer
     } catch (e) {
       setError(storageMessage(e, 'Stockage local indisponible : le mouvement d’espèces n’est pas enregistré.'));
     }
@@ -639,9 +652,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
-        <button className="held-button" disabled={!receipt} onClick={() => receipt && printSale(receipt, true)}
-          aria-label="Réimprimer le dernier ticket" title={receipt ? `Réimprimer le ticket ${receipt.sale.number}` : 'Aucun ticket à réimprimer'}>
-          <Icon name="printer" size={18} /><span className="label optional">Réimprimer</span>
+        <button className="held-button" disabled={!receipt} onClick={printLast}
+          aria-label={receipt?.printed === false ? 'Imprimer le dernier ticket' : 'Réimprimer le dernier ticket'}
+          title={receipt ? `${receipt.printed === false ? 'Imprimer' : 'Réimprimer'} le ticket ${receipt.sale.number}` : 'Aucun ticket à imprimer'}>
+          <Icon name="printer" size={18} /><span className="label optional">{receipt?.printed === false ? 'Imprimer' : 'Réimprimer'}</span>
         </button>
       </TopBar>
       {error && (
@@ -743,6 +757,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <Cart cart={cart} dispatch={cartDispatch} products={products.value} categories={categories} barcodeRules={barcodeRules} onPick={pick}
           canAddSpecial={hasRight(role, 'customer.special', (r) => r !== 'cashier')}
           lastSale={lastSale && lastSaleView(lastSale)}
+          onPrintLast={receipt && receipt.printed === false && receipt.sale.id === lastSale?.id ? printLast : null}
           overLimit={overLimit} onCheckout={checkout} onHold={hold}
           storeId={session.storeId} online={sync.connection !== 'offline'} onNewProduct={(barcode) => setCreatingProduct({ barcode })}
           onOrderCode={takeOrder} />

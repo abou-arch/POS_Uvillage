@@ -13,6 +13,8 @@ export interface Store {
   closing_difference_threshold: number; cashier_max_discount_percent: number | null; cashier_max_discount: number | null
   /** Vente d'un article hors stock autorisée à la caisse (contrat 0.11). */
   allow_out_of_stock: boolean
+  /** Impression automatique du ticket (contrat 0.25). */
+  printing?: Printing
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
 
@@ -24,6 +26,8 @@ export interface OutOfStockRow {
   resolved_note: string | null
 }
 export interface OutOfStockList { total: number; rows: OutOfStockRow[] }
+/** Ticket imprimé tout seul : à partir de threshold (centimes), toujours ou jamais ; documents : preuves toujours. */
+export interface Printing { mode: 'threshold' | 'always' | 'never'; threshold: number; documents: boolean }
 export interface Settings { tva_rates: number[]; timezone: string }
 /** Niveau d'une permission (contrat 0.18) : refusé, avec l'accord d'un responsable, permis, permis « à vérifier ». */
 export type PermissionLevel = 'deny' | 'approval' | 'allow' | 'allow_review'

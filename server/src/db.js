@@ -380,6 +380,10 @@ function migrate(db) {
   add('products', 'promo_start', 'TEXT');
   add('products', 'promo_end', 'TEXT');
   add('products', 'promo_updated_at', 'TEXT');
+  // Contrat 0.25 : impression automatique du ticket, réglée par magasin (src/printing.js).
+  add('stores', 'receipt_print_mode', "TEXT NOT NULL DEFAULT 'threshold'");
+  add('stores', 'receipt_print_threshold', 'INTEGER NOT NULL DEFAULT 5000');
+  add('stores', 'print_documents', 'INTEGER NOT NULL DEFAULT 1');
   // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
   // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
   db.exec(`CREATE TABLE IF NOT EXISTS receptions (
