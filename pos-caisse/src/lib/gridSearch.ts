@@ -33,7 +33,10 @@ export function searchRank(p: Searchable, query: string): number | null {
 /** Article affiché pour cette recherche. */
 export const matchesSearch = (p: Searchable, query: string) => searchRank(p, query) !== null;
 
-type Sortable = Pick<Product, 'name' | 'sales_30d'> & Partial<Pick<Product, 'barcode'>>;
+type Sortable = Pick<Product, 'name' | 'sales_30d'> & BarcodeInfo;
+
+/** Ce qui dit si un article se scanne : son code-barres, et au besoin son unité et son code interne. */
+type BarcodeInfo = Partial<Pick<Product, 'barcode' | 'unit' | 'code'>>;
 
 /**
  * Les articles les plus vendus d'abord (tickets des 30 derniers jours, contrat 0.15), puis par nom.
@@ -49,17 +52,21 @@ export function byPopularity(a: Sortable, b: Sortable): number {
  */
 export const isInternalBarcode = (barcode: string) => /^29\d{11}$/.test(barcode);
 
-/** Article sans code-barres fabricant : il ne se scanne pas (pain, fruits et légumes, vrac…), on le touche dans la grille. */
-export function hasNoBarcode(p: Partial<Pick<Product, 'barcode'>>): boolean {
+/**
+ * Article qui ne se scanne pas, qu'on touche dans la grille : sans code-barres, avec un code interne « 29… » donné par
+ * le serveur, avec son code article recopié comme code-barres (IT0083), ou vendu au poids (pain, fruits et légumes,
+ * vrac : la balance les pèse au comptoir).
+ */
+export function hasNoBarcode(p: BarcodeInfo): boolean {
   const code = p.barcode?.trim() ?? '';
-  return code === '' || isInternalBarcode(code);
+  return code === '' || isInternalBarcode(code) || (!!p.code && code === p.code) || p.unit === 'kg';
 }
 
 /** Section « Sans code-barres » de la grille, à côté de « Tout » et des catégories. */
 export const NO_BARCODE_SECTION = 'sans-code-barres';
 
 /** Article montré dans la section choisie : '' (Tout), « Sans code-barres », ou l'id d'une catégorie. */
-export function inSection(p: Pick<Product, 'category_id'> & Partial<Pick<Product, 'barcode'>>, section: string): boolean {
+export function inSection(p: Pick<Product, 'category_id'> & BarcodeInfo, section: string): boolean {
   if (!section) return true;
   if (section === NO_BARCODE_SECTION) return hasNoBarcode(p);
   return p.category_id === section;

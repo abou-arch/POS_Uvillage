@@ -24,7 +24,8 @@ const hueStyle = (categoryId: string | null) => {
 };
 
 export function ProductGrid({ products, categories, brands, onAdd, onNewProduct, onScanCode }: Props) {
-  const [categoryId, setCategoryId] = useState('');
+  // null : section par défaut, « Sans code-barres » s'il y en a (on scanne le reste, on touche ceux-là), sinon « Tout ».
+  const [chosen, setCategoryId] = useState<string | null>(null);
   const [brandId, setBrandId] = useState('');
   const [query, setQuery] = useState('');
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -33,15 +34,19 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
   const stockRight = useRight('sale.out_of_stock');
   const outLabel = stockRight.state === 'off' ? 'Rupture' : stockRight.state === 'pin' ? 'Rupture · vente avec PIN' : 'Rupture · vente permise';
 
+  // Section « Sans code-barres » : les articles qu'on ne peut pas scanner, très vendus (pain, vrac…), à portée d'un clic.
+  const noBarcodeCount = useMemo(() => products.filter((p) => p.active && hasNoBarcode(p)).length, [products]);
+  const categoryId = chosen ?? (noBarcodeCount > 0 ? NO_BARCODE_SECTION : '');
+  // Une recherche dans « Sans code-barres » cherche dans tout le catalogue : on n'y trouverait pas un article scanné.
+  const section = categoryId === NO_BARCODE_SECTION && query.trim() ? '' : categoryId;
+
   const visible = useMemo(() => {
     // Sans recherche : sans code-barres puis les plus vendus ; avec : dans l'ordre des lettres tapées (« pain » → PAIN…).
     return sortForGrid(products.filter((p) =>
       p.active &&
-      inSection(p, categoryId) &&
+      inSection(p, section) &&
       (!brandId || p.brand_id === brandId)), query);
-  }, [products, categoryId, brandId, query]);
-  // Section « Sans code-barres » : les articles qu'on ne peut pas scanner, très vendus (pain, vrac…), à portée d'un clic.
-  const noBarcodeCount = useMemo(() => products.filter((p) => p.active && hasNoBarcode(p)).length, [products]);
+  }, [products, section, brandId, query]);
 
   return (
     <section className="panel grid-panel">
@@ -68,15 +73,13 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
         )}
       </div>
       <div className="chips" role="group" aria-label="Catégories">
+        <button type="button" className={`chip no-barcode ${categoryId === NO_BARCODE_SECTION ? 'active' : ''}`}
+          aria-pressed={categoryId === NO_BARCODE_SECTION} onClick={() => setCategoryId(NO_BARCODE_SECTION)}
+          title="Articles sans code-barres : ils ne se scannent pas, on les touche ici">
+          <Icon name="barcode" size={15} />Sans code-barres<span className="chip-count">{noBarcodeCount}</span>
+        </button>
         <button type="button" className={`chip ${categoryId === '' ? 'active' : ''}`}
           aria-pressed={categoryId === ''} onClick={() => setCategoryId('')}><Icon name="grid" size={15} />Tout</button>
-        {noBarcodeCount > 0 && (
-          <button type="button" className={`chip no-barcode ${categoryId === NO_BARCODE_SECTION ? 'active' : ''}`}
-            aria-pressed={categoryId === NO_BARCODE_SECTION} onClick={() => setCategoryId(NO_BARCODE_SECTION)}
-            title="Articles sans code-barres : ils ne se scannent pas, on les touche ici">
-            <Icon name="barcode" size={15} />Sans code-barres<span className="chip-count">{noBarcodeCount}</span>
-          </button>
-        )}
         {categories.map((c) => (
           <button key={c.id} type="button" className={`chip ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
             aria-pressed={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
@@ -85,7 +88,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
         ))}
       </div>
       {/* La clé change avec le filtre : les vignettes réapparaissent en cascade à chaque catégorie. */}
-      <div className="grid" key={`${categoryId}|${brandId}`}>
+      <div className="grid" key={`${section}|${brandId}`}>
         {visible.map((p) => {
           const tracked = p.stock_tracked !== false;
           const level = !tracked ? '' : p.stock <= 0 ? 'out' : p.stock <= p.stock_alert ? 'low' : '';
@@ -115,7 +118,13 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
             </button>
           );
         })}
-        {visible.length === 0 && <p className="muted grid-empty">Aucun article ne correspond.</p>}
+        {visible.length === 0 && (
+          <p className="muted grid-empty">
+            {section === NO_BARCODE_SECTION
+              ? 'Aucun article sans code-barres pour l’instant. Un article créé sans code-barres, ou vendu au poids, apparaîtra ici.'
+              : 'Aucun article ne correspond.'}
+          </p>
+        )}
       </div>
     </section>
   );

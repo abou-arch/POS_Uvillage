@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byPopularity, inSection, matchesSearch, NO_BARCODE_SECTION, scannedCode, searchRank, sortForGrid } from './gridSearch';
+import { byPopularity, hasNoBarcode, inSection, matchesSearch, NO_BARCODE_SECTION, scannedCode, searchRank, sortForGrid } from './gridSearch';
 
 describe('ordre de la grille', () => {
   it('plus vendu d’abord, puis par nom ; fréquence absente = 0', () => {
@@ -87,6 +87,11 @@ describe('section « Sans code-barres »', () => {
     expect(inSection({ ...base, barcode: '2912345678901' }, NO_BARCODE_SECTION)).toBe(true);
     expect(inSection({ ...base, barcode: '2012345678901' }, NO_BARCODE_SECTION)).toBe(false); // étiquette de balance
     expect(inSection({ ...base, barcode: '29123' }, NO_BARCODE_SECTION)).toBe(false);
+  });
+  it('vendu au poids, ou code article recopié comme code-barres : sans code-barres', () => {
+    expect(hasNoBarcode({ barcode: '6111234567890', unit: 'kg' })).toBe(true);
+    expect(hasNoBarcode({ barcode: 'IT0083', code: 'IT0083', unit: 'unit' })).toBe(true);
+    expect(hasNoBarcode({ barcode: '6111234567890', code: 'IT0083', unit: 'unit' })).toBe(false);
   });
   it('dans « Tout », les codes internes « 29… » passent aussi en tête', () => {
     const items = [
