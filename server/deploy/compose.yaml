@@ -29,6 +29,9 @@ services:
       - traefik.http.routers.pos.tls=true
       - traefik.http.routers.pos.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
       - traefik.http.services.pos.loadbalancer.server.port=4100
+      # Réponses compressées (gzip, brotli) : catalogue de la caisse et fichiers de l'application 5 à 10 fois plus légers.
+      - traefik.http.middlewares.pos-compress.compress=true
+      - traefik.http.routers.pos.middlewares=pos-compress
 
 networks:
   uvillage:

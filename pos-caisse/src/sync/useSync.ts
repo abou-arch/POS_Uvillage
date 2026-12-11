@@ -12,6 +12,7 @@ import { db } from '../db/db';
 import { ensureMigrated } from '../db/migrate';
 import { dexieOutbox, isOutboxEntry } from '../db/outbox';
 import { useLiveQuery } from '../db/useLiveQuery';
+import { api } from '../api/client';
 import { apiSenders, createSyncLoop, flushOutbox } from './sync';
 
 export type Connection = 'online' | 'offline' | 'syncing';
@@ -43,8 +44,10 @@ export function useSync(storeId: string) {
       setConnection('syncing');
       try {
         await ensureMigrated(); // les ventes à envoyer de l'ancienne version partent aussi
+        // Réglages du magasin lus une seule fois par passage : génération de données (remise à zéro) et droits.
+        const settings = await api.storeSettings(storeId).catch(() => null);
         // Remise à zéro faite au back-office : les ventes de test de ce poste sont effacées avant tout envoi.
-        if (await checkDataReset(storeId).catch(() => false)) {
+        if (settings && await checkDataReset(storeId, settings).catch(() => false)) {
           window.location.reload();
           return 'offline';
         }
@@ -54,15 +57,20 @@ export function useSync(storeId: string) {
           setConnection('offline');
           return flush.status === 'unauthorized' ? 'unauthorized' : 'offline';
         }
-        await syncCatalog(storeId);
-        // Responsables et empreinte de leur PIN (§11) : en cas d'échec, la liste gardée sur la caisse reste valable.
-        await syncApprovers(storeId).catch(() => {});
-        // Règles des codes-barres de la balance (§3) : en cas d'échec, les règles gardées restent valables.
-        await syncBarcodeRules(storeId).catch(() => {});
-        // Réglages du magasin (vente hors stock, contrat 0.11) : en cas d'échec, ceux gardés sur la caisse restent valables.
-        await syncStoreSettings(storeId).catch(() => {});
-        // Pièces réservées en ligne (contrat 0.14) : en cas d'échec, la dernière photo reste valable.
-        await syncReservations(storeId).catch(() => {});
+        // Le reste part en même temps (un seul aller-retour au lieu de cinq à la suite). Chaque partie est facultative,
+        // sauf le catalogue : en cas d'échec, ce qui est gardé sur la caisse reste valable.
+        const [catalog] = await Promise.allSettled([
+          syncCatalog(storeId),
+          // Responsables et empreinte de leur PIN (§11).
+          syncApprovers(storeId),
+          // Règles des codes-barres de la balance (§3).
+          syncBarcodeRules(storeId),
+          // Réglages du magasin (vente hors stock 0.11, droits 0.18) : ceux lus plus haut, sinon redemandés.
+          syncStoreSettings(storeId, settings ?? undefined),
+          // Pièces réservées en ligne (contrat 0.14).
+          syncReservations(storeId),
+        ]);
+        if (catalog.status === 'rejected') throw catalog.reason;
       } catch {
         setConnection('offline'); // API injoignable pour le catalogue, ou base locale indisponible
         return 'offline';

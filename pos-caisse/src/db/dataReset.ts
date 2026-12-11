@@ -9,9 +9,12 @@ const KEY = 'dataGeneration';
 const LOCAL_PREFIXES = ['pos.lastReceipt.', 'pos.ticketCounter.'];
 const META_PREFIXES = ['ticketCounter.', 'refundCounter.'];
 
-/** Génération lue sur le serveur ; true si les données de test de ce poste viennent d'être effacées. */
-export async function checkDataReset(storeId: string): Promise<boolean> {
-  const settings = (await api.storeSettings(storeId)) as { data_generation?: unknown } | null;
+/**
+ * Génération lue sur le serveur ; true si les données de test de ce poste viennent d'être effacées.
+ * `prefetched` : réglages du magasin déjà lus pendant cette synchro (une seule requête pour les deux usages).
+ */
+export async function checkDataReset(storeId: string, prefetched?: unknown): Promise<boolean> {
+  const settings = (prefetched !== undefined ? prefetched : await api.storeSettings(storeId)) as { data_generation?: unknown } | null;
   const generation = settings?.data_generation;
   if (typeof generation !== 'number' || !Number.isInteger(generation)) return false; // serveur plus ancien
   const mine = (await db.meta.get(KEY))?.value;

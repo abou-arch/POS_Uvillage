@@ -25,6 +25,9 @@ export function serveApps(app, repoRoot) {
       // index.html et le service worker toujours revérifiés : une nouvelle version est vue au rechargement suivant.
       setHeaders: (res, file) => {
         if (/(index\.html|sw\.js|manifest\.webmanifest)$/.test(file)) res.setHeader('Cache-Control', 'no-cache');
+        // Fichiers construits (assets/nom-empreinte.js) : leur nom change à chaque version, ils ne changent jamais.
+        // Gardés un an : le navigateur ne redemande plus rien au serveur pour eux.
+        else if (/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       },
     }));
     // Toute autre page de l'application : index.html (applications d'une seule page).

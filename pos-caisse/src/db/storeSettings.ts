@@ -13,8 +13,9 @@ const isSettings = (v: unknown): v is StoreSettings =>
   typeof v === 'object' && v !== null && typeof (v as StoreSettings).allow_out_of_stock === 'boolean';
 
 /** Remplace les réglages gardés par ceux de l'API. Lève une erreur si l'API ne répond pas : les anciens restent. */
-export async function syncStoreSettings(storeId: string): Promise<void> {
-  const settings = await api.storeSettings(storeId);
+export async function syncStoreSettings(storeId: string, prefetched?: unknown): Promise<void> {
+  // prefetched : réglages déjà lus au début de la synchro, pas redemandés.
+  const settings = prefetched !== undefined ? prefetched : await api.storeSettings(storeId);
   if (!isSettings(settings)) throw new Error('Réglages du magasin illisibles.');
   // Permissions (0.18) : un droit donné au back-office arrive à la caisse sans reconnexion.
   const permissions = cleanPermissions(settings.permissions);
