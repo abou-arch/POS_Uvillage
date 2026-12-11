@@ -6,6 +6,7 @@ import { syncApprovers } from '../db/approvers';
 import { syncBarcodeRules } from '../db/barcodeRules';
 import { syncCatalog } from '../db/catalog';
 import { syncStoreSettings } from '../db/storeSettings';
+import { checkDataReset } from '../db/dataReset';
 import { syncReservations } from '../db/reservations';
 import { db } from '../db/db';
 import { ensureMigrated } from '../db/migrate';
@@ -42,6 +43,11 @@ export function useSync(storeId: string) {
       setConnection('syncing');
       try {
         await ensureMigrated(); // les ventes à envoyer de l'ancienne version partent aussi
+        // Remise à zéro faite au back-office : les ventes de test de ce poste sont effacées avant tout envoi.
+        if (await checkDataReset(storeId).catch(() => false)) {
+          window.location.reload();
+          return 'offline';
+        }
         const flush = await flushOutbox(dexieOutbox, apiSenders, { includeErrors: force });
         record(flush.sent, flush.rejected);
         if (flush.status !== 'done') {

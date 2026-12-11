@@ -10,6 +10,9 @@ import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toM
 import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
 import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
 import { DEFAULT_TVA_RATES } from '../seed.js';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { resetPreview, testReset } from '../testReset.js';
 import { clean, fail, fitsUnit, isDay, isId, isInt, isQuantity, isUuid, round3 } from '../validate.js';
 import { inList, newId, pageOf, periodOf, storesOf } from './common.js';
 import { customerFields, expectedByMethod, publicSession } from './pos.js';
@@ -27,7 +30,7 @@ export const OVERDUE_HOURS = 48;
 const adminOnly = (req) => { if (req.user.role !== 'admin') fail(403, 'FORBIDDEN', 'Réservé à l’administrateur'); };
 const tvaRates = (db) => getSetting(db, 'tva_rates', DEFAULT_TVA_RATES);
 
-export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
+export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = null } = {}) {
   const r = Router();
 
   r.use((req, _res, next) => {
@@ -730,6 +733,24 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       out_of_stock: { count: outOfStock.n, oldest: outOfStock.oldest },
       receptions: { count: receptions.n, oldest: receptions.oldest },
     });
+  });
+
+  // Remise à zéro avant ouverture (administrateur) : aperçu, puis effacement des ventes de test (src/testReset.js).
+  r.get('/test-reset', (req, res) => {
+    adminOnly(req);
+    res.json(resetPreview(db));
+  });
+  r.post('/test-reset', (req, res) => {
+    adminOnly(req);
+    if (req.body?.confirm !== 'EFFACER') fail(400, 'CONFIRMATION_REQUIRED', 'Tapez EFFACER pour confirmer');
+    try {
+      const dir = backupDir ?? join(tmpdir(), 'pos-backups');
+      res.json(testReset(db, { stock: req.body?.stock, userId: req.user.id, backupDir: dir }));
+    } catch (e) {
+      if (e.code === 'RESET_LOCKED') fail(409, 'RESET_LOCKED', e.message);
+      if (e.code === 'INVALID_DATA') fail(400, 'INVALID_DATA', e.message);
+      fail(500, 'RESET_FAILED', `Remise à zéro impossible, rien n’a été effacé : ${e.message}`);
+    }
   });
 
   r.post('/stores/:id/registers', (req, res) => {

@@ -47,7 +47,7 @@ function securityHeaders(req, res, next) {
  *   « loopback » par défaut (proxy sur le même poste). Docker derrière Traefik : « loopback, uniquelocal ».
  */
 export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES, photos = null,
-  trustProxy = 'loopback' }) {
+  trustProxy = 'loopback', backupDir = null }) {
   ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
@@ -161,7 +161,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
 
   app.use('/api', accountRoutes(db));
   if (photos) app.use('/api/admin', photoRoutes(db, photos));
-  app.use('/api/admin', adminRoutes(db, { pinIterations }));
+  app.use('/api/admin', adminRoutes(db, { pinIterations, backupDir }));
   app.use('/api', posRoutes(db));
 
   app.use('/api', () => fail(404, 'NOT_FOUND', 'Route inconnue'));

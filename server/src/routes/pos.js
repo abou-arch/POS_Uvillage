@@ -8,6 +8,7 @@ import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup }
 import {
   approvalWarning, customerBalance, isResponsible, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
+import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
 import { receptionPosRoutes } from './receptions.js';
@@ -239,7 +240,8 @@ export function posRoutes(db) {
     requireStore(req, req.params.id);
     const store = get(db, 'SELECT allow_out_of_stock FROM stores WHERE id = ?', req.params.id);
     if (!store) fail(404, 'NOT_FOUND', 'Magasin introuvable');
-    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1 });
+    // data_generation : augmente à chaque remise à zéro ; la caisse efface alors ses ventes de test.
+    res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, data_generation: dataGeneration(db) });
   });
 
   r.get('/stores/:id/barcode-rules', (req, res) => {
@@ -532,6 +534,8 @@ export function posRoutes(db) {
   r.post('/cash-sessions', (req, res) => {
     const b = req.body ?? {};
     if (get(db, 'SELECT id FROM cash_sessions WHERE id = ?', b.id ?? '')) return res.json({ id: b.id, status: 'duplicate' });
+    // Session effacée par une remise à zéro, renvoyée par une caisse hors ligne : jamais recréée.
+    if (erasedSession(db, b.id ?? '')) fail(410, 'TEST_DATA_ERASED', 'Données de test effacées : cette session n’existe plus');
     if (!isUuid(b.id) || !isId(b.store_id) || !isId(b.register_id) || !isId(b.opened_by) || !isDate(b.opened_at)
       || !isInt(b.opening_cash, 0) || !isNote(b.opening_note)) fail(400, 'INVALID_DATA', 'Ouverture de caisse invalide');
     requireStore(req, b.store_id);

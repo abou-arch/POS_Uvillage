@@ -5,7 +5,7 @@ import { api, ApiError } from '../api/client'
 import type { Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
-import { useApp } from '../lib/hooks'
+import { useApp, useLoad } from '../lib/hooks'
 
 export function SettingsPage() {
   const { me, reloadMe, notify, isAdmin } = useApp()
@@ -35,6 +35,7 @@ export function SettingsPage() {
     <>
       <PageHeader title="Réglages" />
       <StockPolicyPanel />
+      <TestResetPanel />
       {isAdmin && <>
       <form onSubmit={submit} className="grid">
         <Panel title="Taux de TVA">
@@ -110,6 +111,69 @@ function StockPolicyPanel() {
             </li>
           ))}
         </ul>
+      </div>
+    </Panel>
+  )
+}
+
+interface ResetPreview {
+  sales: number; refunds: number; cash_sessions: number; cash_movements: number; customer_payments: number
+  out_of_stock_lines: number; stock_products: number; last_reset_at: string | null; locked: string | null
+}
+
+/**
+ * Remise à zéro avant ouverture (administrateur) : efface les ventes et sessions de test, en production. Sauvegarde
+ * d'abord ; les caisses effacent leurs copies à leur synchro suivante. Verrouillée après la première journée clôturée.
+ */
+function TestResetPanel() {
+  const { me, notify } = useApp()
+  const isAdmin = me.user.role === 'admin'
+  const { data, reload } = useLoad(() => (isAdmin ? api.get<ResetPreview>('/admin/test-reset') : Promise.resolve(null)), 'test-reset')
+  const [stock, setStock] = useState<'restore' | 'keep'>('restore')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!isAdmin || !data) return null
+  const nothing = data.sales + data.refunds + data.cash_sessions + data.cash_movements + data.customer_payments === 0
+
+  async function erase() {
+    setBusy(true)
+    try {
+      const res = await api.post<{ backup: string }>('/admin/test-reset', { confirm, stock })
+      notify(`Données de test effacées. Sauvegarde faite avant : ${res.backup}. Les caisses se remettent à zéro à leur prochaine synchro.`)
+      setConfirm('')
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Remise à zéro impossible : rien n’a été effacé.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Panel title="Remise à zéro avant ouverture">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
+        <p className="muted small">
+          Efface les ventes, retours, sessions de caisse, mouvements d’espèces, règlements clients et ventes hors stock à
+          régulariser faits pendant les essais. Articles, prix, photos, clients, utilisateurs et réglages restent. Une
+          sauvegarde de la base est faite juste avant. Chaque caisse efface aussi ses copies à sa synchro suivante :
+          faites-le caisses ouvertes et connectées, sans vente en cours.
+        </p>
+        {data.locked ? <p className="notice"><Icon name="lock" />{data.locked}</p> : (
+          <>
+            <p><strong>Sera effacé :</strong> {data.sales} vente(s), {data.refunds} retour(s), {data.cash_sessions} session(s) de caisse,
+              {' '}{data.cash_movements} mouvement(s) d’espèces, {data.customer_payments} règlement(s), {data.out_of_stock_lines} vente(s) hors stock.</p>
+            <label className="check"><input type="radio" checked={stock === 'restore'} onChange={() => setStock('restore')} />
+              Remettre le stock comme avant les ventes de test ({data.stock_products} article(s) concerné(s))</label>
+            <label className="check"><input type="radio" checked={stock === 'keep'} onChange={() => setStock('keep')} />
+              Laisser le stock tel quel (un inventaire suit)</label>
+            <Field label="Tapez EFFACER pour confirmer">
+              <input value={confirm} autoComplete="off" onChange={(e) => setConfirm(e.target.value)} />
+            </Field>
+            <div><Button variant="danger" icon="trash" busy={busy} disabled={confirm !== 'EFFACER' || nothing} onClick={() => void erase()}>
+              Effacer les données de test</Button></div>
+          </>
+        )}
+        {data.last_reset_at && <p className="muted small">Dernière remise à zéro : {new Date(data.last_reset_at).toLocaleString('fr-FR')}</p>}
       </div>
     </Panel>
   )
