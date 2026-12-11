@@ -6,7 +6,8 @@ import type { Unit } from '../types';
 import { receivedQuantityError } from './reception';
 
 /** quantity (0.19) : quantité reçue tout de suite (stock de départ), vide = l'article arrive plus tard. */
-export interface ProductForm { name: string; price: string; barcode: string; categoryId: string; unit: Unit; quantity?: string }
+/** untracked (0.24) : stock non suivi (pain du jour, fait sur place) : jamais en rupture, aucun décompte. */
+export interface ProductForm { name: string; price: string; barcode: string; categoryId: string; unit: Unit; quantity?: string; untracked?: boolean }
 export type ProductErrors = Partial<Record<keyof ProductForm, string>>;
 
 /** Ce que la caisse envoie (POST /api/products) ; le code article (IT…) est donné par l'API. */
@@ -18,6 +19,8 @@ export interface NewProduct {
   is_online?: boolean;
   /** Stock de départ (0.19) : un arrivage « à rattacher », enregistré avec l'article. */
   reception?: { id: string; quantity: number };
+  /** false (0.24) : stock non suivi. Absent : suivi. */
+  stock_tracked?: boolean;
 }
 
 /**
@@ -49,7 +52,8 @@ export function buildProduct(
   if (!scanned.ok) errors.barcode = scanned.error;
 
   // Stock de départ : seulement si le droit d'arrivage est donné ; mêmes contrôles qu'un arrivage.
-  const quantityText = (form.quantity ?? '').trim();
+  // Stock non suivi : pas de quantité de départ (il n'y a pas de stock à compter).
+  const quantityText = form.untracked ? '' : (form.quantity ?? '').trim();
   if (quantityText && extras.reception) {
     const error = receivedQuantityError('Quantité', form.unit, quantityText, extras.reception.limit);
     if (error) errors.quantity = `${error.replace(/^Quantité : /, '')}.`.replace(/^./, (c) => c.toUpperCase());
@@ -59,6 +63,7 @@ export function buildProduct(
   const product: NewProduct = {
     store_id: storeId, name, price_ttc: price, barcode: scanned.code, category_id: form.categoryId || null, unit: form.unit, tva_rate: NEW_PRODUCT_TVA,
   };
+  if (form.untracked) product.stock_tracked = false;
   if (extras.imageUrl) product.image_url = extras.imageUrl;
   // Article au poids compris : il reste commandable en ligne, le prix final est fixé à la pesée (décision du 9/12/2026).
   if (extras.online !== undefined) product.is_online = extras.online;

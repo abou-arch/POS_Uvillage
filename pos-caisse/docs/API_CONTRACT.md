@@ -5,6 +5,8 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.24 (proposé le 11 décembre 2026)** : article à stock non suivi créé à la caisse. Ajouts seulement.
+  - §3 : `stock_tracked` (facultatif, vrai par défaut) dans `POST /api/products` ; `false` avec `reception` : `400`.
 - **0.23 (proposé le 11 décembre 2026)** : articles épinglés en tête de la grille. Ajouts seulement.
   - §3 : `pinned_at` dans chaque article de `GET /api/products` (épinglé dans le magasin demandé, sinon `null`).
   - §3 : `PUT /api/products/{id}/pin` : épingler ou détacher un article (bouton « Épingler »), permission `catalog.pin`.
@@ -329,6 +331,8 @@ Article absent du catalogue, créé depuis la caisse (caissier compris). En lign
   Article et arrivage « à rattacher » sont enregistrés ensemble (le responsable le rattache à la facture au back-office) ;
   réponse avec `stock` à cette quantité et `reception: { id, number }`. Mêmes contrôles qu'un arrivage (§3, `POST
   /api/receptions`) ; sans la permission `stock.reception`, `403` et rien n'est créé.
+- `stock_tracked` (0.24, facultatif, vrai par défaut) : `false` pour un article sans stock compté (pain du jour, fait sur
+  place) : jamais en rupture, aucun décompte. Avec `reception` : `400 INVALID_DATA`, rien n'est créé.
 - `is_online` (0.10, facultatif, vrai par défaut) : serveur relié à BreakLine, l'article y est aussi proposé en
   précommande. Sans effet pour un article `kg` (jamais envoyé) ou sans connexion BreakLine.
 

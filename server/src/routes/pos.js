@@ -106,6 +106,8 @@ export function posRoutes(db) {
     const reception = b.reception ?? null;
     if (reception !== null) {
       if (typeof reception !== 'object' || !isUuid(reception.id)) fail(400, 'INVALID_DATA', 'reception : { id (UUID), quantity }');
+      // Stock non suivi (pain du jour, fait sur place, 0.24) : aucun stock, donc pas de quantité de départ.
+      if (!fields.stock_tracked) fail(400, 'INVALID_DATA', 'Stock non suivi : pas de quantité reçue');
       if (receptionDetail(db, reception.id)) fail(409, 'DUPLICATE', 'Arrivage déjà enregistré');
       requireCan(db, req, 'stock.reception', { storeId, message: 'Saisie d’arrivage non autorisée : créez l’article sans quantité' });
     }

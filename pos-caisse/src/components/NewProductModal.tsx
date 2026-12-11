@@ -28,7 +28,7 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
   onCreated: (product: CreatedProduct) => void;
   onClose: () => void;
 }) {
-  const [form, setForm] = useState<ProductForm>({ name: '', price: '', barcode: initialBarcode, categoryId: '', unit: 'unit', quantity: '' });
+  const [form, setForm] = useState<ProductForm>({ name: '', price: '', barcode: initialBarcode, categoryId: '', unit: 'unit', quantity: '', untracked: false });
   const { rights } = useRightsValue();
   const receptionRight = useRight('stock.reception');
   const canReceive = withQuantity && receptionRight.visible;
@@ -154,7 +154,12 @@ export function NewProductModal({ storeId, categories, initialBarcode = '', onli
           </span>
           {errors.price && <span className="field-error">{errors.price}</span>}
         </label>
-        {canReceive && (
+        <label className="check">
+          <input type="checkbox" checked={!!form.untracked}
+            onChange={(e) => { const untracked = e.target.checked; setForm((f) => ({ ...f, untracked })); setErrors((x) => ({ ...x, quantity: undefined })); }} />
+          Stock non suivi <small>(pain du jour, fait sur place) : jamais en rupture, aucun décompte</small>
+        </label>
+        {canReceive && !form.untracked && (
           <label>
             <span>Quantité reçue maintenant <small>facultatif : {form.unit === 'kg' ? 'le poids rangé, en kg' : 'le nombre de pièces rangées en rayon'}</small></span>
             <input inputMode="decimal" autoComplete="off" placeholder={form.unit === 'kg' ? 'Ex. : 2,5' : 'Ex. : 24'} value={form.quantity ?? ''}

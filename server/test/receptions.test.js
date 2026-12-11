@@ -191,6 +191,7 @@ describe('stock de départ saisi à la création de l’article (0.19)', () => {
     assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: 1.5 } })).status, 400);
     assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: MAX_RECEPTION_QUANTITY + 1 } })).status, 400);
     assert.equal((await create(cashier, { reception: { id: 'pas-un-uuid', quantity: 2 } })).status, 400);
+    assert.equal((await create(cashier, { stock_tracked: false, reception: { id: randomUUID(), quantity: 2 } })).status, 400);
     await admin.put('/admin/users/u_2/permissions', { exceptions: [{ code: 'stock.reception', level: 'deny' }] });
     assert.equal((await create(cashier, { reception: { id: randomUUID(), quantity: 2 } })).status, 403);
     assert.equal(count(), before);
@@ -207,5 +208,12 @@ describe('stock de départ saisi à la création de l’article (0.19)', () => {
     assert.equal((await reception(60)).status, 403);
     assert.equal((await reception(50)).status, 201);
     await admin.put('/admin/users/u_2/permissions', { exceptions: [] });
+  });
+
+  test('stock non suivi (0.24) : créé à la caisse, jamais en rupture', async () => {
+    const res = await create(cashier, { stock_tracked: false });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.stock_tracked, false);
+    assert.equal(srv.db.prepare('SELECT stock_tracked FROM products WHERE id = ?').get(res.body.id).stock_tracked, 0);
   });
 });

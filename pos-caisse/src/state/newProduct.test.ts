@@ -48,4 +48,16 @@ describe('nouvel article créé à la caisse (contrat 0.9)', () => {
     const noRight = buildProduct(form({ name: 'Biscuit', price: '3', quantity: '24' }), 'st_1');
     expect(noRight.ok && noRight.product.reception).toBeUndefined();
   });
+
+  it('stock non suivi (0.24) : envoyé, et la quantité de départ est ignorée', () => {
+    const form = { name: 'Msemen', price: '2', barcode: '', categoryId: '', unit: 'unit' as const, quantity: '30', untracked: true };
+    const r = buildProduct(form, 'st_1', { reception: { id: 'r1', limit: null } });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.product.stock_tracked).toBe(false);
+    expect(r.product.reception).toBeUndefined();
+    const tracked = buildProduct({ ...form, untracked: false }, 'st_1', { reception: { id: 'r1', limit: null } });
+    expect(tracked.ok && tracked.product.stock_tracked).toBe(undefined);
+    expect(tracked.ok && tracked.product.reception?.quantity).toBe(30);
+  });
 });

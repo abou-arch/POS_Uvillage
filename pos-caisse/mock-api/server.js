@@ -151,6 +151,8 @@ app.post('/api/products', (req, res) => {
   if (barcode !== null && !/^\d{4,20}$/.test(barcode)) return err(res, 400, 'INVALID_BARCODE', 'Code-barres : 4 à 20 chiffres');
   if (barcode && products.some((p) => p.barcode === barcode)) return err(res, 409, 'BARCODE_TAKEN', 'Code-barres déjà utilisé');
   if (b.category_id && !categories.some((c) => c.id === b.category_id)) return err(res, 422, 'UNKNOWN_REFERENCE', 'Catégorie inconnue');
+  if (b.stock_tracked !== undefined && typeof b.stock_tracked !== 'boolean') return err(res, 400, 'INVALID_DATA', 'stock_tracked : vrai ou faux');
+  if (b.stock_tracked === false && b.reception) return err(res, 400, 'INVALID_DATA', 'Stock non suivi : pas de quantité reçue');
   // Stock de départ (0.19) : un arrivage enregistré avec l'article.
   const start = b.reception ?? null;
   if (start !== null && (!UUID.test(start.id ?? '') || typeof start.quantity !== 'number' || start.quantity <= 0 || start.quantity > 1000
@@ -161,6 +163,7 @@ app.post('/api/products', (req, res) => {
     id: `p_${crypto.randomUUID().slice(0, 8)}`, code: `IT${String(max + 1).padStart(4, '0')}`, barcode, name, name_ar: null,
     category_id: b.category_id || null, brand_id: null, price_ttc: b.price_ttc, tva_rate: b.tva_rate, unit: b.unit, image_url: null,
     stock_alert: 0, expiry_date: null, active: true, updated_at: new Date().toISOString(), stock_by_store: {}, created_here: true,
+    stock_tracked: b.stock_tracked !== false,
   };
   products.push(product);
   let reception = null;

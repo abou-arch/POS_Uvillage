@@ -311,6 +311,10 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .modal form { display:grid; gap:14px; padding:16px 22px 22px; }
 .modal label { display:grid; gap:6px; font-size:14px; font-weight:500; }
 .modal label small { color:var(--muted); font-weight:400; }
+/* Cases à cocher : la case à gauche, le libellé (et sa précision) à droite. */
+.modal label.check:not(.suggested-photo) { grid-template-columns:auto 1fr; align-items:center; column-gap:10px; row-gap:2px; }
+.modal label.check > input { width:20px; height:20px; margin:0; }
+.modal label.check > small { grid-column:2; }
 .modal input { height:44px; }
 .modal input[aria-invalid=true] { border-color:var(--bad); }
 .modal input[aria-invalid=true]:focus { box-shadow:0 0 0 3px rgb(198 40 40 / .2); }
