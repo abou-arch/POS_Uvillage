@@ -43,8 +43,21 @@ export function byPopularity(a: Sortable, b: Sortable): number {
   return (b.sales_30d ?? 0) - (a.sales_30d ?? 0) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true });
 }
 
+/** Article sans code-barres : il ne se scanne pas (pain, fruits et légumes, vrac…), on le touche dans la grille. */
+export const hasNoBarcode = (p: Partial<Pick<Product, 'barcode'>>) => !p.barcode?.trim();
+
+/** Section « Sans code-barres » de la grille, à côté de « Tout » et des catégories. */
+export const NO_BARCODE_SECTION = 'sans-code-barres';
+
+/** Article montré dans la section choisie : '' (Tout), « Sans code-barres », ou l'id d'une catégorie. */
+export function inSection(p: Pick<Product, 'category_id'> & Partial<Pick<Product, 'barcode'>>, section: string): boolean {
+  if (!section) return true;
+  if (section === NO_BARCODE_SECTION) return hasNoBarcode(p);
+  return p.category_id === section;
+}
+
 /** Sans code-barres d'abord : ce sont les articles qu'on ne peut pas scanner, donc qu'on touche dans la grille. */
-const withoutBarcodeFirst = (a: Sortable, b: Sortable) => Number(Boolean(a.barcode)) - Number(Boolean(b.barcode));
+const withoutBarcodeFirst = (a: Sortable, b: Sortable) => Number(!hasNoBarcode(a)) - Number(!hasNoBarcode(b));
 
 /**
  * Grille d'articles filtrée et triée.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byPopularity, matchesSearch, scannedCode, searchRank, sortForGrid } from './gridSearch';
+import { byPopularity, inSection, matchesSearch, NO_BARCODE_SECTION, scannedCode, searchRank, sortForGrid } from './gridSearch';
 
 describe('ordre de la grille', () => {
   it('plus vendu d’abord, puis par nom ; fréquence absente = 0', () => {
@@ -70,5 +70,30 @@ describe('recherche dans l’ordre des lettres tapées', () => {
     expect(searchRank(item('Coca', 0, '5449000000996'), '5449')).toBe(3);
     expect(searchRank(item('Copain'), 'pain')).toBe(4);
     expect(searchRank(item('Lait'), 'pain')).toBeNull();
+  });
+});
+
+describe('section « Sans code-barres »', () => {
+  const base = { category_id: 'c_pain' };
+  it('garde les articles sans code-barres (absent, vide ou espaces), pas les autres', () => {
+    expect(inSection({ ...base, barcode: null }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base, barcode: '' }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base, barcode: '  ' }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base, barcode: '6111234567890' }, NO_BARCODE_SECTION)).toBe(false);
+  });
+  it('Tout montre tout ; une catégorie montre ses articles, avec ou sans code-barres', () => {
+    expect(inSection({ ...base, barcode: '6111234567890' }, '')).toBe(true);
+    expect(inSection({ ...base, barcode: null }, 'c_pain')).toBe(true);
+    expect(inSection({ ...base, barcode: '6111234567890' }, 'c_pain')).toBe(true);
+    expect(inSection({ ...base, barcode: null }, 'c_lait')).toBe(false);
+  });
+  it('dans la section, les plus vendus d’abord', () => {
+    const items = [
+      { name: 'PAIN NORMAL', code: 'IT1', barcode: null, sales_30d: 40, category_id: null },
+      { name: 'BAGUETTE', code: 'IT2', barcode: null, sales_30d: 90, category_id: null },
+      { name: 'COCA', code: 'IT3', barcode: '5449000000996', sales_30d: 200, category_id: null },
+    ];
+    expect(sortForGrid(items.filter((p) => inSection(p, NO_BARCODE_SECTION)), '').map((p) => p.name)).toEqual(['BAGUETTE', 'PAIN NORMAL']);
   });
 });
