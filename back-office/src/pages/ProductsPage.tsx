@@ -8,6 +8,7 @@ import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader
 import { PhotoImport } from '../components/PhotoImport'
 import { shrinkPhoto } from '../lib/photos'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
+import { autoCodeHint, codeMissing, codeToSend } from '../lib/productCode'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
 
@@ -351,6 +352,10 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
     stock_alert: String(product?.stock_alert ?? 5), expiry_date: product?.expiry_date ?? '', image_url: product?.image_url ?? '',
     active: product?.active ?? true, stock_tracked: product?.stock_tracked ?? true,
   })
+  // Nouvel article : le code n'est pas saisi, le serveur donne le suivant ; « Modifier » permet d'en choisir un.
+  const [codeEditing, setCodeEditing] = useState(!!product)
+  const nextCode = useLoad(() => (product ? Promise.resolve(null) : api.get<{ code: string }>('/admin/products/next-code')), `next-code-${product?.id ?? 'new'}`)
+  const proposed = nextCode.data?.code ?? null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Article existant vendu à la pièce qui passe au kg : confirmation demandée (le serveur vérifie ventes et stock).
@@ -362,7 +367,7 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
   const price = parseMad(f.price)
   const cost = f.cost.trim() ? parseMad(f.cost) : null
   const alert = /^\d{1,7}$/.test(f.stock_alert) ? Number(f.stock_alert) : null
-  const invalid = !f.code.trim() || !f.name.trim() || price === null || (f.cost.trim() !== '' && cost === null) || alert === null
+  const invalid = codeMissing(codeEditing, f.code) || !f.name.trim() || price === null || (f.cost.trim() !== '' && cost === null) || alert === null
     || (f.barcode.trim() !== '' && !barcodeShape(f.barcode)) || (toKg && !kgConfirmed)
 
   async function submit(e: FormEvent) {
@@ -371,14 +376,14 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
     setBusy(true)
     setError(null)
     const body = {
-      code: f.code.trim(), barcode: f.barcode.trim() || null, name: f.name.trim(), name_ar: f.name_ar.trim() || null,
+      code: codeToSend(codeEditing, f.code), barcode: f.barcode.trim() || null, name: f.name.trim(), name_ar: f.name_ar.trim() || null,
       category_id: f.category_id || null, brand_id: f.brand_id || null, price_ttc: price, ...(seesCost ? { cost_price: cost } : {}), tva_rate: Number(f.tva_rate),
       unit: f.unit, stock_alert: alert, expiry_date: f.expiry_date || null, image_url: f.image_url.trim() || null, active: f.active,
       stock_tracked: f.stock_tracked,
     }
     try {
       const saved = product ? await api.put<Product>(`/admin/products/${product.id}`, body) : await api.post<Product>('/admin/products', body)
-      notify(product ? 'Article enregistré. Les caisses le recevront à leur prochaine synchronisation.' : 'Article créé.')
+      notify(product ? 'Article enregistré. Les caisses le recevront à leur prochaine synchronisation.' : `Article ${saved.code} créé.`)
       onSaved(saved)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Enregistrement impossible.')
@@ -393,7 +398,20 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
       <Button type="submit" form="product-form" variant="primary" icon="check" busy={busy} disabled={invalid}>Enregistrer</Button>
     </>}>
       <form id="product-form" className="form" onSubmit={submit}>
-        <Field label="Code article"><input data-scan="code" value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" /></Field>
+        {codeEditing ? (
+          <Field label="Code article" hint={product ? undefined : 'Code choisi à la main : il doit être unique.'}>
+            <input data-scan="code" value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" />
+          </Field>
+        ) : (
+          <div className="form-field auto-code">
+            <span className="label">Code article</span>
+            <span className="auto-code-value">
+              <strong>{proposed ?? 'Automatique'}</strong>
+              <button type="button" className="link" onClick={() => { set('code')(proposed ?? ''); setCodeEditing(true) }}>Modifier</button>
+            </span>
+            <span className="hint">{autoCodeHint(proposed)}</span>
+          </div>
+        )}
         <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN (clé de contrôle vérifiée) ou QR code. Vide : un code interne 29… est attribué.'}
           error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide (3 à 128 caractères, sans accent)' : null}>
           <input data-scan="code" value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />

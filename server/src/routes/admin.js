@@ -200,6 +200,12 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(rows.map((p) => adminProduct(p, stock.get(p.id) ?? {})));
   });
 
+  // Code du prochain article (IT0001, IT0002…), montré dans « Nouvel article » : on ne le tape pas, on peut le changer.
+  r.get('/products/next-code', (req, res) => {
+    can(req, 'catalog.create');
+    res.json({ code: nextProductCode(db) });
+  });
+
   r.get('/products/:id', (req, res) => {
     const p = get(db, `SELECT p.*, c.name AS category_name, b.name AS brand_name FROM products p
       LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN brands b ON b.id = p.brand_id WHERE p.id = ?`, req.params.id);
@@ -215,6 +221,8 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     can(req, 'catalog.create');
     const b = { ...req.body };
     if (!seesCost(req)) delete b.cost_price; // prix d'achat : permission catalog.cost
+    // Code vide : le suivant est attribué à l'enregistrement, comme à la caisse.
+    if (typeof b.code !== 'string' || !b.code.trim()) b.code = nextProductCode(db);
     const fields = productFields(db, b);
     if (b.is_online !== undefined && typeof b.is_online !== 'boolean') fail(400, 'INVALID_DATA', 'is_online : vrai ou faux');
     const id = newId('p');

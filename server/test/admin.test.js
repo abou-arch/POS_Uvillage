@@ -47,6 +47,22 @@ describe('catalogue', () => {
     assert.equal((await manager.post('/admin/products', { ...body, code: 'X1', barcode: null, price_ttc: 12.5 })).body.error.code, 'INVALID_PRICE');
   });
 
+  test('nouvel article sans code : le code IT suivant est attribué ; il reste modifiable', async () => {
+    const next = await manager.get('/admin/products/next-code');
+    assert.equal(next.status, 200);
+    assert.match(next.body.code, /^IT\d{4,}$/);
+    const body = { name: 'Msemen', price_ttc: 200, tva_rate: 0, unit: 'unit', stock_alert: 0, barcode: null };
+    const res = await manager.post('/admin/products', body);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.code, next.body.code);
+    const again = await manager.post('/admin/products', { ...body, name: 'Harcha', code: '  ' });
+    assert.equal(again.status, 201);
+    assert.equal(Number(again.body.code.slice(2)), Number(next.body.code.slice(2)) + 1);
+    const chosen = await manager.post('/admin/products', { ...body, name: 'Baghrir', code: 'PAT01' });
+    assert.equal(chosen.body.code, 'PAT01'); // code choisi : gardé
+    assert.equal((await manager.put(`/admin/products/${res.body.id}`, { code: 'PAT02' })).body.code, 'PAT02');
+  });
+
   test('un article modifié repart vers les caisses (updated_since)', async () => {
     srv.db.prepare(`UPDATE products SET updated_at = '2026-01-01T00:00:00.000Z'`).run();
     const since = '2026-06-01T00:00:00Z';

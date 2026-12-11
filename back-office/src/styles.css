@@ -419,3 +419,7 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 .photo-report progress { width:100%; height:10px; }
 .photo-report ul { display:grid; gap:4px; margin:8px 0; padding:0; list-style:none; }
 .photo-report li { display:flex; align-items:center; gap:6px; }
+
+/* Nouvel article : code attribué automatiquement, modifiable */
+.auto-code-value { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.auto-code-value strong { font-variant-numeric: tabular-nums; font-size: 15px; }
