@@ -5,6 +5,12 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.21 (proposé le 11 décembre 2026)** : donner un droit depuis la caisse. Ajouts seulement.
+  - §11 : `grants_directly` dans chaque responsable de `GET /api/stores/{store_id}/approvers` : son PIN donne un droit
+    tout de suite (administrateur) ; sinon la demande part à l'administrateur.
+  - §11 : `POST /api/permission-requests` : sur la fenêtre du PIN, « Laisser [Prénom] le faire seul à l'avenir ».
+  - §12 : `GET /api/admin/permission-requests`, `POST /api/admin/permission-requests/{id}/accept` et `/refuse`
+    (administrateur), `warnings.permission_requests` au tableau de bord.
 - **0.20 (proposé le 11 décembre 2026)** : perte, casse et périmé à la caisse. Ajouts seulement.
   - §3 : `POST /api/stock-losses` : un article cassé, périmé, abîmé ou volé sort du stock avec son motif (bouton
     « Perte »), permission `stock.loss`. Une quantité inhabituelle demande une confirmation (`409 CONFIRM_NEEDED`).
@@ -1055,6 +1061,33 @@ Règles :
   - `iterations` : entier ≥ 100 000 choisi par l'API (600 000 recommandé) ;
   - `hash` : les 32 octets obtenus, en base64.
 - La caisse appelle cet endpoint à la connexion et à chaque synchronisation du catalogue, et garde la liste pour le hors ligne. Un PIN changé ou un responsable retiré reste donc valable sur une caisse hors ligne jusqu'à sa synchronisation suivante.
+
+### `POST /api/permission-requests` (0.21, proposé) — donner un droit depuis la caisse
+
+Sur la fenêtre du PIN, le responsable peut cocher « Laisser [Prénom] le faire seul à l'avenir ». La caisse envoie,
+en plus de l'opération autorisée, le PIN tapé : le serveur le revérifie (la caisse ne le contrôle que localement).
+
+```json
+{ "id": "…uuid v4 de la caisse…", "store_id": "st_1", "code": "sale.refund", "approver_id": "u_3", "pin": "246810" }
+```
+
+- `code` : un des droits que la caisse fait autoriser par PIN (`sale.discount`, `sale.cancel`, `sale.refund`,
+  `sale.delete_held`, `sale.out_of_stock`, `cash.movement`, `cash.close_gap`, `customer.credit`, `customer.payment`,
+  `stock.inventory`, `stock.loss`) ; sinon `400`. Droit déjà permis seul : `409 ALREADY_ALLOWED`.
+- `approver_id` : responsable du magasin avec un PIN, autre que l'utilisateur (`403 FORBIDDEN`). PIN faux :
+  `403 PIN_INVALID` ; 3 PIN faux de suite pour ce responsable : `429 PIN_LOCKED` pendant une minute.
+- PIN de l'administrateur (permission `backoffice.permissions`, `grants_directly` de la liste des responsables) : le droit
+  est donné tout de suite, au niveau `allow` pour ce magasin, en gardant ses limites ; `status: "granted"`. La caisse le
+  reçoit à sa synchro suivante avec les réglages du magasin, et affiche le bandeau « nouveau droit ».
+- PIN d'un autre responsable : `status: "pending"`, une demande part à l'administrateur (une seule par personne, droit
+  et magasin). Il l'accepte ou la refuse au back-office.
+- Idempotent par `id` : la même demande, avec `duplicate: true`.
+- Réponse `201` : `{ id, user_id, user_name, store_id, code, label, status, requested_by, requested_by_name, created_at,
+  decided_by, decided_at }`.
+
+Back-office (administrateur) : `GET /api/admin/permission-requests?status=pending|granted|refused|all` (défaut
+`pending`), `POST /api/admin/permission-requests/{id}/accept` (donne le droit comme ci-dessus) et `/refuse`. Demande
+déjà traitée : `409 ALREADY_DECIDED`.
 
 ### Vérification sur la caisse
 

@@ -485,6 +485,9 @@ label small { color:var(--muted); font-weight:400; }
 .approval-action span { color:var(--muted); font-size:13px; }
 .modal.approval select { height:44px; }
 .modal input.pin { font-size:22px; letter-spacing:.4em; text-align:center; }
+.modal.approval label.grant-check { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; background:var(--accent-soft); border-radius:var(--r-md); cursor:pointer; }
+.grant-check input { width:20px; height:20px; margin-top:2px; flex:none; accent-color:var(--accent); }
+.grant-check > span { display:grid; gap:2px; font-size:14px; }
 .adjust .approval-needed { color:var(--bad); font-size:12px; font-weight:600; }
 
 

@@ -25,6 +25,7 @@ import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
 import { permissionRoutes } from './permissions.js';
+import { permissionRequestAdminRoutes } from './permissionRequests.js';
 import { allows, can as canDo, flagForReview, isAllowed, permissionOf, permissionsOf, requireCan, requirePermission } from '../permissions.js';
 
 const bool = (v) => v === true || v === 1;
@@ -136,6 +137,9 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
         // Arrivages saisis à la caisse, pas encore rattachés à une facture (contrat 0.14).
         receptions_open: get(db, `SELECT COUNT(*) AS n FROM receptions WHERE store_id IN (${inList(storeIds)})
           AND purchase_id IS NULL AND closed_at IS NULL`, ...storeIds).n,
+        // Droits demandés depuis la caisse, en attente de l'administrateur (contrat 0.21).
+        permission_requests: get(db, `SELECT COUNT(*) AS n FROM permission_requests WHERE store_id IN (${inList(storeIds)})
+          AND status = 'pending'`, ...storeIds).n,
       },
       breakline_check: lastCheck(db), // contrôle de concordance de la nuit (contrat 0.14)
       customers_due: { count: debtors.length, total: debtors.reduce((n, c) => n + c.balance, 0), top: debtors.slice(0, 5) },
@@ -961,6 +965,7 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
   // --- Rôles et permissions (administrateur, routes/permissions.js) -----------------------------------------------
 
   permissionRoutes(r, db);
+  permissionRequestAdminRoutes(r, db);
 
   // --- Réglages ------------------------------------------------------------------------------------------------
 

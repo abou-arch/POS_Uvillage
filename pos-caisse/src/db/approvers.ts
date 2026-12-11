@@ -15,7 +15,7 @@ export async function syncApprovers(storeId: string): Promise<void> {
   const valid = approvers.filter(isApprover);
   await db.transaction('rw', db.approvers, async () => {
     await db.approvers.where('store_id').equals(storeId).delete();
-    await db.approvers.bulkPut(valid.map((a) => ({ user_id: a.user_id, name: a.name, pin: a.pin, store_id: storeId })));
+    await db.approvers.bulkPut(valid.map((a) => ({ user_id: a.user_id, name: a.name, pin: a.pin, grants_directly: a.grants_directly === true, store_id: storeId })));
   });
 }
 
@@ -23,7 +23,7 @@ export async function syncApprovers(storeId: string): Promise<void> {
 export function useApprovers(storeId: string) {
   const query = useLiveQuery(() => db.approvers.where('store_id').equals(storeId).toArray(), [storeId], []);
   const list: Approver[] = query.value.filter(isApprover)
-    .map(({ user_id, name, pin }) => ({ user_id, name, pin }))
+    .map(({ user_id, name, pin, grants_directly }) => ({ user_id, name, pin, grants_directly: grants_directly === true }))
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   return { list, loaded: query.loaded, storageError: query.error !== null };
 }

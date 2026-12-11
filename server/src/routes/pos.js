@@ -9,7 +9,7 @@ import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
 } from '../core.js';
 import {
-  audit, can, dh, discountOverLimit, flagForReview, isAllowed, permissionsOf, requireCan,
+  allows, audit, can, dh, discountOverLimit, flagForReview, isAllowed, permissionsOf, requireCan,
 } from '../permissions.js';
 import { dataGeneration, erasedSession } from '../testReset.js';
 import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
@@ -17,6 +17,7 @@ import { nextProductCode, productFields } from './admin.js';
 import { createReception, receptionDetail, receptionPosRoutes } from './receptions.js';
 import { stockCountPosRoutes } from './stockCounts.js';
 import { stockLossPosRoutes } from './stockLosses.js';
+import { permissionRequestPosRoutes } from './permissionRequests.js';
 import { newId } from './common.js';
 import {
   body, clean, creditOf, fail, fitsUnit, isDate, isId, isInt, isNote, isOptId, isQuantity, isText, isUuid, METHODS, REASONS,
@@ -257,7 +258,10 @@ export function posRoutes(db) {
     // Ceux qui ont la permission approval.grant dans ce magasin (admin et responsables du magasin) et un PIN.
     const rows = all(db, `SELECT u.id, u.name, u.role, u.role_id, u.pin_hash FROM users u
       WHERE u.active = 1 AND u.pin_hash IS NOT NULL ORDER BY u.name`).filter((u) => canApprove(db, u, req.params.id));
-    res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash) })) });
+    // grants_directly (0.21) : son PIN donne un droit tout de suite (« Laisser … le faire seul à l'avenir ») ; sinon la
+    // demande part à l'administrateur.
+    res.json({ approvers: rows.map((u) => ({ user_id: u.id, name: u.name, pin: JSON.parse(u.pin_hash),
+      grants_directly: allows(db, u, 'backoffice.permissions') })) });
   });
 
   // Réglages du magasin relus à chaque synchro (contrat 0.11) : un changement fait au back-office arrive à la
@@ -715,6 +719,7 @@ export function posRoutes(db) {
   receptionPosRoutes(r, db);
   stockCountPosRoutes(r, db);
   stockLossPosRoutes(r, db);
+  permissionRequestPosRoutes(r, db);
 
   return r;
 }

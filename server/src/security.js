@@ -1,5 +1,5 @@
 // Mots de passe, tokens de connexion et PIN des responsables. Rien de tout cela n'est gardé en clair.
-import { createHash, pbkdf2Sync, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, pbkdf2, pbkdf2Sync, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 // --- Mots de passe : scrypt, sel aléatoire ---------------------------------------------------------------------
 
@@ -50,6 +50,18 @@ export const PIN_ITERATIONS = 600_000;
 
 /** PIN de 6 chiffres exactement (docs/SECURITE.md : 4 chiffres se cassent trop vite). */
 export const pinProblem = (pin) => (/^\d{6}$/.test(String(pin ?? '')) ? null : 'Le PIN doit faire exactement 6 chiffres.');
+
+/** Le PIN correspond-il à l'empreinte enregistrée (JSON de hashPin) ? Asynchrone : 600 000 tours ne bloquent pas le serveur. */
+export async function pinMatchesHash(pin, stored) {
+  let h;
+  try { h = typeof stored === 'string' ? JSON.parse(stored) : stored; } catch { return false; }
+  if (!h || h.algorithm !== 'PBKDF2-SHA256' || !Number.isSafeInteger(h.iterations) || typeof h.salt !== 'string' || typeof h.hash !== 'string') return false;
+  const expected = Buffer.from(h.hash, 'base64');
+  const got = await new Promise((resolve, reject) => {
+    pbkdf2(String(pin), Buffer.from(h.salt, 'base64'), h.iterations, expected.length, 'sha256', (err, key) => (err ? reject(err) : resolve(key)));
+  });
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
 
 export function hashPin(pin, iterations = PIN_ITERATIONS) {
   const salt = randomBytes(16);

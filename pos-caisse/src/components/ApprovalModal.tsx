@@ -3,21 +3,27 @@ import { isPinFormat, pinMatches } from '../lib/pin';
 import {
   ACTION_LABELS, afterFailure, loadPinLock, lockLabel, lockRemaining, MAX_PIN_FAILURES, NO_LOCK, savePinLock, type GuardedAction,
 } from '../state/permissions';
+import { grantHint } from '../state/grantRight';
 import type { Approver } from '../types';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
 // Autorisation d'un responsable (§11) : le responsable se choisit dans la liste, puis tape son PIN, vérifié sur la
 // caisse avec l'empreinte téléchargée (hors ligne aussi). 3 PIN faux de suite : plus d'essai pendant 1 minute.
-export function ApprovalModal({ action, detail, approvers, onApproved, onCancel }: {
+//
+// « Laisser [Prénom] le faire seul à l'avenir » (0.21) : `grantFor` donne le prénom de la personne quand le droit peut
+// lui être donné d'ici. Cochée, la case renvoie le PIN tapé avec l'accord, pour que le serveur le revérifie.
+export function ApprovalModal({ action, detail, approvers, grantFor = null, onApproved, onCancel }: {
   action: GuardedAction;
   detail: string | null; // ce qui est autorisé : montant, articles…
   approvers: Approver[];
-  onApproved: (approver: Approver) => void;
+  grantFor?: string | null;
+  onApproved: (approver: Approver, grantPin: string | null) => void;
   onCancel: () => void;
 }) {
   const [userId, setUserId] = useState(approvers.length === 1 ? approvers[0].user_id : '');
   const [pin, setPin] = useState('');
+  const [grant, setGrant] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -50,10 +56,11 @@ export function ApprovalModal({ action, detail, approvers, onApproved, onCancel 
       return setError('Vérification du PIN impossible sur ce poste : ouvrez la caisse par son adresse https.');
     }
     setChecking(false);
+    const typed = pin;
     setPin('');
     if (ok) {
       savePinLock(NO_LOCK);
-      onApproved(approver);
+      onApproved(approver, grantFor && grant ? typed : null);
       return;
     }
     const next = afterFailure(loadPinLock(), Date.now());
@@ -104,6 +111,15 @@ export function ApprovalModal({ action, detail, approvers, onApproved, onCancel 
             data-autofocus={approvers.length === 1 ? true : undefined} disabled={remaining > 0} value={pin}
             aria-invalid={!!error} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setError(null); }} />
         </label>
+        {grantFor && (
+          <label className="grant-check">
+            <input type="checkbox" checked={grant} onChange={(e) => setGrant(e.target.checked)} />
+            <span>
+              <strong>Laisser {grantFor} le faire seul à l’avenir</strong>
+              <span className="muted small">{approver ? grantHint(approver.grants_directly === true) : 'Choisissez d’abord le responsable.'}</span>
+            </span>
+          </label>
+        )}
         {shown && <p className="field-error" role="alert">{shown}</p>}
         <div className="modal-actions">
           <button type="button" className="btn secondary" onClick={onCancel}>Annuler</button>

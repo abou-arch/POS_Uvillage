@@ -39,7 +39,7 @@ export interface StoreSettings { allow_out_of_stock: boolean; permissions?: Perm
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }
 
 /** Responsable qui peut autoriser une opération dans un magasin (GET /api/stores/{id}/approvers, §11). */
-export interface Approver { user_id: string; name: string; pin: PinHash }
+export interface Approver { user_id: string; name: string; pin: PinHash; grants_directly?: boolean }
 
 // Réponse de POST /auth/login : connecté, magasin et caisse pas encore choisis.
 export interface Auth { token: string; user: User; stores: Store[]; permissions?: Permissions }

@@ -187,7 +187,7 @@ export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
-  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number; review?: number }
+  warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number; review?: number; permission_requests?: number }
   customers_due: { count: number; total: number; top: Customer[] }
   /** Dernier contrôle de concordance POS ↔ BreakLine (contrat 0.14) ; null : jamais lancé. */
   breakline_check?: BreaklineCheck | null
@@ -296,3 +296,9 @@ export interface ReviewItem {
   ref: string | null; summary: string; created_at: string; reviewed_at: string | null; reviewed_by_name: string | null
 }
 export interface ReviewList { total: number; rows: ReviewItem[] }
+/** Droit demandé depuis la caisse (« Laisser … le faire seul à l'avenir », contrat 0.21). */
+export interface PermissionRequest {
+  id: string; user_id: string; user_name: string; store_id: string; store_name: string | null; code: string; label: string
+  status: 'pending' | 'granted' | 'refused'; requested_by: string; requested_by_name: string | null; created_at: string
+  decided_by: string | null; decided_by_name: string | null; decided_at: string | null
+}

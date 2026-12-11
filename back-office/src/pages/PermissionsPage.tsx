@@ -3,10 +3,11 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
 import {
-  ROLE_LABELS, type AdminUser, type Grant, type PermissionCatalog, type PermissionInfo, type PermissionLevel, type RoleInfo,
-  type UserPermissions,
+  ROLE_LABELS, type AdminUser, type Grant, type PermissionCatalog, type PermissionInfo, type PermissionLevel, type PermissionRequest,
+  type RoleInfo, type UserPermissions,
 } from '../api/types'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel } from '../components/ui'
+import { formatDateTime } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
 import { LEVEL_LABELS, LEVELS, mergeExceptions, roleChanges } from '../lib/permissions'
 
@@ -30,6 +31,7 @@ function byDomain(catalog: PermissionCatalog): [string, PermissionInfo[]][] {
 
 export function PermissionsPage() {
   const [tab, setTab] = useState<'roles' | 'people'>('people')
+  const [version, setVersion] = useState(0) // une demande acceptée change les droits affichés « Par personne »
   const catalog = useLoad(() => api.get<PermissionCatalog>('/admin/permissions/catalog'), 'permission-catalog')
   return (
     <>
@@ -43,8 +45,9 @@ export function PermissionsPage() {
         <Button variant={tab === 'people' ? 'primary' : 'default'} icon="user" onClick={() => setTab('people')}>Par personne</Button>
         <Button variant={tab === 'roles' ? 'primary' : 'default'} icon="users" onClick={() => setTab('roles')}>Par rôle</Button>
       </div>
+      <RequestsPanel onDecided={() => setVersion((v) => v + 1)} />
       {catalog.error ? <ErrorBox error={catalog.error} onRetry={catalog.reload} /> : null}
-      {!catalog.data ? catalog.loading && <Loading /> : tab === 'roles' ? <RolesTab catalog={catalog.data} /> : <PeopleTab catalog={catalog.data} />}
+      {!catalog.data ? catalog.loading && <Loading /> : tab === 'roles' ? <RolesTab catalog={catalog.data} /> : <PeopleTab key={version} catalog={catalog.data} />}
     </>
   )
 }
@@ -203,5 +206,51 @@ function PermissionTable({ catalog, head, render }: {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/**
+ * Droits demandés depuis la caisse (contrat 0.21) : un responsable a coché « Laisser [Prénom] le faire seul à l'avenir »
+ * en tapant son PIN. Accepter donne le droit « Permis » dans ce magasin (limites gardées) ; la caisse le reçoit à sa
+ * synchro suivante.
+ */
+function RequestsPanel({ onDecided }: { onDecided: () => void }) {
+  const { notify, timeZone, reloadMe } = useApp()
+  const list = useLoad(() => api.get<PermissionRequest[]>('/admin/permission-requests'), 'permission-requests')
+  const [busy, setBusy] = useState<string | null>(null)
+  const rows = list.data ?? []
+  if (rows.length === 0) return null
+
+  async function decide(r: PermissionRequest, accept: boolean) {
+    setBusy(r.id)
+    try {
+      await api.post(`/admin/permission-requests/${r.id}/${accept ? 'accept' : 'refuse'}`, {})
+      notify(accept ? `Droit donné à ${r.user_name} : ${r.label}.` : `Demande de ${r.user_name} refusée.`)
+      list.reload()
+      onDecided()
+      void reloadMe()
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Panel title={`Droits demandés depuis la caisse (${rows.length})`}>
+      <ul className="list">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <Icon name="lock" />
+            <span className="grow">
+              <strong>{r.user_name}</strong> : {r.label}
+              <span className="sub muted small"> · demandé par {r.requested_by_name ?? '—'}{r.store_name ? ` à ${r.store_name}` : ''}, {formatDateTime(r.created_at, timeZone)}</span>
+            </span>
+            <Button icon="check" variant="primary" busy={busy === r.id} onClick={() => void decide(r, true)}>Accepter</Button>
+            <Button disabled={busy === r.id} onClick={() => void decide(r, false)}>Refuser</Button>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   )
 }

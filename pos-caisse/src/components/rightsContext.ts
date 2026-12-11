@@ -38,6 +38,9 @@ export function useRightsNews(userId: string, storeId: string, rights: Rights) {
   const current = useMemo(() => (rights.permissions ? snapshotOf(rights) : null), [rights]);
   const [seen, setSeen] = useState(() => loadSnapshot(userId, storeId));
   const baseline = seen ?? current;
+  // Première connexion sur ce poste : les droits du moment deviennent la référence, gardée aussi pour cette session
+  // (sinon un droit reçu ensuite ne serait annoncé qu'à la connexion suivante). Mise à jour pendant le rendu, une fois.
+  if (current && !seen) setSeen(loadSnapshot(userId, storeId) ?? current);
   useEffect(() => {
     if (current && !loadSnapshot(userId, storeId)) saveSnapshot(userId, storeId, current);
   }, [current, userId, storeId]);

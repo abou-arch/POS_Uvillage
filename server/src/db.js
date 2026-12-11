@@ -418,6 +418,17 @@ function migrate(db) {
     approved_by TEXT,
     created_at TEXT NOT NULL
   );`);
+  db.exec(`CREATE TABLE IF NOT EXISTS permission_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    store_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'granted', 'refused')),
+    requested_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    decided_by TEXT,
+    decided_at TEXT
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

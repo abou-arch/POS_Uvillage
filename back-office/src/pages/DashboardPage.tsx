@@ -65,7 +65,7 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   const o = d.overview
   const s = d.report.summary
   const p = d.previous.summary
-  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch + (d.warnings.out_of_stock ?? 0) + (d.warnings.receptions_open ?? 0) + (d.warnings.reserved_sold ?? 0)
+  const warnings = d.warnings.price + d.warnings.approval + d.warnings.session_closed + d.warnings.expected_mismatch + (d.warnings.out_of_stock ?? 0) + (d.warnings.receptions_open ?? 0) + (d.warnings.reserved_sold ?? 0) + (d.warnings.permission_requests ?? 0)
   const months = o.monthly.months
   const monthLabels = months.map((m) => monthLabel(m.month))
   const monthTitles = months.map((m) => monthLabel(m.month, true))
@@ -239,6 +239,9 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
             <Warning n={d.warnings.out_of_stock ?? 0} label="Ventes hors stock à régulariser" href="#/stock" />
             <Warning n={d.warnings.receptions_open ?? 0} label="Arrivages saisis à la caisse à rattacher" href="#/achats" />
             <Warning n={d.warnings.reserved_sold ?? 0} label="Pièces réservées en ligne vendues au comptoir" href="#/ventes" />
+            {(d.warnings.permission_requests ?? 0) > 0 && (
+              <Warning n={d.warnings.permission_requests ?? 0} label="Droits demandés depuis la caisse" href="#/permissions" />
+            )}
             {d.breakline_check && <CheckLine check={d.breakline_check} timeZone={timeZone} />}
           </ul>
         </Panel>

@@ -36,6 +36,7 @@ import type { LastSale } from '../state/sales';
 import { closingThreshold, discountLimits, loginAllowsOutOfStock, placeOf } from '../state/session';
 import { quantityLimit, rightState } from '../state/rights';
 import { soldBeyondStock } from '../state/stockCount';
+import { firstName, grantDoneText, grantOffer } from '../state/grantRight';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
@@ -72,7 +73,12 @@ type SessionView = 'menu' | 'movement' | 'close';
 interface Approval { approvedBy: string | null; approverName: string | null }
 
 /** Fenêtre d'autorisation ouverte : l'opération, ce qu'elle concerne, et la suite (null = annulée). */
-interface ApprovalRequest { action: GuardedAction; detail: string | null; resolve: (approver: Approver | null) => void }
+interface ApprovalRequest {
+  action: GuardedAction;
+  detail: string | null;
+  grantFor: string | null; // prénom proposé sur « Laisser … le faire seul à l'avenir » (0.21)
+  resolve: (approver: Approver | null, grantPin: string | null) => void;
+}
 
 const storageMessage = (e: unknown, otherwise: string) => (e instanceof SessionNotOpenError ? e.message : otherwise);
 
@@ -141,6 +147,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
+  const [rightDone, setRightDone] = useState<{ text: string; ok: boolean } | null>(null); // droit donné depuis la caisse (0.21)
   const [productDone, setProductDone] = useState<CreatedProduct | null>(null); // article créé : stock de départ annoncé
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
@@ -157,15 +164,29 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   // `force` : PIN demandé quel que soit le droit (quantité au-delà de la limite de l'utilisateur).
   function authorize(action: GuardedAction, detail: string | null, required = true, amount?: number, force = false): Promise<Approval | null> {
     if (!force && (!required || !needsApproval(role, action, amount))) return Promise.resolve({ approvedBy: null, approverName: null });
+    const grantCode = force ? null : grantOffer(rights, action, sync.connection !== 'offline');
     return new Promise((resolve) => {
       setApproval({
-        action, detail,
-        resolve: (approver) => {
+        action, detail, grantFor: grantCode ? firstName(session.user.name) : null,
+        resolve: (approver, grantPin) => {
           setApproval(null);
+          if (approver && grantCode && grantPin) void giveRight(grantCode, approver, grantPin);
           resolve(approver ? { approvedBy: approver.user_id, approverName: approver.name } : null);
         },
       });
     });
+  }
+
+  // « Laisser [Prénom] le faire seul à l'avenir » : le serveur revérifie le PIN, puis donne le droit (administrateur) ou
+  // envoie la demande à l'administrateur. L'opération en cours est déjà autorisée, quoi qu'il réponde.
+  async function giveRight(code: string, approver: Approver, pin: string) {
+    try {
+      const res = await api.requestPermission({ id: uuidv4(), store_id: session.storeId, code, approver_id: approver.user_id, pin });
+      setRightDone({ text: grantDoneText(res, firstName(session.user.name)), ok: res.status === 'granted' });
+      if (res.status === 'granted') sync.sync(true); // le nouveau droit arrive avec les réglages du magasin
+    } catch (err) {
+      setRightDone({ text: `Droit non donné : ${err instanceof ApiError ? err.message : 'serveur injoignable, réessayez la prochaine fois.'}`, ok: false });
+    }
   }
 
   // Le cache s'affiche tout de suite ; la synchro le met à jour en arrière-plan, et la grille suit.
@@ -641,6 +662,13 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <button type="button" className="link" onClick={() => setCancelDone(null)}>Fermer</button>
         </p>
       )}
+      {rightDone && (
+        <p className={`banner notice${rightDone.ok ? ' ok' : ''}`} role="status">
+          <Icon name={rightDone.ok ? 'check' : 'lock'} size={18} />
+          {rightDone.text}
+          <button type="button" className="link" onClick={() => setRightDone(null)}>Fermer</button>
+        </p>
+      )}
       {productDone && (
         <p className="banner notice ok" role="status">
           <Icon name="check" size={18} />
@@ -764,8 +792,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       )}
       {sessionReady && paying && <CustomerPaymentModal onSave={savePayment} onClose={closePayment} />}
       {approval && (
-        <ApprovalModal action={approval.action} detail={approval.detail} approvers={approvers.list}
-          onApproved={(a) => approval.resolve(a)} onCancel={() => approval.resolve(null)} />
+        <ApprovalModal action={approval.action} detail={approval.detail} approvers={approvers.list} grantFor={approval.grantFor}
+          onApproved={(a, grantPin) => approval.resolve(a, grantPin)} onCancel={() => approval.resolve(null, null)} />
       )}
       <PrintSheet doc={doc} />
     </div>

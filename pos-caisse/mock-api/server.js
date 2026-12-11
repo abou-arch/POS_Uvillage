@@ -157,7 +157,7 @@ app.get('/api/stores/:id/approvers', (req, res) => {
   if (!req.user.store_ids.includes(req.params.id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
   const approvers = users
     .filter((u) => ['manager', 'admin'].includes(u.role) && u.store_ids.includes(req.params.id) && pinHashes.has(u.id))
-    .map((u) => ({ user_id: u.id, name: u.name, pin: pinHashes.get(u.id) }));
+    .map((u) => ({ user_id: u.id, name: u.name, pin: pinHashes.get(u.id), grants_directly: u.role === 'admin' }));
   res.json({ approvers });
 });
 
@@ -677,6 +677,24 @@ app.post('/api/stock-losses', (req, res) => {
   };
   stockLosses.set(b.id, out);
   res.status(201).json({ ...out, status: 'created' });
+});
+
+// Donner un droit depuis la caisse (contrat 0.21). La fausse API n'envoie pas de permissions : la caisse ne propose
+// donc pas la case ; la route répond comme le serveur pour les essais à la main.
+const permissionRequests = new Map();
+app.post('/api/permission-requests', (req, res) => {
+  const b = req.body ?? {};
+  const known = permissionRequests.get(b.id);
+  if (known) return res.json({ ...known, duplicate: true });
+  if (!UUID.test(b.id ?? '')) return err(res, 400, 'INVALID_DATA', 'id : UUID généré par la caisse');
+  if (!req.user.store_ids.includes(b.store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const approver = users.find((u) => u.id === b.approver_id && ['manager', 'admin'].includes(u.role) && u.store_ids.includes(b.store_id));
+  if (!approver || approver.id === req.user.id) return err(res, 403, 'FORBIDDEN', 'Responsable inconnu, ou pas responsable de ce magasin');
+  if (String(b.pin ?? '') !== approver.pin) return err(res, 403, 'PIN_INVALID', 'PIN incorrect : rien n’est donné');
+  const out = { id: b.id, user_id: req.user.id, store_id: b.store_id, code: String(b.code ?? ''), label: String(b.code ?? ''),
+    status: approver.role === 'admin' ? 'granted' : 'pending', requested_by: approver.id, requested_by_name: approver.name, created_at: new Date().toISOString() };
+  permissionRequests.set(b.id, out);
+  res.status(201).json(out);
 });
 
 app.get('/api/refunds', (_req, res) => res.json([...refunds.values()]));
