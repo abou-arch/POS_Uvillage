@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
-import { countTolerance, needsRecount } from '../src/routes/stockCounts.js';
+import { countTolerance, needsRecount, pickRotatingCount } from '../src/routes/stockCounts.js';
 import { startServer } from './helpers.js';
 
 let srv;
@@ -126,5 +126,45 @@ describe('POST /api/stock-counts (0.19)', () => {
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, 'INVENTORY_OPEN');
     await manager.post(`/admin/inventories/${inv.body.id}/cancel`, {});
+  });
+});
+
+describe('comptage tournant (0.22)', () => {
+  const now = Date.parse('2026-12-11T08:00:00Z');
+  const row = (id, extra) => ({ id, name: id, stock: 5000, open_out_of_stock: 0, sales_30d: 0, last_count_at: null, ...extra });
+
+  test('d’abord les ventes hors stock et les stocks négatifs, puis les plus vendus pas comptés depuis 14 jours', () => {
+    const picked = pickRotatingCount([
+      row('calme', { sales_30d: 2 }),
+      row('vendu', { sales_30d: 90 }),
+      row('compte-hier', { sales_30d: 200, last_count_at: '2026-12-10T08:00:00Z' }),
+      row('hors-stock', { open_out_of_stock: 2, stock: -1000 }),
+      row('negatif', { stock: -3000 }),
+      row('compte-ce-matin', { stock: -1000, last_count_at: '2026-12-11T07:00:00Z' }),
+      row('jamais-vendu'),
+    ], now);
+    assert.deepEqual(picked.map((p) => [p.product_id, p.reason]),
+      [['hors-stock', 'out_of_stock'], ['negatif', 'negative'], ['vendu', 'often_sold'], ['calme', 'often_sold'], ['jamais-vendu', 'long_ago']]);
+    assert.equal(pickRotatingCount(Array.from({ length: 20 }, (_, i) => row(`p${i}`, { sales_30d: i + 1 })), now).length, 5);
+  });
+
+  test('GET /api/stock-counts/suggestions : sans stock dans la réponse, vide sans le droit de compter', async () => {
+    // Un article jamais compté (on efface ses comptages et inventaires de démonstration).
+    const id = srv.db.prepare("SELECT id FROM products WHERE active = 1 AND stock_tracked = 1 ORDER BY id DESC LIMIT 1").get().id;
+    srv.db.prepare('DELETE FROM stock_counts WHERE product_id = ?').run(id);
+    srv.db.prepare("DELETE FROM stock_moves WHERE product_id = ? AND kind = 'inventory'").run(id);
+    setStock(id, -4000);
+    const res = await manager.get('/stock-counts/suggestions?store_id=st_2');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.items.some((i) => i.product_id === id && i.reason === 'negative'));
+    assert.ok(res.body.items.length <= 5);
+    assert.doesNotMatch(JSON.stringify(res.body), /stock"/);
+    assert.deepEqual((await cashier.get('/stock-counts/suggestions?store_id=st_2')).body.items, []);
+    // Compté (même sans écart) : plus proposé aujourd'hui.
+    setStock(id, 0);
+    srv.db.prepare(`INSERT INTO stock_counts (id, store_id, product_id, counted, expected, user_id, created_at)
+      VALUES (?, 'st_2', ?, 0, 0, 'u_3', ?)`).run(randomUUID(), id, new Date().toISOString());
+    setStock(id, -1000);
+    assert.ok(!(await manager.get('/stock-counts/suggestions?store_id=st_2')).body.items.some((i) => i.product_id === id));
   });
 });

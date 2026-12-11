@@ -5,6 +5,8 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.22 (proposé le 11 décembre 2026)** : comptage tournant. Ajouts seulement.
+  - §3 : `GET /api/stock-counts/suggestions?store_id=` : 5 articles au plus à recompter, proposés à l'ouverture.
 - **0.21 (proposé le 11 décembre 2026)** : donner un droit depuis la caisse. Ajouts seulement.
   - §11 : `grants_directly` dans chaque responsable de `GET /api/stores/{store_id}/approvers` : son PIN donne un droit
     tout de suite (administrateur) ; sinon la demande part à l'administrateur.
@@ -424,6 +426,23 @@ comptage se compare au stock du moment.
 - Idempotent par `id` : renvoyé tel quel avec `status: "duplicate"`.
 - Réponse `201` : `{ id, product_id, name, unit, counted, expected, delta, stock, recounted, flagged,
   resolved_out_of_stock, approved_by, created_at, status: "created" }` (`expected` : stock enregistré avant le comptage).
+
+### `GET /api/stock-counts/suggestions?store_id=st_1` (0.22, proposé) — comptage tournant
+
+À l'ouverture, la caisse propose quelques articles à recompter (« Recompter », à l'aveugle) : quelques articles par
+jour suffisent pour que le magasin soit recompté régulièrement, sans fermer pour un inventaire.
+
+```json
+{ "items": [{ "product_id": "p_14", "name": "CHEETOS", "reason": "out_of_stock" }] }
+```
+
+- 5 articles au plus, actifs et avec suivi de stock, dans cet ordre : vendus hors stock pas encore régularisés
+  (`out_of_stock`), stock négatif (`negative`), puis les plus vendus des 30 derniers jours pas recomptés depuis 14 jours
+  (`often_sold`), enfin ceux recomptés il y a le plus longtemps, jamais comptés d'abord (`long_ago`, au-delà de 14 jours).
+  Un article recompté depuis moins d'un jour (à la caisse ou par un inventaire) n'est pas proposé.
+- Jamais le stock enregistré : le comptage reste à l'aveugle.
+- Sans la permission `stock.inventory` (niveau `deny`) : `{ "items": [] }`. Magasin non autorisé : `403`.
+- La caisse le demande une fois par session de caisse, en ligne ; « Plus tard » le range jusqu'à la session suivante.
 
 ### `POST /api/stock-losses` (0.20, proposé)
 

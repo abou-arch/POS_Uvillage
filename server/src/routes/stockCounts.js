@@ -8,7 +8,7 @@
 // En ligne seulement : le stock enregistré bouge à chaque vente, un comptage n'a de sens que comparé au stock du moment.
 // Le comptage régularise les ventes hors stock encore ouvertes de l'article dans ce magasin.
 import { canApprove, moveStock, requireStore } from '../core.js';
-import { fromMilli, get, nowIso, run, toMilli, tx } from '../db.js';
+import { all, fromMilli, get, nowIso, run, toMilli, tx } from '../db.js';
 import { can, flagForReview, isAllowed } from '../permissions.js';
 import { fail, fitsUnit, isOptId, isUuid } from '../validate.js';
 
@@ -42,8 +42,65 @@ function countResult(db, row) {
   };
 }
 
+// --- Comptage tournant (contrat 0.22) ----------------------------------------------------------------------------
+// À l'ouverture, la caisse propose quelques articles à recompter : d'abord ceux dont le stock est sûrement faux (vendus
+// hors stock, stock négatif), puis les plus vendus qui n'ont pas été comptés depuis longtemps, enfin les moins récemment
+// comptés. Quelques articles par
+// jour suffisent pour que tout le magasin soit recompté régulièrement, sans fermer pour un inventaire.
+
+/** Articles proposés au plus, et délais (jours) : déjà compté depuis moins d'un jour, ou depuis moins de 14 jours. */
+export const ROTATING_COUNT = 5;
+const DAY = 86_400_000;
+export const RECENT_DAYS = 1;
+export const STALE_DAYS = 14;
+
+/**
+ * Choix des articles à recompter. `rows` : { id, name, stock (millièmes), open_out_of_stock, sales_30d, last_count_at }.
+ * Renvoie au plus `limit` { product_id, name, reason } : reason « out_of_stock », « negative », « often_sold » ou « long_ago ».
+ */
+export function pickRotatingCount(rows, now = Date.now(), limit = ROTATING_COUNT) {
+  const age = (r) => (r.last_count_at ? now - Date.parse(r.last_count_at) : Infinity);
+  const fresh = (r) => age(r) < RECENT_DAYS * DAY;
+  const urgent = rows.filter((r) => !fresh(r) && (r.open_out_of_stock > 0 || r.stock < 0))
+    .sort((a, b) => b.open_out_of_stock - a.open_out_of_stock || a.stock - b.stock || b.sales_30d - a.sales_30d)
+    .map((r) => ({ product_id: r.id, name: r.name, reason: r.open_out_of_stock > 0 ? 'out_of_stock' : 'negative' }));
+  const taken = new Set(urgent.map((u) => u.product_id));
+  const often = rows.filter((r) => !taken.has(r.id) && r.sales_30d > 0 && age(r) >= STALE_DAYS * DAY)
+    .sort((a, b) => b.sales_30d - a.sales_30d || age(b) - age(a) || a.name.localeCompare(b.name))
+    .map((r) => ({ product_id: r.id, name: r.name, reason: 'often_sold' }));
+  // Enfin, ceux comptés il y a le plus longtemps (jamais comptés d'abord) : tout le magasin finit par y passer.
+  often.forEach((o) => taken.add(o.product_id));
+  const old = rows.filter((r) => !taken.has(r.id) && age(r) >= STALE_DAYS * DAY)
+    .sort((a, b) => age(b) - age(a) || a.name.localeCompare(b.name))
+    .map((r) => ({ product_id: r.id, name: r.name, reason: 'long_ago' }));
+  return [...urgent, ...often, ...old].slice(0, limit);
+}
+
 /** Routes de la caisse (/api/stock-counts). */
 export function stockCountPosRoutes(r, db) {
+  // Sans le droit de compter (ni seul ni avec PIN) : liste vide, la caisse ne propose rien. Aucun stock n'est envoyé :
+  // le comptage reste à l'aveugle.
+  r.get('/stock-counts/suggestions', (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    requireStore(req, storeId);
+    if (can(db, req.user, 'stock.inventory', { storeId }).level === 'deny') return res.json({ items: [] });
+    const rows = all(db, `SELECT p.id, p.name, p.sales_30d, COALESCE(s.quantity, 0) AS stock,
+      (SELECT COUNT(*) FROM out_of_stock_lines o WHERE o.product_id = p.id AND o.store_id = ? AND o.resolved_at IS NULL) AS open_out_of_stock,
+      (SELECT MAX(m.created_at) FROM stock_moves m WHERE m.product_id = p.id AND m.store_id = ? AND m.kind = 'inventory'
+        AND m.ref_id IS NOT NULL) AS last_count_at
+      FROM products p LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+      WHERE p.active = 1 AND p.stock_tracked = 1`, storeId, storeId, storeId);
+    // Comptages : inventaires du back-office et « Recompter » (mouvements avec référence ; le stock de départ repris à
+    // l'installation n'en a pas). Un comptage sans écart ne bouge pas le stock (aucun mouvement) : il compte quand même.
+    const counted = new Map(all(db, 'SELECT product_id, MAX(created_at) AS at FROM stock_counts WHERE store_id = ? GROUP BY product_id', storeId)
+      .map((c) => [c.product_id, c.at]));
+    const withCounts = rows.map((row) => {
+      const c = counted.get(row.id);
+      return { ...row, last_count_at: c && (!row.last_count_at || c > row.last_count_at) ? c : row.last_count_at };
+    });
+    res.json({ items: pickRotatingCount(withCounts) });
+  });
+
   r.post('/stock-counts', (req, res) => {
     const b = req.body ?? {};
     if (!isUuid(b.id)) fail(400, 'INVALID_DATA', 'id : UUID généré par la caisse');

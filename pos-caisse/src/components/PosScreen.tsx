@@ -38,6 +38,7 @@ import { quantityLimit, rightState } from '../state/rights';
 import { soldBeyondStock } from '../state/stockCount';
 import { firstName, grantDoneText, grantOffer } from '../state/grantRight';
 import { loadCartWidth, saveCartWidth } from '../state/layout';
+import { markRotatingDone, rotatingDone, rotatingQueue, rotatingText, type RotatingSuggestion } from '../state/rotatingCount';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
@@ -113,6 +114,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
     saveCartWidth(width);
   }
   const [recountAsk, setRecountAsk] = useState<Product[]>([]); // vendus au-delà du stock : « Recompter maintenant »
+  const [rotating, setRotating] = useState<RotatingSuggestion[]>([]); // comptage tournant proposé à l'ouverture (0.22)
   // Pièce réservée en ligne demandée au comptoir : l'action attend la confirmation du caissier (contrat 0.14).
   const [reservedAsk, setReservedAsk] = useState<{ action: CartAction; conflict: ReservedConflict } | null>(null);
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
@@ -156,6 +158,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const reception = useRight('stock.reception');
   const inventory = useRight('stock.inventory');
   const lossRight = useRight('stock.loss');
+  // Comptage tournant (0.22) : une fois par session de caisse, en ligne, à qui peut recompter (seul ou avec un PIN).
+  const rotatingAsked = useRef(false);
+  const canAskRotating = inventory.visible && sync.connection === 'online';
+  useEffect(() => {
+    if (!canAskRotating || rotatingAsked.current || rotatingDone(cashSession.id)) return;
+    rotatingAsked.current = true;
+    api.stockCountSuggestions(session.storeId).then((r) => setRotating(r.items)).catch(() => { rotatingAsked.current = false; });
+  }, [canAskRotating, cashSession.id, session.storeId]);
   const customerPayment = useRight('customer.payment');
   const pickupRight = useRight('breakline.pickup');
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
@@ -690,6 +700,16 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
             ? ` avec ${formatQuantity(productDone.stock, productDone.unit)} en stock : arrivage ${productDone.reception.number}, que le responsable rattachera à la facture.`
             : reception.visible ? ' sans stock : faites un « Arrivage » quand il est livré.' : ' sans stock : un responsable saisira son arrivage.'}
           <button type="button" className="link" onClick={() => setProductDone(null)}>Fermer</button>
+        </p>
+      )}
+      {rotating.length > 0 && rotatingQueue(rotating, products.value).length > 0 && (
+        <p className="banner notice" role="status">
+          <Icon name="check" size={18} />
+          {rotatingText(rotating)}
+          <button type="button" className="link" onClick={() => {
+            setCounting(rotatingQueue(rotating, products.value)); markRotatingDone(cashSession.id); setRotating([]);
+          }}>Compter maintenant</button>
+          <button type="button" className="link" onClick={() => { markRotatingDone(cashSession.id); setRotating([]); }}>Plus tard</button>
         </p>
       )}
       {recountAsk.length > 0 && (

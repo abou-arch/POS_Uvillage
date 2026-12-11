@@ -616,6 +616,18 @@ app.post('/api/receptions', (req, res) => {
 // comptage demandé, sans dire de combien ; deux comptages identiques sont enregistrés. Permissions non simulées.
 const stockCounts = new Map();
 const stockLosses = new Map();
+// Comptage tournant (contrat 0.22) : la fausse API propose les articles au stock nul ou négatif, puis les premiers du
+// catalogue (elle ne connaît pas la fréquence de vente). Jamais le stock : le comptage reste à l'aveugle.
+app.get('/api/stock-counts/suggestions', (req, res) => {
+  const storeId = String(req.query.store_id ?? '');
+  if (!req.user.store_ids.includes(storeId)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const counted = new Set([...stockCounts.values()].filter((c) => Date.now() - Date.parse(c.created_at) < 86_400_000).map((c) => c.product_id));
+  const tracked = products.filter((p) => p.active && p.stock_tracked !== false && !counted.has(p.id));
+  const urgent = tracked.filter((p) => (p.stock_by_store[storeId] ?? 0) < 0).map((p) => ({ product_id: p.id, name: p.name, reason: 'negative' }));
+  const others = tracked.filter((p) => (p.stock_by_store[storeId] ?? 0) >= 0).map((p) => ({ product_id: p.id, name: p.name, reason: 'long_ago' }));
+  res.json({ items: [...urgent, ...others].slice(0, 3) });
+});
+
 app.post('/api/stock-counts', (req, res) => {
   const b = req.body ?? {};
   const known = stockCounts.get(b.id);
