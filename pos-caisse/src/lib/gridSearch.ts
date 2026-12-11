@@ -43,8 +43,17 @@ export function byPopularity(a: Sortable, b: Sortable): number {
   return (b.sales_30d ?? 0) - (a.sales_30d ?? 0) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true });
 }
 
-/** Article sans code-barres : il ne se scanne pas (pain, fruits et légumes, vrac…), on le touche dans la grille. */
-export const hasNoBarcode = (p: Partial<Pick<Product, 'barcode'>>) => !p.barcode?.trim();
+/**
+ * Code interne attribué par le serveur à un article sans code fabricant (EAN-13 « 29… », import du catalogue ou
+ * back-office) : rien n'est imprimé sur l'emballage, l'article ne se scanne pas.
+ */
+export const isInternalBarcode = (barcode: string) => /^29\d{11}$/.test(barcode);
+
+/** Article sans code-barres fabricant : il ne se scanne pas (pain, fruits et légumes, vrac…), on le touche dans la grille. */
+export function hasNoBarcode(p: Partial<Pick<Product, 'barcode'>>): boolean {
+  const code = p.barcode?.trim() ?? '';
+  return code === '' || isInternalBarcode(code);
+}
 
 /** Section « Sans code-barres » de la grille, à côté de « Tout » et des catégories. */
 export const NO_BARCODE_SECTION = 'sans-code-barres';

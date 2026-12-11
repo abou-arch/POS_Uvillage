@@ -82,6 +82,19 @@ describe('section « Sans code-barres »', () => {
     expect(inSection({ ...base }, NO_BARCODE_SECTION)).toBe(true);
     expect(inSection({ ...base, barcode: '6111234567890' }, NO_BARCODE_SECTION)).toBe(false);
   });
+  it('code interne « 29… » attribué par le serveur (rien sur l’emballage) : sans code-barres', () => {
+    expect(inSection({ ...base, barcode: '2900000000015' }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base, barcode: '2912345678901' }, NO_BARCODE_SECTION)).toBe(true);
+    expect(inSection({ ...base, barcode: '2012345678901' }, NO_BARCODE_SECTION)).toBe(false); // étiquette de balance
+    expect(inSection({ ...base, barcode: '29123' }, NO_BARCODE_SECTION)).toBe(false);
+  });
+  it('dans « Tout », les codes internes « 29… » passent aussi en tête', () => {
+    const items = [
+      { name: 'COCA', code: 'IT3', barcode: '5449000000996', sales_30d: 200 },
+      { name: 'MSEMEN', code: 'IT9', barcode: '2900000000015', sales_30d: 5 },
+    ];
+    expect(sortForGrid(items, '').map((p) => p.name)).toEqual(['MSEMEN', 'COCA']);
+  });
   it('Tout montre tout ; une catégorie montre ses articles, avec ou sans code-barres', () => {
     expect(inSection({ ...base, barcode: '6111234567890' }, '')).toBe(true);
     expect(inSection({ ...base, barcode: null }, 'c_pain')).toBe(true);
