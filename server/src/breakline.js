@@ -294,6 +294,7 @@ export function createBreakline({
   let lastSyncAt = null;
   let reservationsAt = null;
   let photosAt = null;
+  let photoCursor = null; // date de la photo BreakLine la plus récente déjà lue (?image_since=, contrat 0.16)
   let timer = null;
   const warned = new Set(); // avertissements déjà écrits (un par article et par cause)
 
@@ -394,8 +395,9 @@ export function createBreakline({
   /** Toutes les pages d'une liste DRF, jusqu'à ce qu'il n'y ait plus de `next` (son adresse est interne : non suivie). */
   async function list(path) {
     const all_ = [];
+    const sep = path.includes("?") ? "&" : "?";
     for (let page = 1; page <= MAX_PAGES; page += 1) {
-      const data = await send(`${path}?page=${page}&page_size=${PAGE_SIZE}`);
+      const data = await send(`${path}${sep}page=${page}&page_size=${PAGE_SIZE}`);
       if (!Array.isArray(data?.results))
         throw new BreaklineError(0, `liste illisible (${path})`);
       all_.push(...data.results);
@@ -725,33 +727,49 @@ export function createBreakline({
   // --- BreakLine → POS : photos des articles ----------------------------------------------------------------------------
 
   /**
-   * La photo appartient à BreakLine (relation B2B : sa vitrine). La caisse et le back-office l'affichent aussi : elle est
-   * relue au plus toutes les PHOTOS_EVERY_MS (catalogue complet, /pos/items/) et recopiée sur l'article relié (pos_ref).
-   * BreakLine sans photo : la photo du POS n'est retirée que si elle venait de BreakLine (même adresse de site) ; une
-   * adresse saisie à la main dans le back-office reste. Jamais bloquant.
+   * Photos entre BreakLine et le POS (contrat 0.16) : la photo envoyée en dernier gagne, d'un côté comme de l'autre.
+   * Chaque photo a sa date (image_updated_at). À chaque synchro, le POS lit les photos changées sur BreakLine depuis la
+   * dernière lue (?image_since=) et reprend celles plus récentes que la sienne ; le catalogue complet est relu au plus
+   * toutes les PHOTOS_EVERY_MS. Dans l'autre sens, le miroir envoie la photo du POS avec sa date : BreakLine ne la prend
+   * que si elle est plus récente que la sienne.
+   * Photo sans date (d'avant le contrat 0.16) : la photo importée au POS reste ; BreakLine sans photo ne retire que
+   * celle qui venait de BreakLine (même adresse de site). Jamais bloquant.
    */
   async function pullPhotos({ force = false } = {}) {
-    if (!force && photosAt && Date.now() - photosAt < PHOTOS_EVERY_MS) return;
+    const full = force || !photosAt || Date.now() - photosAt >= PHOTOS_EVERY_MS;
+    if (!full && !photoCursor) return;
     let items;
     try {
-      items = await list("/pos/items/");
+      items = await list(full ? "/pos/items/" : `/pos/items/?image_since=${encodeURIComponent(photoCursor)}`);
     } catch (e) {
       warnOnce("photos", `photos des articles non lues (${describe(e)}).`);
       return;
     }
-    photosAt = Date.now();
+    if (full) photosAt = Date.now();
     const origin = new URL(base).origin;
     const photos = new Map();
     for (const it of items) {
       if (typeof it?.pos_ref !== "string" || !POS_REF.test(it.pos_ref)) continue;
       const image = httpsUrl(it.image_url);
-      if (image || !photos.has(it.pos_ref)) photos.set(it.pos_ref, image);
+      const at = typeof it.image_updated_at === "string" && Number.isFinite(Date.parse(it.image_updated_at)) ? it.image_updated_at : null;
+      if (at && (!photoCursor || Date.parse(at) > Date.parse(photoCursor))) photoCursor = at;
+      if (image || !photos.has(it.pos_ref)) photos.set(it.pos_ref, { image, at });
     }
     let changed = 0;
     tx(db, () => {
-      for (const [id, image] of photos) {
-        const p = get(db, "SELECT image_url FROM products WHERE id = ?", id);
-        if (!p || p.image_url === image) continue;
+      for (const [id, { image, at }] of photos) {
+        const p = get(db, "SELECT image_url, image_updated_at FROM products WHERE id = ?", id);
+        if (!p) continue;
+        if (at && image) {
+          // Photo datée des deux côtés : la plus récente gagne. Celle du POS est plus récente (ou c'est la même) : gardée.
+          const mine = p.image_updated_at ? Date.parse(p.image_updated_at) : NaN;
+          if (Number.isFinite(mine) && Date.parse(at) <= mine) continue;
+          if (p.image_url === image && p.image_updated_at) continue;
+          run(db, "UPDATE products SET image_url = ?, image_updated_at = ?, updated_at = ? WHERE id = ?", image, new Date(at).toISOString(), stampNow(), id);
+          changed += 1;
+          continue;
+        }
+        if (!full || p.image_url === image) continue; // la liste « changées depuis » ne dit rien des autres règles
         // Photo importée au POS (contrat 0.15) : c'est elle que BreakLine télécharge, elle n'est pas remplacée ici.
         if (OWN_PHOTO.test(p.image_url ?? "") && !(p.image_url ?? "").startsWith(`${origin}/`)) continue;
         if (!image && !(p.image_url ?? "").startsWith(`${origin}/`)) continue; // photo saisie au POS : gardée

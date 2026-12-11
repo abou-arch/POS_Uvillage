@@ -190,11 +190,14 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS } = {}) {
       const odd = get(db, 'SELECT 1 AS x FROM stock WHERE product_id = ? AND quantity % 1000 <> 0', current.id);
       if (odd) fail(422, 'UNIT_CHANGE_REFUSED', 'Le stock de cet article n’est pas en pièces entières : corrigez-le avant de changer l’unité');
     }
+    // Adresse de photo changée à la main : nouvelle photo, datée (contrat 0.16).
+    const imageAt = fields.image_url === current.image_url ? current.image_updated_at ?? null : fields.image_url ? nowIso() : null;
     run(db, `UPDATE products SET code = ?, barcode = ?, name = ?, name_ar = ?, category_id = ?, brand_id = ?, price_ttc = ?, cost_price = ?,
-      tva_rate = ?, unit = ?, image_url = ?, stock_alert = ?, expiry_date = ?, active = ?, stock_tracked = ?, updated_at = ? WHERE id = ?`,
+      tva_rate = ?, unit = ?, image_url = ?, image_updated_at = ?, stock_alert = ?, expiry_date = ?, active = ?, stock_tracked = ?, updated_at = ?
+      WHERE id = ?`,
     fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
-    fields.tva_rate, fields.unit, fields.image_url, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0, fields.stock_tracked ? 1 : 0,
-    stampNow(), current.id);
+    fields.tva_rate, fields.unit, fields.image_url, imageAt, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0,
+    fields.stock_tracked ? 1 : 0, stampNow(), current.id);
     const stock = stockByProduct(db, req.user.store_ids, current.id).get(current.id) ?? {};
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });

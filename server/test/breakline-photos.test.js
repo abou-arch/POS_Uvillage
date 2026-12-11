@@ -84,3 +84,85 @@ describe('photos BreakLine recopiées dans le POS', () => {
     itemsDown = false;
   });
 });
+
+// Contrat 0.16 : la photo envoyée en dernier gagne, au POS comme sur BreakLine (dates image_updated_at).
+describe('photos : la plus récente gagne entre le POS et BreakLine', () => {
+  const { mkdtempSync, rmSync } = process.getBuiltinModule('node:fs');
+  const { tmpdir } = process.getBuiltinModule('node:os');
+  const { join } = process.getBuiltinModule('node:path');
+  let srv;
+  let bridge;
+  let items = [];
+  const asked = [];
+  const dir = mkdtempSync(join(tmpdir(), 'pos-photos-'));
+  const fetchImpl = async (url, { method = 'GET' } = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/pos/mirror/' && method === 'POST') return json({ products: 0, changed: 0, errors: [] });
+    if (u.pathname === '/api/pos/drafts/') return json([]);
+    if (u.pathname === '/api/pos/reservations/') return json({ at: '2026-12-10T12:00:00Z', reservations: [] });
+    if (u.pathname === '/api/pos/items/') {
+      asked.push(u.search);
+      const since = u.searchParams.get('image_since');
+      const rows = since ? items.filter((i) => i.image_updated_at && Date.parse(i.image_updated_at) > Date.parse(since)) : items;
+      return json({ results: rows, next: null });
+    }
+    return json({ detail: 'introuvable' }, 404);
+  };
+  const row = (id) => ({ ...get(srv.db, 'SELECT image_url, image_updated_at FROM products WHERE id = ?', id) });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
+
+  before(async () => {
+    srv = await startServer();
+    bridge = createBreakline({ db: srv.db, url: BL, apiKey: KEY, storeId: 'st_1', fetchImpl, log: quiet, mirror: true });
+  });
+  after(async () => {
+    await bridge.idle();
+    bridge.stop();
+    await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('photo du POS plus récente que celle de BreakLine : gardée, et envoyée avec sa date', async () => {
+    const { savePhoto } = await import('../src/photos.js');
+    const { mirrorBatch } = await import('../src/breaklineMirror.js');
+    const product = get(srv.db, 'SELECT id, image_url FROM products WHERE id = ?', 'p_1');
+    const saved = savePhoto(srv.db, { dir, publicUrl: 'https://pos.exemple.ma' }, product, png);
+    const mine = row('p_1');
+    assert.equal(mine.image_url, saved.image_url);
+    assert.ok(Date.parse(mine.image_updated_at) > Date.now() - 60_000);
+    items = [{ ...item('p_1', `${BL}/media/product_images/ancienne.webp`), image_updated_at: '2026-01-01T00:00:00+00:00' }];
+    await bridge.photos();
+    assert.deepEqual(row('p_1'), mine);
+    const sent = mirrorBatch(srv.db, 'st_1', 500).body.products.find((p) => p.pos_ref === 'p_1');
+    assert.equal(sent.image_url, saved.image_url);
+    assert.equal(sent.image_updated_at, mine.image_updated_at);
+  });
+
+  test('photo changée ensuite sur BreakLine : reprise par le POS, avec la date de BreakLine', async () => {
+    const later = new Date(Date.now() + 60_000).toISOString().replace('Z', '+00:00');
+    items = [{ ...item('p_1', `${BL}/media/product_images/vitrine.webp`), image_updated_at: later }];
+    await bridge.photos();
+    assert.deepEqual(row('p_1'), { image_url: `${BL}/media/product_images/vitrine.webp`, image_updated_at: new Date(later).toISOString() });
+  });
+
+  test('à chaque synchro, seules les photos changées depuis la dernière lue sont demandées', async () => {
+    asked.length = 0;
+    const next = new Date(Date.now() + 120_000).toISOString();
+    items = [
+      ...items,
+      { ...item('p_2', `${BL}/media/product_images/p2.webp`), image_updated_at: next },
+    ];
+    await bridge.sync();
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /image_since=/);
+    assert.equal(row('p_2').image_url, `${BL}/media/product_images/p2.webp`);
+    // Une nouvelle photo au POS ensuite : plus récente, elle n'est plus remplacée par celle de BreakLine.
+    const { savePhoto } = await import('../src/photos.js');
+    const p2 = get(srv.db, 'SELECT id, image_url FROM products WHERE id = ?', 'p_2');
+    run(srv.db, 'UPDATE products SET image_updated_at = ? WHERE id = ?', new Date(Date.now() + 180_000).toISOString(), 'p_2');
+    const own = savePhoto(srv.db, { dir, publicUrl: 'https://pos.exemple.ma' }, p2, Buffer.concat([png, Buffer.alloc(4, 2)]));
+    run(srv.db, 'UPDATE products SET image_updated_at = ? WHERE id = ?', new Date(Date.now() + 180_000).toISOString(), 'p_2');
+    await bridge.photos();
+    assert.equal(row('p_2').image_url, own.image_url);
+  });
+});

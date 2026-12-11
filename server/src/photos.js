@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { normalizeBarcode } from '../../pos-caisse/src/lib/barcode.js';
-import { get, run, stampNow } from './db.js';
+import { get, nowIso, run, stampNow } from './db.js';
 
 export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 
@@ -53,14 +53,15 @@ export function savePhoto(db, { dir, publicUrl }, product, buf) {
   if (product.image_url === url && existsSync(join(dir, file))) return { status: 'unchanged', image_url: url };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, file), buf);
-  run(db, 'UPDATE products SET image_url = ?, updated_at = ? WHERE id = ?', url, stampNow(), product.id);
+  // Date de la photo (contrat 0.16) : envoyée à BreakLine, elle y remplace une photo plus ancienne.
+  run(db, 'UPDATE products SET image_url = ?, image_updated_at = ?, updated_at = ? WHERE id = ?', url, nowIso(), stampNow(), product.id);
   removeOwn(dir, product.image_url, file);
   return { status: 'saved', image_url: url };
 }
 
 /** Retire la photo d'un article (et son fichier s'il est gardé par le POS). */
 export function removePhoto(db, { dir }, product) {
-  run(db, 'UPDATE products SET image_url = NULL, updated_at = ? WHERE id = ?', stampNow(), product.id);
+  run(db, 'UPDATE products SET image_url = NULL, image_updated_at = NULL, updated_at = ? WHERE id = ?', stampNow(), product.id);
   removeOwn(dir, product.image_url, null);
 }
 
