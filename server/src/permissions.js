@@ -54,6 +54,7 @@ export const POS_WHERE = {
   'catalog.create': 'Bouton « Nouvel article », ou code-barres inconnu scanné',
   'stock.loss': 'Bouton « Perte » en haut de l’écran',
   'catalog.barcode': 'Code-barres inconnu scanné : « Associer à un article »',
+  'catalog.pin': 'Bouton « Épingler » au-dessus de la grille des articles',
   'catalog.online': 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »',
   'customer.create': 'Bouton « + » à côté du client',
   'customer.special': 'Bouton étiquette à côté du client',
@@ -74,6 +75,7 @@ export const CATALOG = [
   { code: 'catalog.create', domain: 'catalog', label: 'Créer un article', limits: [], defaults: [A, A, A] },
   { code: 'catalog.edit', domain: 'catalog', label: 'Modifier les articles, catégories et marques', limits: [], defaults: [A, A, D] },
   { code: 'catalog.barcode', domain: 'catalog', label: 'Associer un code-barres à un article qui n’en a pas', limits: [], defaults: [A, A, A] },
+  { code: 'catalog.pin', domain: 'catalog', label: 'Épingler des articles en tête de la grille de la caisse', limits: [], defaults: [A, A, D] },
   { code: 'catalog.photo', domain: 'catalog', label: 'Ajouter ou retirer la photo d’un article', limits: [], defaults: [A, A, D] },
   { code: 'catalog.price', domain: 'catalog', label: 'Changer le prix ou la promotion d’un article', limits: ['max_percent'], defaults: [A, A, D] },
   // La caisse envoie « is_online » à la création d'un article, caissier compris : permis à tous, comme avant.

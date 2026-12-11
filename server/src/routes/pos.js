@@ -16,6 +16,7 @@ import { all, get, nowIso, run, stampNow, toMilli, tx } from '../db.js';
 import { nextProductCode, productFields } from './admin.js';
 import { createReception, receptionDetail, receptionPosRoutes } from './receptions.js';
 import { stockCountPosRoutes } from './stockCounts.js';
+import { pinPosRoutes } from './pins.js';
 import { stockLossPosRoutes } from './stockLosses.js';
 import { permissionRequestPosRoutes } from './permissionRequests.js';
 import { newId } from './common.js';
@@ -83,9 +84,10 @@ export function posRoutes(db) {
     const raw = req.query.updated_since ? String(req.query.updated_since) : null;
     if (raw && !isDate(raw)) fail(400, 'INVALID_DATA', 'updated_since invalide');
     const since = raw ? new Date(raw).toISOString() : null; // même format que updated_at : comparaison de textes juste
-    const rows = all(db, `SELECT p.*, s.quantity AS stock FROM products p
+    const rows = all(db, `SELECT p.*, s.quantity AS stock, pin.pinned_at FROM products p
       LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
-      WHERE (? IS NULL OR p.updated_at > ?) ORDER BY p.code`, storeId, since, since);
+      LEFT JOIN product_pins pin ON pin.product_id = p.id AND pin.store_id = ?
+      WHERE (? IS NULL OR p.updated_at > ?) ORDER BY p.code`, storeId, storeId, since, since);
     res.json(rows.map(publicProduct));
   });
 
@@ -719,6 +721,7 @@ export function posRoutes(db) {
   receptionPosRoutes(r, db);
   stockCountPosRoutes(r, db);
   stockLossPosRoutes(r, db);
+  pinPosRoutes(r, db);
   permissionRequestPosRoutes(r, db);
 
   return r;

@@ -242,13 +242,15 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .action:disabled { opacity:.45; }
 
 /* Grille d'articles */
-.toolbar { display:grid; grid-template-columns:minmax(0, 1fr) 170px auto; gap:8px; }
+.toolbar { display:flex; flex-wrap:wrap; gap:8px; }
+.toolbar > :first-child { flex:1 1 220px; min-width:0; }
+.toolbar > select { flex:0 0 170px; min-width:0; }
 .toolbar .new-product { white-space:nowrap; }
 /* Zone des articles rétrécie (barre tirée, petit écran) : la recherche prend toute la ligne, le reste passe dessous. */
 .grid-panel, .cart-panel { container-type:inline-size; }
 @container (max-width: 600px) {
-  .toolbar { grid-template-columns:minmax(0, 1fr) auto; }
-  .toolbar > :first-child { grid-column:1 / -1; }
+  .toolbar > :first-child { flex-basis:100%; }
+  .toolbar > select { flex:1 1 0; }
 }
 .adjust .charges { display:inline-flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; font-weight:500; }
 .adjust .charges .btn { min-height:36px; padding:0 12px; }
@@ -287,6 +289,15 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .stock.low { background:var(--warn-soft); color:var(--warn); }
 .stock.out { background:var(--bad-soft); color:var(--bad); }
 .grid-empty { grid-column:1 / -1; margin:24px 0; text-align:center; }
+/* Articles épinglés (0.23) : repère sur la vignette ; mode « Épingler » : toucher épingle au lieu d'ajouter. */
+.pin-tag { position:absolute; top:6px; right:6px; z-index:1; display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--accent); color:var(--on-accent); }
+.tile.pinned { border-color:var(--accent-line); }
+.tile.pinning { border:1px dashed var(--accent-line); }
+.tile.pinning.pinned { border:2px solid var(--accent); background:var(--accent-soft); }
+.toolbar .pin-mode { white-space:nowrap; } .toolbar .pin-mode:not(.on) { padding-inline:12px; }
+.toolbar .pin-mode.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.pin-banner { display:flex; align-items:center; gap:8px; margin:0; padding:8px 12px; border-radius:var(--r-md); background:var(--accent-soft); color:var(--accent-strong); font-size:14px; }
+.pin-banner.bad { background:var(--bad-soft); color:var(--bad); }
 
 /* Fenêtres modales : fondu et montée de 4 px, le fond s'assombrit en fondu. */
 .modal { width:min(440px, calc(100vw - 32px)); padding:0; background:var(--surface); border:0; border-radius:var(--r-lg); box-shadow:var(--shadow-pop); color:var(--ink); }

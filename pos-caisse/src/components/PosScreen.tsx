@@ -748,6 +748,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           onOrderCode={takeOrder} />
         <Splitter main={mainRef} width={cartWidth} onChange={(w, done) => resizeCart(w, done)} onReset={() => resizeCart(null, true)} />
         <ProductGrid products={products.value} categories={categories} brands={brands}
+          storeId={session.storeId} online={sync.connection !== 'offline'}
           onNewProduct={() => setCreatingProduct({ barcode: '' })}
           onScanCode={(code) => {
             // Même traitement qu'au champ de scan du panier (balance, code inconnu à créer, précommande…).

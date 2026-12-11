@@ -104,6 +104,8 @@ export interface Product {
   promo_price?: number | null;
   promo_start?: string | null;
   promo_end?: string | null;
+  /** Contrat 0.23 : épinglé en tête de la grille dans ce magasin, depuis cette date ; null : non épinglé. */
+  pinned_at?: string | null;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).

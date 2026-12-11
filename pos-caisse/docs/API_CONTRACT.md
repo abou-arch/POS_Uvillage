@@ -5,6 +5,9 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.23 (proposé le 11 décembre 2026)** : articles épinglés en tête de la grille. Ajouts seulement.
+  - §3 : `pinned_at` dans chaque article de `GET /api/products` (épinglé dans le magasin demandé, sinon `null`).
+  - §3 : `PUT /api/products/{id}/pin` : épingler ou détacher un article (bouton « Épingler »), permission `catalog.pin`.
 - **0.22 (proposé le 11 décembre 2026)** : comptage tournant. Ajouts seulement.
   - §3 : `GET /api/stock-counts/suggestions?store_id=` : 5 articles au plus à recompter, proposés à l'ouverture.
 - **0.21 (proposé le 11 décembre 2026)** : donner un droit depuis la caisse. Ajouts seulement.
@@ -293,6 +296,19 @@ caisse affiche sa grille du plus vendu au moins vendu. Absent d'un serveur plus 
 - `price_ttc` est le prix TTC d'**un kg** ;
 - `stock` est en kg, 3 décimales au plus ;
 - `barcode` est son **code de base** : le code-barres de la balance avec des zéros à la place de la valeur (poids ou prix), et le chiffre de contrôle recalculé (voir ci-dessous). `null` si l'article ne passe pas par la balance.
+
+`pinned_at` (0.23, facultatif) : date à laquelle l'article a été épinglé dans le magasin demandé, ou `null`. La caisse
+montre les articles épinglés en tête de sa grille, dans toutes les sections, dans l'ordre où ils ont été épinglés. Épingler
+ou détacher avance `updated_at` : les autres caisses le reçoivent à leur synchronisation. Absent d'un serveur plus ancien.
+
+### `PUT /api/products/{id}/pin` (0.23, proposé)
+
+Corps : `{ "store_id": "st_1", "pinned": true }`. Épingle l'article en tête de la grille des caisses du magasin
+(`pinned: false` : le détache). Sans effet s'il est déjà dans cet état. Réponse `200` : l'article (§3), avec `pinned_at`.
+
+- Permission `catalog.pin` (refusée par défaut au caissier) ; sinon `403`. Magasin non autorisé : `403`.
+- 24 articles épinglés au plus par magasin : `409 PIN_LIMIT`. Article inconnu ou désactivé : `404`.
+- En ligne seulement.
 
 ### `POST /api/products` (0.9)
 

@@ -1,0 +1,69 @@
+// Articles épinglés en tête de la grille de la caisse (contrat 0.23).
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { MAX_PINS } from '../src/routes/pins.js';
+import { startServer } from './helpers.js';
+
+let srv;
+let manager;
+let cashier;
+before(async () => {
+  srv = await startServer();
+  manager = await srv.login('responsable');
+  cashier = await srv.login('caissier');
+});
+after(() => srv.close());
+
+const products = (who, since) => who.get(`/products?store_id=st_2${since ? `&updated_since=${encodeURIComponent(since)}` : ''}`);
+const pin = (who, id, pinned, store_id = 'st_2') => who.put(`/products/${id}/pin`, { store_id, pinned });
+const activeIds = () => srv.db.prepare('SELECT id FROM products WHERE active = 1 ORDER BY id').all().map((r) => r.id);
+
+test('le responsable épingle et détache ; les caisses le reçoivent par la synchronisation', async () => {
+  const [id] = activeIds();
+  const before = (await products(cashier)).body;
+  assert.equal(before.find((p) => p.id === id).pinned_at, null);
+  const since = new Date(Date.now() - 1000).toISOString();
+
+  const res = await pin(manager, id, true);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.ok(res.body.pinned_at);
+  const changed = (await products(cashier, since)).body;
+  assert.ok(changed.find((p) => p.id === id)?.pinned_at, 'changement envoyé aux caisses');
+
+  assert.equal((await pin(manager, id, true)).body.pinned_at, res.body.pinned_at); // déjà épinglé : rien ne bouge
+  // Épinglé dans ce magasin seulement.
+  assert.equal(srv.db.prepare("SELECT COUNT(*) AS n FROM product_pins WHERE product_id = ? AND store_id <> 'st_2'").get(id).n, 0);
+
+  const off = await pin(manager, id, false);
+  assert.equal(off.status, 200);
+  assert.equal(off.body.pinned_at, null);
+});
+
+test('caissier : refusé par défaut ; données invalides et article inconnu', async () => {
+  const [id] = activeIds();
+  assert.equal((await pin(cashier, id, true)).status, 403);
+  assert.equal((await manager.put(`/products/${id}/pin`, { store_id: 'st_2', pinned: 'oui' })).status, 400);
+  assert.equal((await manager.put(`/products/${id}/pin`, { pinned: true })).status, 400);
+  assert.equal((await pin(manager, 'p_inconnu', true)).status, 404);
+});
+
+test(`${MAX_PINS} articles épinglés au plus par magasin`, async () => {
+  const db = srv.db;
+  db.prepare('DELETE FROM product_pins').run();
+  // La démo n'a pas assez d'articles : copies d'un article existant, avec un id, un code et un code-barres neufs.
+  const cols = db.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  const model = activeIds()[0];
+  for (let i = activeIds().length; i <= MAX_PINS; i++) {
+    const values = cols.map((c) => (c === 'id' ? `'p_pin${i}'` : c === 'code' ? `'PIN${i}'` : c === 'barcode' ? 'NULL' : c));
+    db.prepare(`INSERT INTO products (${cols.join(', ')}) SELECT ${values.join(', ')} FROM products WHERE id = ?`).run(model);
+  }
+  const ids = activeIds();
+  const insert = db.prepare("INSERT INTO product_pins (product_id, store_id, pinned_at, pinned_by) VALUES (?, 'st_2', ?, 'u_1')");
+  for (const [i, id] of ids.slice(0, MAX_PINS).entries()) insert.run(id, `2026-01-01T00:00:${String(i).padStart(2, '0')}Z`);
+  const full = await pin(manager, ids[MAX_PINS], true);
+  assert.equal(full.status, 409);
+  assert.equal(full.body.error.code, 'PIN_LIMIT');
+  assert.equal((await pin(manager, ids[0], false)).status, 200); // en détacher un libère une place
+  assert.equal((await pin(manager, ids[MAX_PINS], true)).status, 200);
+  db.prepare('DELETE FROM product_pins').run();
+});

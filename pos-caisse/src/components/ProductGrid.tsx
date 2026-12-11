@@ -1,8 +1,11 @@
 import { useMemo, useState, type CSSProperties } from 'react';
+import { ApiError, api } from '../api/client';
+import { db } from '../db/db';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { hasNoBarcode, inSection, NO_BARCODE_SECTION, scannedCode, sortForGrid } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
+import { cannotPin, pinDoneText, pinModeText, pinnedCount } from '../state/pins';
 import type { Brand, Category, Product } from '../types';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
@@ -15,6 +18,8 @@ interface Props {
   onAdd: (p: Product) => void;
   onNewProduct: () => void; // article absent du catalogue : le créer depuis la caisse
   onScanCode: (code: string) => void; // code scanné dans la recherche + Entrée : traité comme au champ de scan
+  storeId: string;
+  online: boolean;
 }
 
 // Une teinte par catégorie (variable CSS --hue) : les familles d'articles se repèrent d'un coup d'œil.
@@ -23,7 +28,7 @@ const hueStyle = (categoryId: string | null) => {
   return hue === null ? undefined : ({ '--hue': hue } as CSSProperties);
 };
 
-export function ProductGrid({ products, categories, brands, onAdd, onNewProduct, onScanCode }: Props) {
+export function ProductGrid({ products, categories, brands, onAdd, onNewProduct, onScanCode, storeId, online }: Props) {
   // null : section par défaut, « Sans code-barres » s'il y en a (on scanne le reste, on touche ceux-là), sinon « Tout ».
   const [chosen, setCategoryId] = useState<string | null>(null);
   const [brandId, setBrandId] = useState('');
@@ -31,6 +36,28 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   // Droits visibles (0.18) : création d'article, et vente d'un article en rupture (seul, avec PIN, ou non).
   const createRight = useRight('catalog.create');
+  // Épingler (0.23) : mode où toucher un article l'épingle en tête de la grille, ou le détache, au lieu de l'ajouter.
+  const pinRight = useRight('catalog.pin');
+  const [pinMode, setPinMode] = useState(false);
+  const [pinBusy, setPinBusy] = useState<string | null>(null);
+  const [pinNote, setPinNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const pins = useMemo(() => pinnedCount(products), [products]);
+
+  async function togglePin(p: Product) {
+    const blocked = cannotPin(p, pins, online);
+    if (blocked) { setPinNote({ text: blocked, bad: true }); return; }
+    setPinBusy(p.id);
+    try {
+      const updated = await api.pinProduct(p.id, storeId, !p.pinned_at);
+      const product = { ...p, ...updated, pinned_at: updated.pinned_at ?? null };
+      await db.products.put({ ...product, store_id: storeId }).catch(() => {}); // la grille suit tout de suite
+      setPinNote({ text: pinDoneText(product), bad: false });
+    } catch (err) {
+      setPinNote({ text: err instanceof ApiError ? err.message : 'Serveur injoignable : réessayez une fois en ligne.', bad: true });
+    } finally {
+      setPinBusy(null);
+    }
+  }
   const stockRight = useRight('sale.out_of_stock');
   const outLabel = stockRight.state === 'off' ? 'Rupture' : stockRight.state === 'pin' ? 'Rupture · vente avec PIN' : 'Rupture · vente permise';
 
@@ -66,12 +93,25 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <option value="">Toutes les marques</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
+        {pinRight.visible && (
+          <button type="button" className={`btn secondary pin-mode ${pinMode ? 'on' : ''}`} aria-pressed={pinMode}
+            onClick={() => { setPinMode((v) => !v); setPinNote(null); }}
+            title="Épingler : choisir les articles affichés en tête de la grille, sur toutes les caisses du magasin"
+            aria-label={pinMode ? 'Terminer l’épinglage' : 'Épingler des articles'}>
+            <Icon name="pin" size={16} />{pinMode && 'Terminer'}<RightMark code="catalog.pin" />
+          </button>
+        )}
         {createRight.visible && (
           <button type="button" className="btn secondary new-product" onClick={onNewProduct} title="Créer un article absent du catalogue">
             <Icon name="plus" size={16} />Nouvel article<RightMark code="catalog.create" />
           </button>
         )}
       </div>
+      {pinMode && (
+        <p className={`pin-banner ${pinNote?.bad ? 'bad' : ''}`} role="status">
+          <Icon name="pin" size={16} />{pinNote?.text ?? pinModeText(pins)}
+        </p>
+      )}
       <div className="chips" role="group" aria-label="Catégories">
         <button type="button" className={`chip no-barcode ${categoryId === NO_BARCODE_SECTION ? 'active' : ''}`}
           aria-pressed={categoryId === NO_BARCODE_SECTION} onClick={() => setCategoryId(NO_BARCODE_SECTION)}
@@ -95,14 +135,17 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           const stock = tracked ? formatQuantity(p.stock, p.unit) : 'Sans stock'; // au poids : en kg
           const category = p.category_id ? categoryById.get(p.category_id) : undefined;
           return (
-            <button key={p.id} type="button" className={`tile ${level}`} title={p.code}
-              onClick={() => onAdd(p)}>
+            <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
+              title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : p.code}
+              aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined} disabled={pinBusy === p.id}
+              onClick={() => (pinMode ? void togglePin(p) : onAdd(p))}>
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
                 {p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
                 {promoActive(p) && <span className="promo-tag">-{promoPercent(p)} %</span>}
+                {p.pinned_at && <span className="pin-tag" title="Épinglé en tête de la grille"><Icon name="pin" size={14} /></span>}
               </span>
-              <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>
+              {!pinMode && <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>}
               <span className="name">{p.name}</span>
               {p.name_ar && <span className="name-ar" dir="rtl" lang="ar">{p.name_ar}</span>}
               <span className="tile-foot">

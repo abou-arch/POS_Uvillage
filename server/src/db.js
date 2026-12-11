@@ -429,6 +429,14 @@ function migrate(db) {
     decided_by TEXT,
     decided_at TEXT
   );`);
+  // Articles épinglés en tête de la grille de la caisse, par magasin (contrat 0.23).
+  db.exec(`CREATE TABLE IF NOT EXISTS product_pins (
+    product_id TEXT NOT NULL REFERENCES products(id),
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    pinned_at TEXT NOT NULL,
+    pinned_by TEXT NOT NULL,
+    PRIMARY KEY (product_id, store_id)
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

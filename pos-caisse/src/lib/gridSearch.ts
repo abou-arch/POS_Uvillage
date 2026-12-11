@@ -33,7 +33,7 @@ export function searchRank(p: Searchable, query: string): number | null {
 /** Article affiché pour cette recherche. */
 export const matchesSearch = (p: Searchable, query: string) => searchRank(p, query) !== null;
 
-type Sortable = Pick<Product, 'name' | 'sales_30d'> & BarcodeInfo;
+type Sortable = Pick<Product, 'name' | 'sales_30d'> & BarcodeInfo & Partial<Pick<Product, 'pinned_at'>>;
 
 /** Ce qui dit si un article se scanne : son code-barres, et au besoin son unité et son code interne. */
 type BarcodeInfo = Partial<Pick<Product, 'barcode' | 'unit' | 'code'>>;
@@ -76,16 +76,25 @@ export function inSection(p: Pick<Product, 'category_id'> & BarcodeInfo, section
 const withoutBarcodeFirst = (a: Sortable, b: Sortable) => Number(!hasNoBarcode(a)) - Number(!hasNoBarcode(b));
 
 /**
+ * Épinglés d'abord (contrat 0.23), dans l'ordre où on les a épinglés : le responsable choisit ce qui passe en tête.
+ */
+export function pinnedFirst(a: Partial<Pick<Product, 'pinned_at'>>, b: Partial<Pick<Product, 'pinned_at'>>): number {
+  if (a.pinned_at && b.pinned_at) return a.pinned_at < b.pinned_at ? -1 : a.pinned_at > b.pinned_at ? 1 : 0;
+  return Number(!a.pinned_at) - Number(!b.pinned_at);
+}
+
+/**
  * Grille d'articles filtrée et triée.
- * - Sans recherche : articles sans code-barres d'abord (pain, fruits et légumes, vrac…), puis les plus vendus.
- * - Avec recherche : dans l'ordre des lettres tapées (voir searchRank), puis les plus vendus, puis par nom.
+ * - Sans recherche : épinglés d'abord, puis sans code-barres (pain, fruits et légumes, vrac…), puis les plus vendus.
+ * - Avec recherche : dans l'ordre des lettres tapées (voir searchRank), à pertinence égale les épinglés, puis les plus
+ *   vendus, puis par nom.
  */
 export function sortForGrid<T extends Searchable & Sortable>(products: T[], query: string): T[] {
-  if (!comparable(query)) return [...products].sort((a, b) => withoutBarcodeFirst(a, b) || byPopularity(a, b));
+  if (!comparable(query)) return [...products].sort((a, b) => pinnedFirst(a, b) || withoutBarcodeFirst(a, b) || byPopularity(a, b));
   return products
     .map((p) => ({ p, rank: searchRank(p, query) }))
     .filter((r): r is { p: T; rank: number } => r.rank !== null)
-    .sort((a, b) => a.rank - b.rank || byPopularity(a.p, b.p))
+    .sort((a, b) => a.rank - b.rank || pinnedFirst(a.p, b.p) || byPopularity(a.p, b.p))
     .map((r) => r.p);
 }
 

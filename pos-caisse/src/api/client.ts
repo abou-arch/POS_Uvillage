@@ -104,6 +104,11 @@ export const api = {
     request<Product>(`/products/${encodeURIComponent(productId)}/barcode`, {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, barcode }),
     }),
+  /** Épingle ou détache un article en tête de la grille du magasin (contrat 0.23, permission catalog.pin). */
+  pinProduct: (productId: string, storeId: string, pinned: boolean) =>
+    request<Product>(`/products/${encodeURIComponent(productId)}/pin`, {
+      method: 'PUT', body: JSON.stringify({ store_id: storeId, pinned }),
+    }),
   /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
   breaklineOrder: (storeId: string, code: string) =>
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),

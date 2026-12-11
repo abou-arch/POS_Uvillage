@@ -47,6 +47,7 @@ export const CAISSE_RIGHTS: CaisseRight[] = [
   { code: 'stock.loss', label: 'Sortir du stock (perte, casse, périmé)', where: 'Bouton « Perte » en haut de l’écran', kind: 'strict', group: 'Stock et articles', defaults: [A, A, D] },
   { code: 'catalog.create', label: 'Créer un article', where: 'Bouton « Nouvel article », ou code-barres inconnu scanné', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
   { code: 'catalog.barcode', label: 'Associer un code-barres à un article qui n’en a pas', where: 'Code-barres inconnu scanné : « Associer à un article »', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
+  { code: 'catalog.pin', label: 'Épingler des articles en tête de la grille de la caisse', where: 'Bouton « Épingler » au-dessus de la grille des articles', kind: 'server', group: 'Stock et articles', defaults: [A, A, D] },
   { code: 'catalog.online', label: 'Proposer un article en précommande sur BreakLine', where: 'Fenêtre « Nouvel article » : case « Proposer aussi en précommande »', kind: 'server', group: 'Stock et articles', defaults: [A, A, A] },
   { code: 'customer.create', label: 'Créer un client', where: 'Bouton « + » à côté du client', kind: 'server', group: 'Clients', defaults: [A, A, A] },
   { code: 'customer.special', label: 'Créer ou modifier un client spécial (remise)', where: 'Bouton étiquette à côté du client', kind: 'server', group: 'Clients', defaults: [A, A, D] },

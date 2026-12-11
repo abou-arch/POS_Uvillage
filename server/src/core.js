@@ -94,6 +94,8 @@ export function publicProduct(p) {
     stock_alert: p.stock_alert, expiry_date: p.expiry_date, active: p.active === 1, updated_at: p.updated_at,
     stock_tracked: p.stock_tracked !== 0, sales_30d: p.sales_30d ?? 0,
     promo_price: p.promo_price ?? null, promo_start: p.promo_start ?? null, promo_end: p.promo_end ?? null,
+    // Épinglé dans le magasin demandé (0.23) : seulement quand la requête l'a lu, pour ne pas effacer l'épingle ailleurs.
+    ...('pinned_at' in p ? { pinned_at: p.pinned_at ?? null } : {}),
   };
 }
 
