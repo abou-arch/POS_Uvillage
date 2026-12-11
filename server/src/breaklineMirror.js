@@ -76,6 +76,11 @@ function productRow(r) {
     stock_tracked: r.stock_tracked !== 0,
     image_url: https(r.image_url),
     image_updated_at: r.image_updated_at ?? null, // contrat 0.16 : la photo la plus récente gagne
+    // Contrat 0.17 : promotion et sa date ; la plus récente gagne. Sans date : jamais posée au POS, BreakLine garde la sienne.
+    ...(r.promo_updated_at ? {
+      promo_price: r.promo_price ? decimal(r.promo_price) : null, promo_start: r.promo_start ?? null,
+      promo_end: r.promo_end ?? null, promo_updated_at: r.promo_updated_at,
+    } : {}),
     sales_30d: r.sales_30d ?? 0, // fréquence de vente (tickets sur 30 jours) : tri du catalogue BreakLine
     updated_at: r.updated_at,
   };

@@ -37,6 +37,8 @@ export interface Product {
   stock_by_store: Record<string, number>; stock_total: number
   /** BreakLine : 'breakline' (venu de BreakLine), 'linked' (créé au POS et relié), null (caisse seulement). */
   source?: 'breakline' | 'linked' | null; breakline_id?: string | null
+  /** Promotion (contrat 0.17) : prix promo en centimes, début et fin ISO (vides : sans limite). Partagée avec BreakLine. */
+  promo_price?: number | null; promo_start?: string | null; promo_end?: string | null
 }
 
 /** GET /admin/breakline/status : enabled false quand le serveur n'est pas relié à BreakLine (pas de BREAKLINE_URL). */

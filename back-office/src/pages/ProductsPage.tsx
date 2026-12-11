@@ -293,6 +293,7 @@ export function ProductPage({ id }: { id: string }) {
           </dl>
         </Panel>
         <ProductPhoto p={p} onChanged={reload} />
+        <ProductPromo p={p} timeZone={timeZone} onChanged={reload} />
         <Panel title="Stock par magasin">
           <ul className="list">
             {me.stores.map((s) => {
@@ -439,6 +440,77 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </form>
     </Modal>
+  )
+}
+
+/** Date ISO → valeur d'un champ « date et heure » (heure locale du navigateur). */
+const toLocalInput = (iso: string | null | undefined) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+/** État d'une promotion à l'instant présent. */
+function promoState(p: Product): 'none' | 'active' | 'planned' | 'over' {
+  if (!p.promo_price || p.promo_price >= p.price_ttc) return 'none'
+  const now = Date.now()
+  if (p.promo_end && Date.parse(p.promo_end) <= now) return 'over'
+  if (p.promo_start && Date.parse(p.promo_start) > now) return 'planned'
+  return 'active'
+}
+
+/**
+ * Promotion de l'article (contrat 0.17) : prix promo, début et fin facultatifs. Les caisses vendent au prix promo entre
+ * ces dates ; BreakLine la reçoit. Modifiée des deux côtés : la dernière modification gagne.
+ */
+function ProductPromo({ p, timeZone, onChanged }: { p: Product; timeZone: string; onChanged: () => void }) {
+  const { notify } = useApp()
+  const [f, setF] = useState({ price: centsToInput(p.promo_price ?? null), start: toLocalInput(p.promo_start), end: toLocalInput(p.promo_end) })
+  const [busy, setBusy] = useState(false)
+  const price = f.price.trim() ? parseMad(f.price) : null
+  const priceError = f.price.trim() && (price === null || price <= 0 || price >= p.price_ttc)
+    ? `Montant en DH, inférieur au prix normal (${formatMad(p.price_ttc)})` : null
+  const state = promoState(p)
+  async function save(stop: boolean) {
+    setBusy(true)
+    try {
+      await api.put(`/admin/products/${encodeURIComponent(p.id)}/promo`, stop || price === null ? { promo_price: null } : {
+        promo_price: price,
+        promo_start: f.start ? new Date(f.start).toISOString() : null,
+        promo_end: f.end ? new Date(f.end).toISOString() : null,
+      })
+      if (stop || price === null) setF({ price: '', start: '', end: '' })
+      notify(stop || price === null ? 'Promotion arrêtée : caisses et BreakLine suivent à la prochaine synchronisation.'
+        : 'Promotion enregistrée : caisses et BreakLine la reçoivent à la prochaine synchronisation.')
+      onChanged()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Promotion non enregistrée.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Panel title="Promotion" actions={state === 'active' ? <Badge tone="red">En cours</Badge> : state === 'planned' ? <Badge tone="blue">Programmée</Badge>
+      : state === 'over' ? <Badge>Terminée</Badge> : null}>
+      <div className="panel-body form">
+        {state !== 'none' && (
+          <p className="muted small form-field wide">
+            {formatMad(p.promo_price ?? 0)} au lieu de {formatMad(p.price_ttc)} (-{Math.round((1 - (p.promo_price ?? 0) / p.price_ttc) * 100)} %)
+            {p.promo_start && <>, du {formatDateTime(p.promo_start, timeZone)}</>}
+            {p.promo_end && <>, jusqu’au {formatDateTime(p.promo_end, timeZone)}</>}
+          </p>
+        )}
+        <Field label="Prix promo (DH)" error={priceError}>
+          <input value={f.price} inputMode="decimal" onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="ex. 8,50" />
+        </Field>
+        <Field label="Début (facultatif)"><input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+        <Field label="Fin (facultatif)"><input type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+        <div className="form-field wide" style={{ display: 'flex', gap: 'var(--sp-2)' }}>
+          <Button icon="check" small busy={busy} disabled={!!priceError || price === null} onClick={() => void save(false)}>Enregistrer la promotion</Button>
+          {state !== 'none' && <Button small variant="danger" busy={busy} onClick={() => void save(true)}>Arrêter</Button>}
+        </div>
+      </div>
+    </Panel>
   )
 }
 

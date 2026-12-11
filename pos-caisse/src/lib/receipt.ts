@@ -76,7 +76,9 @@ export function buildReceipt({ sale, cashier, customer }: ReceiptData, store: St
     customer: customer ?? 'Client de passage',
     lines: sale.lines.map((l) => ({
       name: l.name,
-      detail: quantityDetail(l.quantity, l.unit_price_ttc, lineUnit(l)), // « 2 × 1,50 DH », « 0,750 kg × 25,00 DH/kg »
+      // « 2 × 1,50 DH », « 0,750 kg × 25,00 DH/kg » ; article en promotion : « … promo, au lieu de 2,00 DH ».
+      detail: quantityDetail(l.quantity, l.unit_price_ttc, lineUnit(l))
+        + (l.regular_price ? ` · promo, au lieu de ${formatMad(l.regular_price)}` : ''),
       discount: l.discount > 0 ? `-${formatMad(l.discount)}` : null,
       total: formatMad(l.total_ttc),
     })),

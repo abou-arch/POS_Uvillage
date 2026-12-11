@@ -205,6 +205,34 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });
 
+  // Promotion d'un article (contrat 0.17) : prix promo en centimes (sous le prix), début et fin facultatifs. null : arrêtée.
+  // Datée : BreakLine la reprend si elle est plus récente que la sienne, et inversement.
+  r.put('/products/:id/promo', (req, res) => {
+    const current = get(db, 'SELECT * FROM products WHERE id = ?', req.params.id);
+    if (!current) fail(404, 'NOT_FOUND', 'Article introuvable');
+    const b = req.body ?? {};
+    const date = (v, label) => {
+      if (v === null || v === undefined || v === '') return null;
+      if (typeof v !== 'string' || v.length > 40 || !Number.isFinite(Date.parse(v))) fail(400, 'INVALID_DATA', `${label} invalide`);
+      return new Date(v).toISOString();
+    };
+    let price = null;
+    let start = null;
+    let end = null;
+    if (b.promo_price !== null && b.promo_price !== undefined) {
+      if (!isInt(b.promo_price, 1, 1e9)) fail(400, 'INVALID_PRICE', 'Prix promo invalide (centimes)');
+      if (b.promo_price >= current.price_ttc) fail(422, 'INVALID_PRICE', 'Le prix promo doit être inférieur au prix normal');
+      price = b.promo_price;
+      start = date(b.promo_start, 'Début de la promotion');
+      end = date(b.promo_end, 'Fin de la promotion');
+      if (start && end && Date.parse(end) <= Date.parse(start)) fail(422, 'INVALID_DATA', 'La fin de la promotion doit suivre son début');
+    }
+    run(db, 'UPDATE products SET promo_price = ?, promo_start = ?, promo_end = ?, promo_updated_at = ?, updated_at = ? WHERE id = ?',
+      price, start, end, nowIso(), stampNow(), current.id);
+    const stock = stockByProduct(db, req.user.store_ids, current.id).get(current.id) ?? {};
+    res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
+  });
+
   // Modification groupée d'articles choisis dans la liste : catégorie, marque, TVA, actif, passage au kg. Tout ou rien.
   r.post('/products/bulk', (req, res) => {
     const b = req.body ?? {};

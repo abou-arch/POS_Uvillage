@@ -199,6 +199,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                               onClick={(e) => { e.stopPropagation(); toggleLine(l.product_id); }}>{l.name}</button>
                             <div className="item-meta">
                               {unitPrice(l.unit_price_ttc, unit)}
+                              {l.regular_price && <span className="promo-meta"> · promo, au lieu de {unitPrice(l.regular_price, unit)}</span>}
                               {l.discount > 0 && <> · remise {formatMad(l.discount)}</>}
                               {outOfStock && <span className="warn"> · hors stock</span>}
                               {needsPin && <span className="warn approval-needed"> · PIN responsable</span>}

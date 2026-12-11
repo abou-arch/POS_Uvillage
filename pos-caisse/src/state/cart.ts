@@ -1,4 +1,5 @@
 // État du panier (useReducer). Les règles de validation vivent ici, pas dans les composants.
+import { promoActive, salePrice } from '../lib/promo';
 import { fitsUnit, formatQuantity, lineUnit } from '../lib/units';
 import type { BreaklineOrder, CartLine, CartPickup, Customer, Product, Unit } from '../types';
 
@@ -163,12 +164,19 @@ export const isSpecialCustomer = (customer: Customer | null) => (customer?.disco
 /**
  * Remise d'un client spécial : son pourcentage des articles (après leurs remises de ligne), hors frais
  * supplémentaires, arrondi au centime. 0 sans client spécial.
+ * Article en promotion : remise et promotion ne s'additionnent pas, le client paie le meilleur des deux prix (même
+ * règle que BreakLine) ; la remise ne porte que sur ce qui reste au-dessus de son pourcentage du prix normal.
  */
 export function specialDiscount(state: Pick<CartState, 'lines' | 'customer'>): number {
   const percent = state.customer?.discount_percent ?? 0;
   if (percent <= 0) return 0;
-  const articles = state.lines.reduce((s, l) => s + lineGross(l) - l.discount, 0);
-  return Math.round((articles * percent) / 100);
+  const off = state.lines.reduce((s, l) => {
+    const net = lineGross(l) - l.discount;
+    if (!l.regular_price) return s + (net * percent) / 100;
+    const withPercent = (l.quantity * l.regular_price * (100 - percent)) / 100;
+    return s + Math.max(0, net - withPercent);
+  }, 0);
+  return Math.round(off);
 }
 
 /** Montant d'une ligne avant sa remise : la base de la remise de ligne. */
@@ -203,9 +211,11 @@ function apply(state: CartState, action: CartAction): CartState {
       if (existing) {
         return apply(state, { type: 'setQuantity', productId: p.id, quantity: round3(existing.quantity + quantity) });
       }
+      // Promotion en cours (contrat 0.17) : vendu au prix promo, le prix normal gardé pour le ticket.
+      const onPromo = promoActive(p);
       const line: CartLine = {
-        product_id: p.id, name: p.name, unit, quantity, unit_price_ttc: p.price_ttc,
-        discount: 0, tva_rate: p.tva_rate, stock: availableStock(p),
+        product_id: p.id, name: p.name, unit, quantity, unit_price_ttc: salePrice(p),
+        discount: 0, tva_rate: p.tva_rate, stock: availableStock(p), ...(onPromo ? { regular_price: p.price_ttc } : {}),
       };
       return { ...state, lines: [...state.lines, line] };
     }

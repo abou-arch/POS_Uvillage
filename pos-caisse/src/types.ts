@@ -88,6 +88,10 @@ export interface Product {
   stock_tracked?: boolean;
   /** Contrat 0.15 : tickets des 30 derniers jours contenant l'article (tri de la grille). Absent d'un serveur plus ancien. */
   sales_30d?: number;
+  /** Contrat 0.17 : promotion (prix promo en centimes, début et fin ISO, vides : sans limite). Absente d'un serveur plus ancien. */
+  promo_price?: number | null;
+  promo_start?: string | null;
+  promo_end?: string | null;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).
@@ -108,6 +112,8 @@ export interface CartLine {
   stock: number;
   /** Le caissier a confirmé vendre des pièces réservées par des précommandes BreakLine (contrat 0.14). */
   sold_reserved?: boolean;
+  /** Vendu au prix promo (contrat 0.17) : le prix normal de l'article, imprimé « au lieu de » sur le ticket. */
+  regular_price?: number;
 }
 
 export type PaymentMethod = 'cash' | 'card' | 'mobile' | 'qr' | 'credit';

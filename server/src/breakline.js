@@ -30,6 +30,9 @@ import { ensureMirrorSchema, mirrorBatch, mirrorPending } from "./breaklineMirro
 import { applyDraft } from "./breaklineDrafts.js";
 import { OWN_PHOTO } from "./photos.js";
 
+/** Date ISO lisible envoyée par BreakLine, ramenée à la forme du POS ; null sinon. */
+const validDate = (v) => (typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null);
+
 export const TVA_RATES = [0, 7, 10, 14, 20];
 const TIMEOUT_MS = 15_000;
 const LOOKUP_TIMEOUT_MS = 6_000;
@@ -754,12 +757,19 @@ export function createBreakline({
     }
     const origin = new URL(base).origin;
     const photos = new Map();
+    const promos = new Map();
     for (const it of items) {
       if (typeof it?.pos_ref !== "string" || !POS_REF.test(it.pos_ref)) continue;
       const image = httpsUrl(it.image_url);
       const at = typeof it.image_updated_at === "string" && Number.isFinite(Date.parse(it.image_updated_at)) ? it.image_updated_at : null;
       if (at && (!photoCursor || Date.parse(at) > Date.parse(photoCursor))) photoCursor = at;
       if (image || !photos.has(it.pos_ref)) photos.set(it.pos_ref, { image, at });
+      // Promotion datée (contrat 0.17) : la même liste « changés depuis » la porte.
+      const promoAt = validDate(it.promo_updated_at);
+      if (promoAt) {
+        if (!photoCursor || Date.parse(promoAt) > Date.parse(photoCursor)) photoCursor = promoAt;
+        promos.set(it.pos_ref, { at: promoAt, price: it.promo_price, start: validDate(it.promo_start), end: validDate(it.promo_end) });
+      }
     }
     let changed = 0;
     tx(db, () => {
@@ -785,6 +795,29 @@ export function createBreakline({
       }
     });
     if (changed) log.info(`BreakLine : ${changed} photo(s) d'article mise(s) à jour.`);
+    const promoChanged = adoptPromos(promos);
+    if (promoChanged) log.info(`BreakLine : ${promoChanged} promotion(s) d'article reprise(s).`);
+    return changed + promoChanged;
+  }
+
+  /** Promotions de BreakLine plus récentes que celles du POS : reprises avec leur date (la plus récente gagne). */
+  function adoptPromos(promos) {
+    let changed = 0;
+    tx(db, () => {
+      for (const [id, promo] of promos) {
+        const p = get(db, "SELECT price_ttc, promo_price, promo_start, promo_end, promo_updated_at FROM products WHERE id = ?", id);
+        if (!p) continue;
+        const mine = p.promo_updated_at ? Date.parse(p.promo_updated_at) : NaN;
+        if (Number.isFinite(mine) && Date.parse(promo.at) <= mine) continue;
+        let price = promo.price === null || promo.price === undefined ? null : priceToCents(promo.price);
+        if (!Number.isInteger(price) || price <= 0 || price >= p.price_ttc) price = null;
+        const start = price === null ? null : promo.start;
+        const end = price === null ? null : promo.end;
+        run(db, "UPDATE products SET promo_price = ?, promo_start = ?, promo_end = ?, promo_updated_at = ?, updated_at = ? WHERE id = ?",
+          price, start, end, promo.at, stampNow(), id);
+        changed += 1;
+      }
+    });
     return changed;
   }
 

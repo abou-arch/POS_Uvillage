@@ -363,8 +363,10 @@ export function posRoutes(db) {
     // Retrait d'une précommande : le prix payé est celui de la commande (figé chez BreakLine), pas un écart.
     const orderPrice = new Map((s.breakline_order?.lines ?? []).map((l) => [l.product_id, l.unit_price_ttc]));
     const priceWarning = s.lines.some((l) => {
-      const p = get(db, 'SELECT price_ttc FROM products WHERE id = ?', l.product_id);
-      return !p || (p.price_ttc !== l.unit_price_ttc && orderPrice.get(l.product_id) !== l.unit_price_ttc);
+      const p = get(db, 'SELECT price_ttc, promo_price FROM products WHERE id = ?', l.product_id);
+      // Prix promo (contrat 0.17) : normal, pas un écart (vente faite pendant la promotion, même envoyée après sa fin).
+      return !p || (p.price_ttc !== l.unit_price_ttc && p.promo_price !== l.unit_price_ttc
+        && orderPrice.get(l.product_id) !== l.unit_price_ttc);
     }) ? 1 : 0;
     const sessionClosed = session.status === 'closed' ? 1 : 0;
     const bridge = currentBreakline();

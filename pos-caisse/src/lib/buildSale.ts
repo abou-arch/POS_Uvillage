@@ -56,6 +56,7 @@ export function buildSale(input: SaleInput): Sale {
       discount: l.discount, tva_rate: l.tva_rate, total_ht: t.ht, total_tva: t.tva, total_ttc: t.ttc,
       ...(soldWithoutStock(l) ? { sold_without_stock: true } : {}),
       ...(l.sold_reserved ? { sold_reserved: true } : {}),
+      ...(l.regular_price ? { regular_price: l.regular_price } : {}),
     };
   });
 

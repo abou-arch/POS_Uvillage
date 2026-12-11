@@ -372,6 +372,12 @@ function migrate(db) {
   // Date de la photo de l'article (contrat 0.16) : la photo la plus récente gagne entre le POS et BreakLine. NULL : photo
   // d'avant, sans date (l'ancienne règle s'applique).
   add('products', 'image_updated_at', 'TEXT');
+  // Promotion (contrat 0.17) : prix promo en centimes, dates de début et de fin (vides : sans limite), date de la
+  // dernière modification ; entre le POS et BreakLine, la promotion modifiée en dernier gagne.
+  add('products', 'promo_price', 'INTEGER');
+  add('products', 'promo_start', 'TEXT');
+  add('products', 'promo_end', 'TEXT');
+  add('products', 'promo_updated_at', 'TEXT');
   // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
   // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
   db.exec(`CREATE TABLE IF NOT EXISTS receptions (

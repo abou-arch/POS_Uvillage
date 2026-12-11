@@ -602,3 +602,10 @@ button.who:hover { background:var(--surface-2); }
 .reception .modal-actions .muted { flex:1; }
 .reception-recent { margin-top:14px; font-size:14px; }
 .reception-recent ul { margin:8px 0 0; padding-left:18px; display:grid; gap:4px; }
+
+/* Promotions (contrat 0.17) : prix barré et prix promo sur la tuile, pastille du pourcentage, rappel dans le panier. */
+.price.promo { color: #c2185b; }
+.price.promo .was { color: var(--muted, #777); font-weight: 400; font-size: 0.85em; margin-right: 0.35em; }
+.promo-tag { position: absolute; top: 6px; left: 6px; z-index: 1; background: #c2185b; color: #fff; font-size: 0.75rem;
+  font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+.promo-meta { color: #c2185b; }

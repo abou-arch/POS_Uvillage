@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { byPopularity, matchesSearch, scannedCode } from '../lib/gridSearch';
+import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
 import type { Brand, Category, Product } from '../types';
 import { Icon } from './ui';
@@ -80,12 +81,17 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
                 {p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
+                {promoActive(p) && <span className="promo-tag">-{promoPercent(p)} %</span>}
               </span>
               <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>
               <span className="name">{p.name}</span>
               {p.name_ar && <span className="name-ar" dir="rtl" lang="ar">{p.name_ar}</span>}
               <span className="tile-foot">
-                <strong className="price">{unitPrice(p.price_ttc, p.unit)}</strong>
+                {promoActive(p) ? (
+                  <strong className="price promo" title={`Promotion -${promoPercent(p)} %`}>
+                    <s className="was">{unitPrice(p.price_ttc, p.unit)}</s>{unitPrice(p.promo_price as number, p.unit)}
+                  </strong>
+                ) : <strong className="price">{unitPrice(p.price_ttc, p.unit)}</strong>}
                 <span className={`stock ${level}`}>
                   {level === 'out' ? 'Rupture' : level === 'low' ? `Stock bas : ${stock}` : `Stock ${stock}`}
                 </span>

@@ -86,7 +86,15 @@ export function publicProduct(p) {
     price_ttc: p.price_ttc, tva_rate: p.tva_rate, unit: p.unit, image_url: p.image_url, stock: fromMilli(p.stock ?? 0),
     stock_alert: p.stock_alert, expiry_date: p.expiry_date, active: p.active === 1, updated_at: p.updated_at,
     stock_tracked: p.stock_tracked !== 0, sales_30d: p.sales_30d ?? 0,
+    promo_price: p.promo_price ?? null, promo_start: p.promo_start ?? null, promo_end: p.promo_end ?? null,
   };
+}
+
+/** Promotion en cours à l'instant `at` (contrat 0.17) : prix promo sous le prix, entre ses dates (vides : sans limite). */
+export function promoActive(p, at = new Date()) {
+  if (!Number.isInteger(p.promo_price) || p.promo_price <= 0 || p.promo_price >= p.price_ttc) return false;
+  const t = at.getTime();
+  return (!p.promo_start || Date.parse(p.promo_start) <= t) && (!p.promo_end || t < Date.parse(p.promo_end));
 }
 
 export const parseDoc = (row) => (row ? JSON.parse(row.doc) : null);
