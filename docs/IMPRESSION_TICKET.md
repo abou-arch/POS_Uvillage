@@ -25,20 +25,25 @@ défaut), sans la fenêtre d'aperçu du navigateur. Sous ce montant, rien ne sor
 
 ## 3. Régler le navigateur une fois
 
-1. Ouvrir la caisse dans Chrome (ou Edge), faire une vente de plus de 50 DH : la fenêtre d'impression s'ouvre.
+1. Ouvrir la caisse dans Edge (ou Chrome), faire une vente de plus de 50 DH : la fenêtre d'impression s'ouvre.
 2. Dans cette fenêtre : imprimante **WDLink**, Marges **Aucune**, décocher **En-têtes et pieds de page**. Imprimer.
-   Chrome garde ces choix pour la suite.
+   Le navigateur garde ces choix pour la suite.
 
 ## 4. Supprimer la fenêtre d'impression (mode « impression silencieuse »)
 
 Le navigateur ne peut imprimer sans fenêtre que s'il est lancé avec l'option `--kiosk-printing`. On crée un
 raccourci qui le lance ainsi :
 
-1. Fermer **toutes** les fenêtres de Chrome (l'option ne compte qu'au démarrage du navigateur).
+1. Empêcher le navigateur de rester ouvert en arrière-plan, sinon l'option est ignorée :
+   - Edge : Paramètres → Système et performances → désactiver **Démarrage boost** et **Continuer à exécuter les
+     extensions et applications en arrière-plan après la fermeture de Microsoft Edge** ;
+   - Chrome : Paramètres → Système → désactiver **Continuer d'exécuter les applications en arrière-plan**.
+   Puis fermer **toutes** ses fenêtres (l'option ne compte qu'au démarrage du navigateur).
 2. Clic droit sur le bureau → Nouveau → Raccourci. Emplacement (une seule ligne, remplacer l'adresse par celle de
    votre caisse) :
-   - Chrome : `"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app=https://ADRESSE-DE-LA-CAISSE/caisse/`
    - Edge : `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk-printing --app=https://ADRESSE-DE-LA-CAISSE/caisse/`
+   - Chrome : `"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --app=https://ADRESSE-DE-LA-CAISSE/caisse/`
+   (Chrome installé « pour l'utilisateur seulement » : `%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe`.)
 3. Nom : « Caisse ». Toujours ouvrir la caisse par ce raccourci.
 4. Pour qu'elle s'ouvre au démarrage du PC : touches Windows + R, taper `shell:startup`, y copier le raccourci.
 5. Option écran tactile plein écran : ajouter `--kiosk` après `--kiosk-printing` (on sort avec Alt + F4).
@@ -47,6 +52,11 @@ Vérification : une vente de plus de 50 DH → le ticket sort, aucune fenêtre n
 sort ; le bouton « Ticket » l'imprime.
 
 ## 5. Tiroir-caisse
+
+Le tiroir-caisse est le tiroir métallique où l'on range les billets, posé sous l'écran. Il n'a pas de prise de courant :
+il se branche par un petit câble (comme un câble de téléphone) dans la prise RJ11 de l'imprimante. Quand l'imprimante
+reçoit un ticket, elle envoie une impulsion par ce câble et le tiroir s'ouvre tout seul. Sans tiroir de ce type (une
+simple boîte ou un tiroir de meuble), il n'y a rien à faire ici.
 
 - Brancher le câble du tiroir dans la prise RJ11 de l'imprimante.
 - Préférences d'impression de la WDLink → onglet du tiroir (« Cash Drawer ») → **ouvrir avant l'impression**.
@@ -70,7 +80,7 @@ Les caisses prennent le changement à leur synchronisation suivante (quelques se
 
 | Ce qu'on voit | Quoi faire |
 |---|---|
-| La fenêtre d'impression s'affiche encore | La caisse n'a pas été ouverte par le raccourci, ou une fenêtre Chrome était déjà ouverte : tout fermer, rouvrir par le raccourci. |
+| La fenêtre d'impression s'affiche encore | La caisse n'a pas été ouverte par le raccourci, ou le navigateur tournait déjà (en arrière-plan compris, voir 4.1) : redémarrer le PC, ouvrir par le raccourci. |
 | Rien ne sort au-dessus du seuil | La WDLink n'est pas l'imprimante par défaut, ou elle est hors papier / éteinte. Page de test Windows. |
 | Ticket trop petit ou coupé | Marges « Aucune », papier 80 mm dans les préférences du pilote. |
 | Tablette Android | L'impression sans fenêtre n'existe pas dans le navigateur Android : utiliser un PC Windows. |
