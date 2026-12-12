@@ -7,6 +7,7 @@ import {
 } from '../state/rights';
 import { RightsContext, useRight, useRightsNews, useRightsValue } from './rightsContext';
 import { ChangePasswordModal } from './ChangePasswordModal';
+import { setKeyboardEnabled, useKeyboardEnabled } from './vkSetting';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
@@ -113,11 +114,27 @@ export function MyRightsModal({ name, storeName, onPassword, onClose }: {
           </section>
         ))}
       </div>
+      <KeyboardSetting />
       <footer className="my-rights-footer">
         <button type="button" className="btn secondary" onClick={onPassword}><Icon name="lock" size={16} />Changer mon mot de passe</button>
         <button type="button" className="btn primary" data-autofocus onClick={onClose}>Fermer</button>
       </footer>
     </Modal>
+  );
+}
+
+/** Réglage du poste : clavier à l'écran (désactivé par défaut, les caisses ont un clavier physique). */
+function KeyboardSetting() {
+  const on = useKeyboardEnabled();
+  return (
+    <section className="post-settings">
+      <h3>Ce poste</h3>
+      <label className="check">
+        <input type="checkbox" checked={on} onChange={(e) => setKeyboardEnabled(e.target.checked)} />
+        Clavier à l’écran
+        <small>S’ouvre quand on touche un champ de texte (écran tactile). Réglage gardé sur ce poste, pour tous les caissiers.</small>
+      </label>
+    </section>
   );
 }
 

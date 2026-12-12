@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vkBackspace, vkInsert, vkLayout, vkNextLayout, vkNextShift, vkShiftAfterKey, wantsKeyboard } from './vkeyboard';
+import { vkBackspace, vkInsert, vkLayout, vkNextLayout, vkNextShift, vkShiftAfterKey, vkEnabled, vkEnabledValue, wantsKeyboard } from './vkeyboard';
 
 describe('clavier à l’écran', () => {
   it('tape au curseur, remplace la sélection, respecte la longueur maximale', () => {
@@ -48,5 +48,15 @@ describe('clavier à l’écran', () => {
     expect(vkShiftAfterKey('once')).toBe('off');
     expect(vkShiftAfterKey('lock')).toBe('lock');
     expect(vkShiftAfterKey('off')).toBe('off');
+  });
+});
+
+describe('clavier à l’écran : réglage du poste', () => {
+  it('désactivé par défaut (rien d’enregistré, valeur inconnue) ; activé seulement par la case', () => {
+    expect(vkEnabled(null)).toBe(false);
+    expect(vkEnabled(undefined)).toBe(false);
+    expect(vkEnabled('oui')).toBe(false);
+    expect(vkEnabled(vkEnabledValue(true))).toBe(true);
+    expect(vkEnabled(vkEnabledValue(false))).toBe(false);
   });
 });

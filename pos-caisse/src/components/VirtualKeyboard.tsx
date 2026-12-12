@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { VK_DIGITS, vkBackspace, vkInsert, vkLayout, vkNextLayout, vkNextShift, vkShiftAfterKey, wantsKeyboard, type VkLayoutId, type VkShift } from '../lib/vkeyboard';
 import { Icon } from './ui';
+import { setKeyboardEnabled, useKeyboardEnabled } from './vkSetting';
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const LAYOUT_KEY = 'pos.vkb.layout'; // disposition choisie par le caissier, gardée sur le poste
@@ -31,6 +32,11 @@ function readLayout(): VkLayoutId {
  * prennent pas le focus : le champ le garde, et le clavier physique ou la douchette marchent toujours.
  */
 export function VirtualKeyboard() {
+  // Désactivé sur ce poste (par défaut) : aucun écouteur, rien ne s'ouvre.
+  return useKeyboardEnabled() ? <OnScreenKeyboard /> : null;
+}
+
+function OnScreenKeyboard() {
   const [field, setField] = useState<Field | null>(null);
   const [shift, setShift] = useState<VkShift>('off');
   const [layoutId, setLayoutId] = useState<VkLayoutId>(readLayout);
@@ -160,6 +166,8 @@ export function VirtualKeyboard() {
         {layout.extra.map((k) => <button key={k} type="button" tabIndex={-1} onClick={() => type(key(k))}>{key(k)}</button>)}
         <button type="button" tabIndex={-1} className="vkb-space" onClick={() => type(' ')} aria-label="Espace">Espace</button>
         <button type="button" tabIndex={-1} className="vkb-wide vkb-enter" onClick={enter}><Icon name="check" size={18} />Entrée</button>
+        <button type="button" tabIndex={-1} className="vkb-wide vkb-off" onClick={() => { close(); setKeyboardEnabled(false); }}
+          title="Ne plus afficher le clavier à l’écran sur ce poste (à remettre dans « Mes droits »)">Ne plus afficher</button>
         <button type="button" tabIndex={-1} className="vkb-wide" onClick={close} aria-label="Fermer le clavier"><Icon name="x" size={18} /></button>
       </div>
     </div>

@@ -712,6 +712,9 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .my-rights-body li > div { display:grid; gap:2px; min-width:0; }
 .my-rights-body li strong { font-size:14px; font-weight:600; }
 .my-rights-body li small { color:var(--muted); font-size:12.5px; }
+.my-rights .post-settings { padding:10px 22px 4px; border-top:1px solid var(--line); }
+.my-rights .post-settings h3 { margin:0 0 6px; font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+.my-rights .post-settings small { color:var(--muted); font-size:12.5px; }
 .my-rights-body li.is-off { background:var(--surface-2); }
 .my-rights-body li.is-off strong { color:var(--muted); }
 .state { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:var(--r-full); font-size:12.5px; font-weight:600; text-align:right; max-width:52%; }

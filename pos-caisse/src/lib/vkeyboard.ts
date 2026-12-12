@@ -84,3 +84,11 @@ export function wantsKeyboard(el: { tagName: string; type?: string; inputMode?: 
   if (el.tagName === 'TEXTAREA') return true;
   return el.tagName === 'INPUT' && TEXT_TYPES.has((el.type ?? '').toLowerCase());
 }
+
+/**
+ * Clavier à l'écran activé sur ce poste ? Désactivé par défaut (les caisses ont un clavier physique) : seul « 1 »
+ * l'active. Réglé par la case « Clavier à l'écran » de la fenêtre « Mes droits ».
+ */
+export const VK_ENABLED_KEY = 'pos.vkb.enabled';
+export const vkEnabled = (saved: string | null | undefined): boolean => saved === '1';
+export const vkEnabledValue = (on: boolean): string => (on ? '1' : '0');
