@@ -57,6 +57,7 @@ import { Cart } from './Cart';
 import { CashMovementModal } from './CashMovementModal';
 import { CloseSessionModal } from './CloseSessionModal';
 import { HeldListModal } from './HeldListModal';
+import { MenuButton } from './MenuButton';
 import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
@@ -637,55 +638,39 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   return (
     <div className="pos">
       <TopBar session={session} sync={sync} onLogout={onLogout}>
-        <button className="held-button" disabled={!sessionReady} onClick={() => { setRefundDone(null); setRefunding(''); }}
-          aria-label="Retour d’articles et remboursement" title="Retour d’articles : retrouver le ticket, rembourser">
-          <Icon name="swap" size={18} /><span className="label">Retour</span><RightMark code="sale.refund" />
-        </button>
-        {customerPayment.visible && (
-          <button className="held-button" disabled={!sessionReady} onClick={() => { setPaymentDone(null); setPaying(true); }}
-            aria-label="Règlement d’un client : payer ce qu’il doit" title="Règlement d’un client qui a acheté à crédit">
-            <Icon name="users" size={18} /><span className="label">Règlement</span><RightMark code="customer.payment" />
-          </button>
-        )}
-        <button className="held-button" disabled={!sessionReady} onClick={() => setShowTickets(true)}
-          aria-label="Tickets de la session : rechercher, réimprimer, retour, annulation"
-          title="Tickets de la session : rechercher, réimprimer, retour, annulation">
-          <Icon name="receipt" size={18} /><span className="label">Tickets</span>
-        </button>
-        <button className="held-button" disabled={!sessionReady} onClick={() => setSessionView('menu')}
-          aria-label="Session de caisse : entrées et sorties d’espèces, rapport X, clôture" title="Entrée / sortie d’espèces, rapport X, clôture">
-          <Icon name="cash" size={18} /><span className="label">Session</span>
-        </button>
-        {reception.visible && (
-          <button className="held-button" onClick={() => setReceiving(true)} aria-label="Arrivage d’un fournisseur : mettre le stock à jour"
-            title="Arrivage d’un fournisseur : les articles rangés en rayon entrent en stock (caisse et BreakLine)">
-            <Icon name="box" size={18} /><span className="label">Arrivage</span><RightMark code="stock.reception" />
-          </button>
-        )}
-        {inventory.visible && (
-          <button className="held-button" onClick={() => setCounting([])} aria-label="Recompter un article : le stock prend la quantité comptée"
-            title="Recompter un article en rayon : le stock prend la quantité comptée (sans voir le stock enregistré)">
-            <Icon name="check" size={18} /><span className="label">Recompter</span><RightMark code="stock.inventory" />
-          </button>
-        )}
-        {lossRight.visible && (
-          <button className="held-button" onClick={() => setLosing(true)} aria-label="Perte, casse, périmé : sortir un article du stock avec son motif"
-            title="Article cassé, périmé, abîmé ou volé : il sort du stock avec son motif">
-            <Icon name="trash" size={18} /><span className="label">Perte</span><RightMark code="stock.loss" />
-          </button>
-        )}
+        {/* Barre courte : ce qui sert à chaque client en direct ; le stock et la session dans deux menus (lot 3). */}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
-          <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
-        </button>
-        <button className="held-button" onClick={toggleSound} aria-pressed={sound}
-          aria-label={sound ? 'Couper les sons de la caisse' : 'Remettre les sons de la caisse'} title={sound ? 'Sons activés' : 'Sons coupés'}>
-          <Icon name={sound ? 'sound' : 'soundOff'} size={18} />
+          <Icon name="pause" size={18} /><span className="label">Attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
         <button className="held-button" disabled={!receipt} onClick={printLast}
           aria-label={receipt?.printed === false ? 'Imprimer le dernier ticket' : 'Réimprimer le dernier ticket'}
           title={receipt ? `${receipt.printed === false ? 'Imprimer' : 'Réimprimer'} le ticket ${receipt.sale.number}` : 'Aucun ticket à imprimer'}>
           <Icon name="printer" size={18} /><span className="label optional">{receipt?.printed === false ? 'Imprimer' : 'Réimprimer'}</span>
         </button>
+        <button className="held-button" disabled={!sessionReady} onClick={() => setShowTickets(true)}
+          aria-label="Tickets de la session : rechercher, réimprimer, retour, annulation"
+          title="Tickets de la session : rechercher, réimprimer, retour, annulation">
+          <Icon name="receipt" size={18} /><span className="label">Tickets</span>
+        </button>
+        <button className="held-button" disabled={!sessionReady} onClick={() => { setRefundDone(null); setRefunding(''); }}
+          aria-label="Retour d’articles et remboursement" title="Retour d’articles : retrouver le ticket, rembourser">
+          <Icon name="swap" size={18} /><span className="label">Retour</span><RightMark code="sale.refund" />
+        </button>
+        <MenuButton icon="box" label="Stock" items={[
+          ...(reception.visible ? [{ key: 'reception', icon: 'truck' as const, tone: 'stock' as const, label: 'Arrivage', hint: 'Livraison d’un fournisseur : le stock monte',
+            mark: <RightMark code="stock.reception" />, onClick: () => setReceiving(true) }] : []),
+          ...(inventory.visible ? [{ key: 'count', icon: 'clipboard' as const, tone: 'stock' as const, label: 'Recompter', hint: 'Compter un article en rayon',
+            mark: <RightMark code="stock.inventory" />, onClick: () => setCounting([]) }] : []),
+          ...(lossRight.visible ? [{ key: 'loss', icon: 'loss' as const, tone: 'stock' as const, label: 'Perte', hint: 'Cassé, périmé, abîmé ou volé',
+            mark: <RightMark code="stock.loss" />, onClick: () => setLosing(true) }] : []),
+        ]} />
+        <MenuButton icon="menu" label="Menu" items={[
+          { key: 'session', icon: 'drawer', tone: 'money', label: 'Session de caisse', hint: 'Entrée / sortie d’espèces, rapport X, clôture',
+            disabled: !sessionReady, onClick: () => setSessionView('menu') },
+          ...(customerPayment.visible ? [{ key: 'payment', icon: 'wallet' as const, tone: 'money' as const, label: 'Règlement d’un client', hint: 'Un client paie ce qu’il doit',
+            disabled: !sessionReady, mark: <RightMark code="customer.payment" />, onClick: () => { setPaymentDone(null); setPaying(true); } }] : []),
+          { key: 'sound', icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper les sons' : 'Remettre les sons', onClick: toggleSound },
+        ]} />
       </TopBar>
       {clockWrong && (
         <p className="banner" role="alert">

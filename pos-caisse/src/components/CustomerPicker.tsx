@@ -33,6 +33,8 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
   const [found, setFound] = useState<{ q: string; list: Customer[]; offline: boolean } | null>(null);
   const [creating, setCreating] = useState<Partial<CustomerForm> | null>(null);
   const [special, setSpecial] = useState(false); // la fiche en cours est celle d'un client spécial
+  // Replié en un bouton « Client » : la plupart des ventes sont sans client, la douchette garde la place.
+  const [expanded, setExpanded] = useState(false);
   const canCreate = useRight('customer.create').visible; // permission customer.create (0.18)
   const q = query.trim();
 
@@ -59,6 +61,7 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
     setQuery('');
     setOpen(false);
     setActive(0);
+    setExpanded(false);
   }
 
   function choose(option: Option) {
@@ -101,6 +104,15 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
     );
   }
 
+  if (!expanded && !creating) {
+    return (
+      <button type="button" className="customer-chip" onClick={() => setExpanded(true)}
+        title="Choisir un client (crédit, client spécial, SMS) : par nom, matricule ou téléphone" aria-label="Choisir un client">
+        <Icon name="user" size={20} /><span className="label">Client</span>
+      </button>
+    );
+  }
+
   return (
     <div className="customer-picker">
       <div className="field">
@@ -110,7 +122,12 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
           aria-activedescendant={open && options[activeIndex] ? `${listId}-${activeIndex}` : undefined}
           placeholder="Client de passage" autoComplete="off" value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} />
+          onFocus={() => setOpen(true)} onKeyDown={onKeyDown} autoFocus
+          onBlur={(e) => {
+            setOpen(false);
+            // Rien tapé et le doigt est allé ailleurs que sur « + » : le bouton « Client » revient.
+            if (!q && !e.currentTarget.closest('.customer-picker')?.contains(e.relatedTarget)) setExpanded(false);
+          }} />
       </div>
       {canCreate && (
         <button type="button" className="add" title="Nouveau client" aria-label="Nouveau client"

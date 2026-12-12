@@ -126,7 +126,8 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .scan input { height:50px; padding-right:110px; font-size:16px; border-width:2px; }
 /* Panier étroit : le champ de scan et le client se partagent la ligne ; le raccourci reste en infobulle. */
 .cart-panel .scan input { padding-right:12px; } .cart-panel .scan kbd { display:none; }
-.cart-panel .customer-picker, .cart-panel .customer, .cart-panel .customer-picker:has(.special) { width:46%; }
+.cart-panel .customer, .cart-panel .customer-picker, .cart-panel .customer-picker:has(.special) { width:46%; }
+.cart-panel .customer-picker, .cart-panel .customer-picker:has(.special) { width:62%; } /* ouvert pour chercher : il prend la place */
 .scan kbd { position:absolute; right:12px; padding:2px 6px; background:var(--surface-2); border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; color:var(--muted); font:inherit; font-size:11px; }
 .scan-error { margin:0; color:var(--bad); font-size:13px; font-weight:500; }
 
@@ -561,6 +562,9 @@ label small { color:var(--muted); font-weight:400; }
   /* Réimprimer et Déconnexion : l'icône suffit ; le libellé reste lu par les lecteurs d'écran et en infobulle. */
   .topbar .label.optional { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 }
+@media (max-width: 1500px) {
+  .topbar .where-text { display:none; } /* magasin et caisse en infobulle sur l'icône */
+}
 @media (max-width: 1200px) {
   .topbar { gap:8px; } .clock .icon { display:none; }
 }
@@ -776,3 +780,21 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .toast.bad { background:var(--bad-soft); color:var(--bad); border:1px solid rgb(198 40 40 / .25); }
 .toast.notice { background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); }
 .toast .link { min-height:36px; color:inherit; font-weight:700; text-decoration:underline; }
+/* Barre du haut regroupée (lot 3) : menus Stock et Menu, une icône en couleur par famille d'actions. */
+.menu-button { position:relative; }
+.held-button.on { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+.menu-list { position:absolute; top:calc(100% + 6px); right:0; z-index:40; display:grid; gap:4px; min-width:280px; padding:6px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--shadow-pop); animation:rise var(--dur-enter) var(--ease); }
+.menu-list button { display:flex; align-items:center; gap:12px; min-height:56px; padding:6px 10px; background:none; border:0; border-radius:var(--r-sm); color:var(--ink); text-align:left; }
+.menu-list button:hover:not(:disabled), .menu-list button:active:not(:disabled) { background:var(--surface-2); }
+.menu-list button:disabled { opacity:.45; }
+.menu-icon { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:var(--r-md); background:var(--surface-2); color:var(--muted); }
+.menu-icon.money { background:var(--ok-soft); color:var(--ok-strong); }
+.menu-icon.stock { background:hsl(30 70% 92%); color:hsl(28 60% 32%); }
+.menu-text { display:grid; flex:1; } .menu-text strong { font-weight:650; } .menu-text small { color:var(--muted); font-size:12px; }
+/* Client replié en un bouton : la douchette garde la place. */
+.customer-chip { flex:none; display:inline-flex; align-items:center; gap:6px; height:50px; padding:0 16px; background:var(--surface); border:1px solid var(--field); border-radius:var(--r-md); color:var(--ink); font-weight:600; }
+.customer-chip:active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.brand-filter { width:120px; flex:none; }
+/* Code couleur constant : vert encaisser, orange attendre, rouge retirer, bleu client et crédit. */
+.action.hold { background:hsl(36 95% 93%); border-color:hsl(36 80% 72%); color:hsl(28 80% 28%); }
+.action.hold:hover:not(:disabled) { background:hsl(36 95% 88%); }

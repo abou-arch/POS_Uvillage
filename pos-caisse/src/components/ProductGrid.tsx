@@ -89,10 +89,10 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <input type="search" placeholder="Rechercher ou scanner…" aria-label="Rechercher un article par nom, code ou code-barres"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </form>
-        <select value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="Marque">
-          <option value="">Toutes les marques</option>
+        {brands.length > 0 && <select className="brand-filter" value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="Marque">
+          <option value="">Marque</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
+        </select>}
         {pinRight.visible && (
           <button type="button" className={`btn secondary pin-mode ${pinMode ? 'on' : ''}`} aria-pressed={pinMode}
             onClick={() => { setPinMode((v) => !v); setPinNote(null); }}
@@ -144,7 +144,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           const category = p.category_id ? categoryById.get(p.category_id) : undefined;
           return (
             <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
-              title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : p.code}
+              title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : `${p.code}${tracked ? ` · stock ${stock}` : ''}`}
               aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined} disabled={pinBusy === p.id}
               onClick={() => (pinMode ? void togglePin(p) : onAdd(p))}>
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
@@ -162,9 +162,12 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
                     <s className="was">{unitPrice(p.price_ttc, p.unit)}</s>{unitPrice(p.promo_price as number, p.unit)}
                   </strong>
                 ) : <strong className="price">{unitPrice(p.price_ttc, p.unit)}</strong>}
-                <span className={`stock ${level}`}>
-                  {level === 'out' ? outLabel : level === 'low' ? `Stock bas : ${stock}` : `Stock ${stock}`}
-                </span>
+                {/* Tuile épurée : le stock ne s'affiche que s'il faut y faire attention (bas ou en rupture). */}
+                {level && (
+                  <span className={`stock ${level}`} title={tracked ? `Stock ${stock}` : undefined}>
+                    {level === 'out' ? outLabel : `Stock bas : ${stock}`}
+                  </span>
+                )}
               </span>
             </button>
           );
