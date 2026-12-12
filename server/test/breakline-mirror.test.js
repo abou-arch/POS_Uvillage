@@ -59,6 +59,20 @@ describe('Échange B2B POS → BreakLine (mirror)', () => {
     assert.ok(posts.every((p) => !p.categories));
   });
 
+  test('photo de catégorie posée au back-office : partie vers BreakLine sans attendre la synchro', async () => {
+    const manager = await srv.login('responsable');
+    posts.length = 0;
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 7)]);
+    const res = await fetch(`${srv.base}/admin/categories/cat_2/photo`, {
+      method: 'PUT', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${manager.token}` }, body: jpeg,
+    });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).status, 'saved');
+    for (let i = 0; i < 40 && !posts.some((p) => p.categories); i++) await new Promise((r) => setTimeout(r, 50));
+    const sent = posts.find((p) => p.categories)?.categories ?? [];
+    assert.ok(sent.some((c) => c.pos_id === 'cat_2')); // adresse en http dans les tests : envoyée vide (https exigé)
+  });
+
   test('catégories inchangées : renvoyées une fois par jour (BreakLine mis à jour après le POS)', () => {
     const t0 = Date.now() + 1000;
     const first = mirrorBatch(srv.db, 'st_1', 200, t0);

@@ -9,6 +9,7 @@ import express, { Router } from 'express';
 import { get } from '../db.js';
 import { fail } from '../validate.js';
 import { requirePermission } from '../permissions.js';
+import { currentBreakline } from '../breakline.js';
 import { findProduct, MAX_PHOTO_BYTES, removeCategoryPhoto, removePhoto, saveCategoryPhoto, savePhoto } from '../photos.js';
 
 export function photoRoutes(db, photos) {
@@ -38,7 +39,9 @@ export function photoRoutes(db, photos) {
     const category = get(db, 'SELECT id, name, image_url FROM categories WHERE id = ?', req.params.id);
     if (!category) fail(404, 'NOT_FOUND', 'Catégorie introuvable');
     try {
-      res.json({ category_id: category.id, name: category.name, ...saveCategoryPhoto(db, photos, category, req.body) });
+      const saved = saveCategoryPhoto(db, photos, category, req.body);
+      if (saved.status === 'saved') currentBreakline()?.schedule(); // BreakLine la reçoit dans la seconde
+      res.json({ category_id: category.id, name: category.name, ...saved });
     } catch (e) {
       if (e.code === 'NOT_AN_IMAGE' || e.code === 'TOO_LARGE') fail(422, e.code, e.message);
       throw e;
@@ -49,6 +52,7 @@ export function photoRoutes(db, photos) {
     const category = get(db, 'SELECT id, image_url FROM categories WHERE id = ?', req.params.id);
     if (!category) fail(404, 'NOT_FOUND', 'Catégorie introuvable');
     removeCategoryPhoto(db, photos, category);
+    currentBreakline()?.schedule();
     res.status(204).end();
   });
 
