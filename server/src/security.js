@@ -1,5 +1,14 @@
 // Mots de passe, tokens de connexion et PIN des responsables. Rien de tout cela n'est gardé en clair.
-import { createHash, pbkdf2, pbkdf2Sync, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, pbkdf2, pbkdf2Sync, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+
+// Versions asynchrones pour les routes : le calcul (≈ 50 ms pour scrypt, ≈ 300 ms pour 600 000 tours de PBKDF2) se
+// fait dans le groupe de fils de Node ; les autres caisses continuent d'être servies pendant ce temps.
+const scryptAsync = (password, salt, keylen, options) => new Promise((resolve, reject) => {
+  scrypt(password, salt, keylen, options, (err, key) => (err ? reject(err) : resolve(key)));
+});
+const pbkdf2Async = (pin, salt, iterations, keylen) => new Promise((resolve, reject) => {
+  pbkdf2(pin, salt, iterations, keylen, 'sha256', (err, key) => (err ? reject(err) : resolve(key)));
+});
 
 // --- Mots de passe : scrypt, sel aléatoire ---------------------------------------------------------------------
 
@@ -9,6 +18,22 @@ export function hashPassword(password) {
   const salt = randomBytes(16);
   const hash = scryptSync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
   return `scrypt$${SCRYPT.N}$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+/** hashPassword sans bloquer le serveur. */
+export async function hashPasswordAsync(password) {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return `scrypt$${SCRYPT.N}$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+/** verifyPassword sans bloquer le serveur (connexion, changement de mot de passe). */
+export async function verifyPasswordAsync(password, stored) {
+  const [algo, n, salt, hash] = String(stored).split('$');
+  if (algo !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'base64');
+  const actual = await scryptAsync(String(password), Buffer.from(salt, 'base64'), expected.length, { N: Number(n), r: SCRYPT.r, p: SCRYPT.p });
+  return timingSafeEqual(actual, expected);
 }
 
 export function verifyPassword(password, stored) {
@@ -57,14 +82,19 @@ export async function pinMatchesHash(pin, stored) {
   try { h = typeof stored === 'string' ? JSON.parse(stored) : stored; } catch { return false; }
   if (!h || h.algorithm !== 'PBKDF2-SHA256' || !Number.isSafeInteger(h.iterations) || typeof h.salt !== 'string' || typeof h.hash !== 'string') return false;
   const expected = Buffer.from(h.hash, 'base64');
-  const got = await new Promise((resolve, reject) => {
-    pbkdf2(String(pin), Buffer.from(h.salt, 'base64'), h.iterations, expected.length, 'sha256', (err, key) => (err ? reject(err) : resolve(key)));
-  });
+  const got = await pbkdf2Async(String(pin), Buffer.from(h.salt, 'base64'), h.iterations, expected.length);
   return got.length === expected.length && timingSafeEqual(got, expected);
 }
 
 export function hashPin(pin, iterations = PIN_ITERATIONS) {
   const salt = randomBytes(16);
   const hash = pbkdf2Sync(String(pin), salt, iterations, 32, 'sha256');
+  return { algorithm: 'PBKDF2-SHA256', iterations, salt: salt.toString('base64'), hash: hash.toString('base64') };
+}
+
+/** hashPin sans bloquer le serveur (fiche utilisateur du back-office). */
+export async function hashPinAsync(pin, iterations = PIN_ITERATIONS) {
+  const salt = randomBytes(16);
+  const hash = await pbkdf2Async(String(pin), salt, iterations, 32);
   return { algorithm: 'PBKDF2-SHA256', iterations, salt: salt.toString('base64'), hash: hash.toString('base64') };
 }

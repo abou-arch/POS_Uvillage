@@ -296,9 +296,14 @@ CREATE TABLE IF NOT EXISTS inventory_counts (
 /** Ouvre (ou crée) la base. ':memory:' pour les tests. */
 export function openDb(path) {
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  // Rapidité : 32 Mo de pages gardées en mémoire (le catalogue et les ventes du jour ne relisent pas le disque), tables
+  // temporaires des rapports en mémoire. synchronous reste FULL : une vente confirmée à la caisse est sur le disque,
+  // même si le VPS s'éteint d'un coup (la caisse l'a alors retirée de sa file d'envoi).
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;');
   db.exec(SCHEMA);
   migrate(db);
+  // Statistiques des index tenues à jour (plans de requête choisis sur des chiffres récents), sans parcours long.
+  db.exec('PRAGMA analysis_limit = 400; PRAGMA optimize = 0x10002;');
   return db;
 }
 

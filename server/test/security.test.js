@@ -1,7 +1,7 @@
 // Sécurité du serveur (audit du 8 décembre 2026) : limite de connexion par IP, en-têtes, cache, données par magasin.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
+import { APP_CSP, createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
 import { seedDemo } from '../src/seed.js';
 import { startServer, testData } from './helpers.js';
@@ -92,5 +92,36 @@ describe('fiche client au back-office', () => {
       .run(other.id, customer.id, now, now);
     assert.equal((await admin.get(`/admin/customers/${customer.id}`)).body.sales.length, 1);
     assert.equal((await manager.get(`/admin/customers/${customer.id}`)).body.sales.length, 0);
+  });
+});
+
+describe('politique de contenu et calculs sans blocage', () => {
+  let srv;
+  before(async () => {
+    const db = openDb(':memory:');
+    await seedDemo(db, { pinIterations: 1000, data: testData });
+    srv = await listen(createApp({ db, pinIterations: 1000 }));
+  });
+  after(() => srv.close());
+
+  test('API : rien à charger ni exécuter ; applications : leur propre code seulement ; pas de caméra ni de position', async () => {
+    const api = await fetch(`${srv.base}/health`);
+    assert.equal(api.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
+    assert.match(api.headers.get('permissions-policy'), /camera=\(\).*geolocation=\(\)/);
+    const csp = APP_CSP; // pages de /caisse et /admin (vérifiées dans le navigateur : aucune violation)
+    assert.match(csp, /script-src 'self'(;|$)/); // ni 'unsafe-inline' ni 'unsafe-eval' pour les scripts
+    assert.match(csp, /connect-src 'self'/);
+    assert.match(csp, /frame-ancestors 'none'/);
+  });
+
+  test('pendant une connexion (scrypt), les autres requêtes sont servies', async () => {
+    const logins = Array.from({ length: 4 }, () => login(srv.base, 'admin', 'admin'));
+    const t0 = performance.now();
+    const health = await fetch(`${srv.base}/health`);
+    const healthMs = performance.now() - t0;
+    assert.equal(health.status, 200);
+    for (const res of await Promise.all(logins)) assert.equal(res.status, 200);
+    const loginsMs = performance.now() - t0;
+    assert.ok(healthMs < loginsMs, `santé ${healthMs.toFixed(0)} ms, connexions ${loginsMs.toFixed(0)} ms`);
   });
 });

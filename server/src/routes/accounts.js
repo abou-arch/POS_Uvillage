@@ -4,7 +4,7 @@
 // (6 chiffres, 15 minutes, 5 essais), sans e-mail ni SMS : le POS fonctionne aussi hors ligne.
 import { Router } from 'express';
 import { all, get, nowIso, run, tx } from '../db.js';
-import { hashPassword, passwordProblem, resetCode, tokenHash, verifyPassword } from '../security.js';
+import { hashPasswordAsync, passwordProblem, resetCode, tokenHash, verifyPasswordAsync } from '../security.js';
 import { clean, fail } from '../validate.js';
 import { newId } from './common.js';
 import { allows, requireCan } from '../permissions.js';
@@ -34,7 +34,7 @@ export function publicAccountRoutes(db) {
   const registerLimit = limiter(5);
   const resetLimit = limiter(10);
 
-  r.post('/auth/register', (req, res) => {
+  r.post('/auth/register', async (req, res) => {
     registerLimit(req.ip);
     const b = req.body ?? {};
     const username = typeof b.username === 'string' ? b.username.trim() : '';
@@ -43,16 +43,17 @@ export function publicAccountRoutes(db) {
     if (!USERNAME.test(username)) fail(400, 'INVALID_USERNAME', 'Identifiant : 3 à 40 lettres, chiffres, point ou tiret, sans espace.');
     const problem = passwordProblem(b.password, username);
     if (problem) fail(400, 'WEAK_PASSWORD', problem);
+    const passwordHash = await hashPasswordAsync(b.password); // avant les vérifications en base : rien ne change entre elles et l'écriture
     if (get(db, 'SELECT id FROM users WHERE username = ?', username)) fail(409, 'USERNAME_TAKEN', 'Cet identifiant est déjà pris : choisissez-en un autre.');
     if (get(db, 'SELECT COUNT(*) AS n FROM users WHERE pending = 1').n >= MAX_PENDING) {
       fail(429, 'TOO_MANY_REQUESTS', 'Trop de demandes en attente : prévenez l’administrateur.');
     }
     run(db, `INSERT INTO users (id, username, name, role, password_hash, active, pending, created_at)
-      VALUES (?, ?, ?, 'cashier', ?, 0, 1, ?)`, newId('u'), username, name, hashPassword(b.password), nowIso());
+      VALUES (?, ?, ?, 'cashier', ?, 0, 1, ?)`, newId('u'), username, name, passwordHash, nowIso());
     res.status(201).json({ status: 'pending', message: 'Demande envoyée. Un administrateur doit l’approuver avant votre première connexion.' });
   });
 
-  r.post('/auth/reset-password', (req, res) => {
+  r.post('/auth/reset-password', async (req, res) => {
     resetLimit(req.ip);
     const b = req.body ?? {};
     const username = typeof b.username === 'string' ? b.username.trim() : '';
@@ -67,8 +68,10 @@ export function publicAccountRoutes(db) {
     }
     const problem = passwordProblem(b.password, user.username);
     if (problem) fail(400, 'WEAK_PASSWORD', problem);
+    const passwordHash = await hashPasswordAsync(b.password);
+    if (get(db, 'SELECT code_hash FROM password_resets WHERE user_id = ?', user.id)?.code_hash !== reset.code_hash) invalid(); // code utilisé entre-temps
     tx(db, () => {
-      run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.password), user.id);
+      run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
       run(db, 'DELETE FROM password_resets WHERE user_id = ?', user.id);
       run(db, 'DELETE FROM auth_tokens WHERE user_id = ?', user.id); // connexions ouvertes avec l'ancien mot de passe
       run(db, 'DELETE FROM login_failures WHERE username = ?', user.username);
@@ -82,17 +85,18 @@ export function publicAccountRoutes(db) {
 /** Routes connectées : changer son propre mot de passe. */
 export function accountRoutes(db) {
   const r = Router();
-  r.post('/auth/password', (req, res) => {
+  r.post('/auth/password', async (req, res) => {
     const b = req.body ?? {};
     const user = get(db, 'SELECT id, username, password_hash FROM users WHERE id = ?', req.user.id);
-    if (typeof b.current_password !== 'string' || !verifyPassword(b.current_password, user.password_hash)) {
+    if (typeof b.current_password !== 'string' || !(await verifyPasswordAsync(b.current_password, user.password_hash))) {
       fail(400, 'BAD_PASSWORD', 'Mot de passe actuel incorrect.');
     }
     const problem = passwordProblem(b.new_password, user.username);
     if (problem) fail(400, 'WEAK_PASSWORD', problem);
     if (b.new_password === b.current_password) fail(400, 'SAME_PASSWORD', 'Choisissez un mot de passe différent de l’actuel.');
+    const passwordHash = await hashPasswordAsync(b.new_password);
     tx(db, () => {
-      run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.new_password), user.id);
+      run(db, 'UPDATE users SET password_hash = ? WHERE id = ?', passwordHash, user.id);
       run(db, 'DELETE FROM auth_tokens WHERE user_id = ? AND token_hash <> ?', user.id, req.user.token_hash); // autres postes déconnectés
     });
     res.json({ status: 'ok' });

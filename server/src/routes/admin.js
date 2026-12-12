@@ -10,7 +10,7 @@ import { currentBreakline } from '../breakline.js';
 import { customerBalance, moveStock, nextInternalBarcode, parseDoc, productCreated, publicProduct, requireStore } from '../core.js';
 import { all, fromMilli, get, getSetting, nowIso, run, setSetting, stampNow, toMilli, tx } from '../db.js';
 import { buildReport, daysOf, loadLookup, loadPeriod, productSales, timezoneOf } from '../reports.js';
-import { hashPassword, hashPin, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
+import { hashPasswordAsync, hashPinAsync, PIN_ITERATIONS, passwordProblem, pinProblem } from '../security.js';
 import { DEFAULT_TVA_RATES } from '../seed.js';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -695,25 +695,31 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   adminAccountRoutes(r, db, { adminOnly: adminOnly('backoffice.users'), userRow });
 
-  r.post('/users', (req, res) => {
+  r.post('/users', async (req, res) => {
     adminOnly('backoffice.users')(req);
     const b = req.body ?? {};
     const username = typeof b.username === 'string' ? b.username.trim() : '';
     if (!/^[A-Za-z0-9._-]{3,40}$/.test(username)) fail(400, 'INVALID_USERNAME', 'Identifiant : 3 à 40 lettres, chiffres, point, tiret');
     if (get(db, 'SELECT id FROM users WHERE username = ?', username)) fail(409, 'USERNAME_TAKEN', 'Identifiant déjà utilisé');
-    const fields = userFields(db, b, null, pinIterations);
+    userFields(db, b, null); // contrôles avant le calcul des empreintes
     const problem = passwordProblem(b.password, username);
     if (problem) fail(400, 'WEAK_PASSWORD', problem);
+    const passwordHash = await hashPasswordAsync(b.password);
+    const pinHash = await pinHashOf(b, pinIterations);
+    // Relu après les calculs (asynchrones) : rien n'a pu changer entre ces contrôles et l'écriture.
+    if (get(db, 'SELECT id FROM users WHERE username = ?', username)) fail(409, 'USERNAME_TAKEN', 'Identifiant déjà utilisé');
+    const fields = { ...userFields(db, b, null), ...(pinHash !== undefined && { pin_hash: pinHash }) };
+    if (fields.role === 'cashier') fields.pin_hash = null;
     const id = newId('u');
     tx(db, () => {
       run(db, 'INSERT INTO users (id, username, name, role, password_hash, pin_hash, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        id, username, fields.name, fields.role, hashPassword(b.password), fields.pin_hash ?? null, fields.active ? 1 : 0, nowIso());
+        id, username, fields.name, fields.role, passwordHash, fields.pin_hash ?? null, fields.active ? 1 : 0, nowIso());
       for (const st of fields.store_ids) run(db, 'INSERT INTO user_stores (user_id, store_id) VALUES (?, ?)', id, st);
     });
     res.status(201).json(userRow(db, get(db, 'SELECT * FROM users WHERE id = ?', id)));
   });
 
-  r.put('/users/:id', (req, res) => {
+  r.put('/users/:id', async (req, res) => {
     adminOnly('backoffice.users')(req);
     const u = get(db, 'SELECT * FROM users WHERE id = ?', req.params.id);
     if (!u) fail(404, 'NOT_FOUND', 'Utilisateur introuvable');
@@ -722,13 +728,17 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
       fail(422, 'SELF_LOCKOUT', 'Vous ne pouvez pas retirer vos propres droits');
     }
     const currentStores = all(db, 'SELECT store_id FROM user_stores WHERE user_id = ?', u.id).map((x) => x.store_id);
-    const fields = userFields(db, { name: u.name, role: u.role, active: u.active === 1, store_ids: currentStores, ...b }, u, pinIterations);
-    let passwordHash = null;
+    const merged = { name: u.name, role: u.role, active: u.active === 1, store_ids: currentStores, ...b };
+    userFields(db, merged, u); // contrôles avant le calcul des empreintes
     if (b.password !== undefined) {
       const problem = passwordProblem(b.password, u.username);
       if (problem) fail(400, 'WEAK_PASSWORD', problem);
-      passwordHash = hashPassword(b.password);
     }
+    const passwordHash = b.password !== undefined ? await hashPasswordAsync(b.password) : null;
+    const pinHash = await pinHashOf(b, pinIterations);
+    if (!get(db, 'SELECT id FROM users WHERE id = ?', u.id)) fail(404, 'NOT_FOUND', 'Utilisateur introuvable');
+    const fields = { ...userFields(db, merged, u), ...(pinHash !== undefined && { pin_hash: pinHash }) };
+    if (fields.role === 'cashier') fields.pin_hash = null;
     tx(db, () => {
       run(db, 'UPDATE users SET name = ?, role = ?, active = ?, pin_hash = ? WHERE id = ?', fields.name, fields.role, fields.active ? 1 : 0,
         fields.pin_hash === undefined ? u.pin_hash : fields.pin_hash, u.id);
@@ -1241,7 +1251,13 @@ export function productFields(db, b, exceptId = '') {
   };
 }
 
-function userFields(db, b, current, pinIterations) {
+/** Empreinte du PIN demandé : undefined = inchangé, null = retiré (calcul asynchrone, sans bloquer les caisses). */
+async function pinHashOf(b, pinIterations) {
+  if (b.pin === undefined || b.pin === null) return b.pin;
+  return JSON.stringify(await hashPinAsync(String(b.pin), pinIterations));
+}
+
+function userFields(db, b, current) {
   const name = clean(b.name, 80);
   if (!name) fail(400, 'NAME_REQUIRED', 'Le nom est obligatoire');
   if (!['admin', 'manager', 'cashier'].includes(b.role)) fail(400, 'INVALID_ROLE', 'Rôle invalide');
@@ -1254,13 +1270,13 @@ function userFields(db, b, current, pinIterations) {
     const others = get(db, `SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?`, current.id).n;
     if (others === 0) fail(422, 'LAST_ADMIN', 'Il faut garder au moins un administrateur actif');
   }
-  // PIN (§11) : 6 chiffres, seulement pour un responsable ; null le retire ; absent = inchangé.
+  // PIN (§11) : 6 chiffres, seulement pour un responsable ; null le retire ; absent = inchangé. L'empreinte est
+  // calculée à part (pinHashOf, asynchrone).
   let pinHash;
   if (b.pin === null) pinHash = null;
   else if (b.pin !== undefined) {
     const problem = pinProblem(b.pin);
     if (problem) fail(400, 'INVALID_PIN', problem);
-    pinHash = JSON.stringify(hashPin(String(b.pin), pinIterations));
   }
   if (b.role === 'cashier') pinHash = null; // un caissier n'autorise rien
   return { name, role: b.role, store_ids: storeIds, active, pin_hash: pinHash };

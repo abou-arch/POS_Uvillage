@@ -11,7 +11,7 @@ import { photoRoutes } from './routes/photos.js';
 import { posRoutes } from './routes/pos.js';
 import { timezoneOf, utcOffsetMinutes } from './reports.js';
 import { accountRoutes, publicAccountRoutes } from './routes/accounts.js';
-import { newToken, tokenHash, verifyPassword } from './security.js';
+import { newToken, tokenHash, verifyPasswordAsync } from './security.js';
 import { fail, HttpError } from './validate.js';
 
 // Connexion : 5 essais ratés de suite bloquent le compte 15 minutes (docs/SECURITE.md, proposition 4).
@@ -24,8 +24,32 @@ const IP_FAILURES = 30;
 const IP_WINDOW_MS = 15 * 60_000;
 const IP_TRACKED_MAX = 10_000;
 
+// Politique de contenu de la caisse et du back-office : leur code ne vient que de ce serveur (aucun script en ligne,
+// aucun service tiers). Une faille qui glisserait du HTML dans une page ne pourrait ni lancer de script ni envoyer de
+// données ailleurs. Images : aussi https (photos d'articles d'adresse externe), data: et blob: (aperçu d'une photo).
+export const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+// Réponses de l'API (JSON) : rien à charger, rien à exécuter.
+export const API_CSP = "default-src 'none'; frame-ancestors 'none'";
+// Ni caméra, ni micro, ni position, ni paiement du navigateur : la caisse n'en a pas besoin.
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()';
+
 /** En-têtes de sécurité de toutes les réponses : le serveur peut être exposé sans Caddy (tunnel de test). */
 function securityHeaders(req, res, next) {
+  res.setHeader('Content-Security-Policy', req.path.startsWith('/api/') ? API_CSP : APP_CSP);
+  res.setHeader('Permissions-Policy', PERMISSIONS_POLICY);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
@@ -98,7 +122,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
     }
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
     if (ipBlocked(req.ip)) {
       res.setHeader('Retry-After', String(Math.ceil(IP_WINDOW_MS / 1000)));
       fail(429, 'TOO_MANY_ATTEMPTS', 'Trop de connexions refusées depuis ce poste : réessayez dans 15 minutes');
@@ -109,15 +133,17 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
       fail(401, 'BAD_CREDENTIALS', BAD_CREDENTIALS);
     }
     const name = username.trim();
-    const lock = get(db, 'SELECT failures, locked_until FROM login_failures WHERE username = ?', name);
-    if (lock?.locked_until && lock.locked_until > nowIso()) {
+    const locked = get(db, 'SELECT failures, locked_until FROM login_failures WHERE username = ?', name);
+    if (locked?.locked_until && locked.locked_until > nowIso()) {
       ipFailed(req.ip);
       fail(401, 'BAD_CREDENTIALS', BAD_CREDENTIALS);
     }
     const user = get(db, 'SELECT * FROM users WHERE username = ? AND active = 1', name);
     // Mot de passe vérifié même pour un compte inconnu : même durée de réponse, on ne devine pas les comptes.
-    const ok = verifyPassword(password, user?.password_hash ?? DUMMY_HASH) && Boolean(user);
+    // Calcul asynchrone : les autres caisses sont servies pendant ce temps.
+    const ok = (await verifyPasswordAsync(password, user?.password_hash ?? DUMMY_HASH)) && Boolean(user);
     if (!ok) {
+      const lock = get(db, 'SELECT failures, locked_until FROM login_failures WHERE username = ?', name); // relu après le calcul
       ipFailed(req.ip);
       const failures = (lock && !lock.locked_until ? lock.failures : 0) + 1;
       const lockedUntil = failures >= MAX_FAILURES ? nowIso(new Date(Date.now() + LOCK_MINUTES * 60_000)) : null;
