@@ -6,7 +6,7 @@
 // qui a écrit (caisse, back-office, inventaire, import, script) ni l'horodatage utilisé.
 // Un lot de 200 part ; après une réponse 2xx, chaque ligne envoyée sort de la file seulement si elle n'a pas changé
 // pendant l'envoi (même numéro). Une ligne modifiée entre-temps repart au lot suivant.
-// Les catégories (peu nombreuses) partent toutes quand leur liste change (empreinte).
+// Les catégories (peu nombreuses) partent toutes quand leur liste change (empreinte : nom et photo, contrat 0.29).
 import { createHash } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, run } from "./db.js";
@@ -88,7 +88,7 @@ function productRow(r) {
 
 /** Lot à envoyer : catégories si leur liste a changé, puis les articles et clients notés dans la file. */
 export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
-  const categories = all(db, "SELECT id, name FROM categories ORDER BY id");
+  const categories = all(db, "SELECT id, name, image_url FROM categories ORDER BY id"); // photo (0.29) : dans l'empreinte
   const hash = createHash("sha256").update(JSON.stringify(categories)).digest("hex");
   const sentHash = readState(db, "categories_hash", null);
   const dirtyProducts = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'p' ORDER BY seq LIMIT ?", limit);
@@ -104,7 +104,7 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH) {
   return {
     body: {
       store_id: storeId,
-      ...(hash !== sentHash ? { categories: categories.map((c) => ({ pos_id: c.id, name: c.name })) } : {}),
+      ...(hash !== sentHash ? { categories: categories.map((c) => ({ pos_id: c.id, name: c.name, image_url: https(c.image_url) })) } : {}),
       products: products.map(productRow),
       customers: customers.map((c) => ({
         pos_id: c.id,

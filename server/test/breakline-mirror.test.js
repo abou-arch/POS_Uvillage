@@ -46,6 +46,18 @@ describe('Échange B2B POS → BreakLine (mirror)', () => {
     assert.equal(bridge.status().mode, 'mirror');
   });
 
+  test('photo d’une catégorie (0.29) : les catégories repartent avec son adresse https', async () => {
+    posts.length = 0;
+    run(srv.db, "UPDATE categories SET image_url = 'https://pos.exemple.ma/photos/cat_1.jpg' WHERE id = 'cat_1'");
+    await bridge.sync();
+    const sent = posts.find((p) => p.categories)?.categories ?? [];
+    assert.equal(sent.find((c) => c.pos_id === 'cat_1')?.image_url, 'https://pos.exemple.ma/photos/cat_1.jpg');
+    assert.ok(sent.filter((c) => c.pos_id !== 'cat_1').every((c) => c.image_url === null));
+    posts.length = 0;
+    await bridge.sync(); // empreinte inchangée : les catégories ne repartent pas
+    assert.ok(posts.every((p) => !p.categories));
+  });
+
   test('un prix et un stock changés repartent seuls, même modifiés dans la même seconde', async () => {
     posts.length = 0;
     const stamp = '2030-01-01T00:00:00Z';

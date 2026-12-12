@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.29 (proposé le 12 décembre 2026)** : photo des catégories envoyée à BreakLine. Ajouts seulement.
+  - Échange B2B (0.12) : chaque catégorie de `POST /api/pos/mirror/` porte `image_url` (adresse https de la photo,
+    ou `null`) ; un changement de photo renvoie la liste des catégories. BreakLine télécharge la photo comme celle
+    d'un article (0.15) et l'affiche en grande tuile ; `null` retire la photo.
 - **0.28 (proposé le 12 décembre 2026)** : compteurs du menu du back-office. Ajouts seulement.
   - §12 : `GET /api/admin/counters?store_id` → `{ review, stock_alerts, out_of_stock, receptions_open,
     permission_requests, account_requests }`, nombres de ce qui attend une action, quelle que soit la date
