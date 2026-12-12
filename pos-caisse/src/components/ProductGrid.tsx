@@ -210,7 +210,11 @@ export function ProductGrid({ products: catalog, categories, brands, onAdd, onNe
             <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
               title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : `${p.code}${tracked ? ` · stock ${stock}` : ''}`}
               aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined}
-              onClick={() => (pinMode ? togglePin(p) : onAdd(p))}>
+              onClick={() => {
+                if (pinMode) { togglePin(p); return; }
+                onAdd(p);
+                setQuery(''); // article trouvé et ajouté : la recherche repart de zéro pour le suivant
+              }}>
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
                 {p.image_url ? <img src={p.image_url} alt="" loading="lazy" decoding="async" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
