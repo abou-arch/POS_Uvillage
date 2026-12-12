@@ -67,3 +67,34 @@ test(`${MAX_PINS} articles épinglés au plus par magasin`, async () => {
   assert.equal((await pin(manager, ids[MAX_PINS], true)).status, 200);
   db.prepare('DELETE FROM product_pins').run();
 });
+
+// Épingles personnelles (contrat 0.32) : chaque caissier range les siennes, sans droit particulier.
+test('épingles personnelles : chacun les siennes, dans son ordre, par magasin', async () => {
+  const ids = activeIds();
+  const empty = await cashier.get('/pins?store_id=st_2');
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.product_ids, null, 'rien choisi : la caisse montre les épingles du magasin');
+
+  const mine = [ids[2], ids[0], ids[1]];
+  const saved = await cashier.put('/pins', { store_id: 'st_2', product_ids: mine });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.product_ids, mine, 'ordre gardé');
+  assert.deepEqual((await cashier.get('/pins?store_id=st_2')).body.product_ids, mine);
+
+  // Les autres comptes et les autres magasins ne sont pas touchés.
+  assert.equal((await manager.get('/pins?store_id=st_2')).body.product_ids, null);
+  // Liste vide : choix fait (aucune épingle), différent de « rien choisi ».
+  assert.deepEqual((await manager.put('/pins', { store_id: 'st_2', product_ids: [] })).body.product_ids, []);
+  assert.deepEqual((await cashier.get('/pins?store_id=st_2')).body.product_ids, mine);
+});
+
+test('épingles personnelles : doublons et articles inconnus retirés, liste invalide refusée', async () => {
+  const ids = activeIds();
+  const res = await cashier.put('/pins', { store_id: 'st_2', product_ids: [ids[0], 'p_inconnu', ids[0], ids[3]] });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.product_ids, [ids[0], ids[3]]);
+  assert.equal((await cashier.put('/pins', { store_id: 'st_2', product_ids: 'tout' })).status, 400);
+  assert.equal((await cashier.put('/pins', { store_id: 'st_2', product_ids: Array.from({ length: MAX_PINS + 1 }, (_, i) => `p${i}`) })).status, 400);
+  assert.equal((await cashier.put('/pins', { product_ids: [] })).status, 400);
+  assert.equal((await cashier.get('/pins')).status, 400);
+});

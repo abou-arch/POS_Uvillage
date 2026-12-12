@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { pinnedFirst, sortForGrid } from '../lib/gridSearch';
-import { cannotPin, MAX_PINS, pinDoneText, pinModeText, pinnedCount } from './pins';
+import { cleanIds, loadPins, MAX_PINS, movePinId, pinDoneText, pinModeText, savePins, shownPinIds, storePinIds, togglePinId, withPersonalPins } from './pins';
+
+const item = (name: string, sales_30d: number, pinned_at: string | null = null, barcode: string | null = '6111234567890') =>
+  ({ name, code: name, barcode, sales_30d, pinned_at, active: true });
 
 describe('articles épinglés', () => {
-  const item = (name: string, sales_30d: number, pinned_at: string | null = null, barcode: string | null = '6111234567890') =>
-    ({ name, code: name, barcode, sales_30d, pinned_at, active: true });
 
   it('en tête de la grille, dans l’ordre où on les a épinglés, avant les sans code-barres et les plus vendus', () => {
     const list = [
@@ -24,16 +25,64 @@ describe('articles épinglés', () => {
     expect(pinnedFirst({}, { pinned_at: null })).toBe(0);
   });
 
-  it('compte, textes, et limite de 24 (détacher reste possible) ; hors ligne : non', () => {
-    expect(pinnedCount([item('A', 0, 'x'), { ...item('B', 0, 'y'), active: false }, item('C', 0)])).toBe(1);
+  it('textes du mode « Mes épingles »', () => {
     expect(pinModeText(0)).toMatch(/Touchez les articles/);
     expect(pinModeText(2)).toBe('2 articles épinglés : touchez un article pour l’épingler ou le détacher (encore 22 possibles).');
     expect(pinModeText(MAX_PINS)).toMatch(/maximum atteint/);
-    expect(cannotPin({ pinned_at: null }, 3, true)).toBeNull();
-    expect(cannotPin({ pinned_at: null }, MAX_PINS, true)).toMatch(/24 articles/);
-    expect(cannotPin({ pinned_at: 'x' }, MAX_PINS, true)).toBeNull();
-    expect(cannotPin({ pinned_at: null }, 0, false)).toMatch(/connexion/);
-    expect(pinDoneText({ name: 'PAIN', pinned_at: 'x' })).toBe('« PAIN » épinglé : il passe en tête de la grille.');
-    expect(pinDoneText({ name: 'PAIN', pinned_at: null })).toBe('« PAIN » détaché.');
+    expect(pinDoneText('PAIN', true)).toBe('« PAIN » épinglé : il passe en tête de votre grille.');
+    expect(pinDoneText('PAIN', false)).toBe('« PAIN » détaché.');
+  });;
+});
+
+describe('épingles personnelles (0.32)', () => {
+  const memory = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const prod = (id: string, pinned_at: string | null = null, active = true) => ({ id, pinned_at, active });
+
+  it('rien choisi : les épingles du magasin, dans l’ordre où elles ont été posées, articles actifs seulement', () => {
+    const list = [prod('a', '2026-12-11T10:00:00Z'), prod('b'), prod('c', '2026-12-11T09:00:00Z'), prod('d', '2026-12-11T08:00:00Z', false)];
+    expect(storePinIds(list)).toEqual(['c', 'a']);
+    expect(shownPinIds(null, list)).toEqual(['c', 'a']);
+    expect(shownPinIds([], list)).toEqual([]); // liste vide choisie : aucune épingle
+    expect(shownPinIds(['b'], list)).toEqual(['b']);
+  });
+
+  it('épingler ajoute en dernier, détacher retire ; 24 au plus', () => {
+    expect(togglePinId(['a'], 'b')).toEqual({ ids: ['a', 'b'], error: null });
+    expect(togglePinId(['a', 'b'], 'a')).toEqual({ ids: ['b'], error: null });
+    const full = Array.from({ length: MAX_PINS }, (_, i) => `p${i}`);
+    expect(togglePinId(full, 'x').error).toMatch(/24 articles/);
+    expect(togglePinId(full, 'p3').ids).toHaveLength(MAX_PINS - 1);
+  });
+
+  it('ranger : avancer et reculer d’une place, rien aux bords', () => {
+    expect(movePinId(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b']);
+    expect(movePinId(['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c']);
+    expect(movePinId(['a', 'b'], 'a', -1)).toEqual(['a', 'b']);
+    expect(movePinId(['a', 'b'], 'b', 1)).toEqual(['a', 'b']);
+    expect(movePinId(['a'], 'z', 1)).toEqual(['a']);
+  });
+
+  it('la grille suit l’ordre du caissier, avant les épingles du magasin qui disparaissent', () => {
+    const list = [
+      { ...item('COCA', 200), id: 'coca' }, { ...item('PAIN', 90, '2026-12-11T09:00:00Z'), id: 'pain' },
+      { ...item('THÉ', 3), id: 'the' }, { ...item('LAIT', 5), id: 'lait' },
+    ];
+    expect(sortForGrid(withPersonalPins(list, ['lait', 'the']), '').map((p) => p.name)).toEqual(['LAIT', 'THÉ', 'COCA', 'PAIN']);
+    expect(withPersonalPins(list, null)).toBe(list); // rien choisi : tel quel
+  });
+
+  it('gardées sur le poste par caissier et par magasin ; stockage abîmé : rien choisi', () => {
+    const storage = memory();
+    savePins('u1', 'st_1', { ids: ['a', 'b'], dirty: true }, storage);
+    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: ['a', 'b'], dirty: true });
+    expect(loadPins('u2', 'st_1', storage)).toEqual({ ids: null, dirty: false });
+    expect(loadPins('u1', 'st_2', storage)).toEqual({ ids: null, dirty: false });
+    storage.setItem('pos.pins.u1.st_1', '{abîmé');
+    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: null, dirty: false });
+    expect(cleanIds(['a', '', 'a', 3, 'b'])).toEqual(['a', 'b']);
+    expect(cleanIds('a')).toBeNull();
   });
 });

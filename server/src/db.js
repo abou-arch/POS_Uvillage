@@ -451,6 +451,14 @@ function migrate(db) {
     pinned_by TEXT NOT NULL,
     PRIMARY KEY (product_id, store_id)
   );`);
+  // Épingles personnelles de chaque caissier, par magasin, dans son ordre à lui (contrat 0.32).
+  db.exec(`CREATE TABLE IF NOT EXISTS user_pins (
+    user_id TEXT NOT NULL REFERENCES users(id),
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    product_ids TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, store_id)
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

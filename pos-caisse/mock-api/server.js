@@ -137,6 +137,26 @@ app.put('/api/products/:id/pin', (req, res) => {
   res.json({ ...rest, stock: stock_by_store[store_id] ?? 0, pinned_at: pins_by_store[store_id] ?? null });
 });
 
+// Épingles personnelles (contrat 0.32) : chaque compte les siennes, par magasin ; null tant que rien n'est choisi.
+const userPins = new Map();
+app.get('/api/pins', (req, res) => {
+  const { store_id } = req.query;
+  if (!store_id) return err(res, 400, 'STORE_REQUIRED', 'store_id est obligatoire');
+  if (!req.user.store_ids.includes(store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  res.json({ store_id, product_ids: userPins.get(`${req.user.id}|${store_id}`) ?? null });
+});
+app.put('/api/pins', (req, res) => {
+  const { store_id, product_ids } = req.body ?? {};
+  if (!store_id) return err(res, 400, 'STORE_REQUIRED', 'store_id est obligatoire');
+  if (!req.user.store_ids.includes(store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  if (!Array.isArray(product_ids) || product_ids.length > 24 || !product_ids.every((id) => typeof id === 'string' && id)) {
+    return err(res, 400, 'INVALID_DATA', 'product_ids : liste de 24 identifiants d’articles au plus');
+  }
+  const ids = [...new Set(product_ids)].filter((id) => products.some((p) => p.id === id && p.active));
+  userPins.set(`${req.user.id}|${store_id}`, ids);
+  res.json({ store_id, product_ids: ids });
+});
+
 // Nouvel article créé à la caisse, caissier compris (contrat 0.9) : code IT suivant, stock 0.
 app.post('/api/products', (req, res) => {
   const b = req.body ?? {};

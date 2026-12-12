@@ -321,6 +321,15 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .toolbar .pin-mode.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
 .pin-banner { display:flex; align-items:center; gap:8px; margin:0; padding:8px 12px; border-radius:var(--r-md); background:var(--accent-soft); color:var(--accent-strong); font-size:14px; }
 .pin-banner.bad { background:var(--bad-soft); color:var(--bad); }
+/* Mes épingles (0.32) : l'ordre se range avec ◀ ▶, ✕ détache. */
+.pin-editor { display:flex; flex-direction:column; gap:8px; }
+.pin-order { display:flex; flex-wrap:wrap; gap:6px; margin:0; padding:0; list-style:none; }
+.pin-order li { display:flex; align-items:center; gap:2px; padding:2px 4px 2px 2px; border:1px solid var(--accent-line); border-radius:999px; background:var(--surface); font-size:13px; font-weight:600; }
+.pin-order li span { padding:0 4px; max-width:16ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pin-order button { display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--accent-strong); cursor:pointer; }
+.pin-order button:hover:not(:disabled) { background:var(--accent-soft); }
+.pin-order button:disabled { opacity:.3; cursor:default; }
+.pin-share { align-self:flex-start; }
 
 /* Fenêtres modales : fondu et montée de 4 px, le fond s'assombrit en fondu. */
 .modal { width:min(440px, calc(100vw - 32px)); padding:0; background:var(--surface); border:0; border-radius:var(--r-lg); box-shadow:var(--shadow-pop); color:var(--ink); }

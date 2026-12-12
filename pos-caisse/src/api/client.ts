@@ -109,6 +109,13 @@ export const api = {
     request<Product>(`/products/${encodeURIComponent(productId)}/pin`, {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, pinned }),
     }),
+  /** Épingles personnelles du caissier connecté dans ce magasin (contrat 0.32) ; `product_ids` null : rien choisi. */
+  pins: (storeId: string) =>
+    request<{ store_id: string; product_ids: string[] | null }>(`/pins?store_id=${encodeURIComponent(storeId)}`),
+  savePins: (storeId: string, productIds: string[]) =>
+    request<{ store_id: string; product_ids: string[] | null }>('/pins', {
+      method: 'PUT', body: JSON.stringify({ store_id: storeId, product_ids: productIds }),
+    }),
   /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
   breaklineOrder: (storeId: string, code: string) =>
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),

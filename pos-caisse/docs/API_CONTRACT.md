@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.32 (proposé le 12 décembre 2026)** : épingles personnelles de chaque caissier. Ajouts seulement.
+  - §3 : `GET /api/pins?store_id=st_1` → `{ store_id, product_ids, updated_at }` : articles épinglés par le compte
+    connecté, dans son ordre ; `product_ids` `null` tant qu'il n'a rien choisi (la caisse montre alors les épingles du
+    magasin, 0.23). `PUT /api/pins` `{ store_id, product_ids }` les remplace (24 au plus). Aucun droit particulier.
 - **0.30 (proposé le 12 décembre 2026)** : liste des commandes BreakLine à retirer. Ajouts seulement.
   - §3 : `GET /api/breakline/orders?store_id=st_1` (droit `breakline.pickup`) → `{ at, orders: [{ code, status,
     customer, phone, slot: { date, start, end } | null, fulfillment, total, items }] }` : commandes en attente,
@@ -342,6 +346,21 @@ Corps : `{ "store_id": "st_1", "pinned": true }`. Épingle l'article en tête de
 - Permission `catalog.pin` (refusée par défaut au caissier) ; sinon `403`. Magasin non autorisé : `403`.
 - 24 articles épinglés au plus par magasin : `409 PIN_LIMIT`. Article inconnu ou désactivé : `404`.
 - En ligne seulement.
+
+### `GET /api/pins?store_id=st_1` et `PUT /api/pins` (0.32, proposé) — mes épingles
+
+Chaque caissier choisit et range les articles en tête de **sa** grille, magasin par magasin, sans droit particulier.
+La caisse garde la liste sur le poste (elle marche hors ligne) et l'envoie dès que le serveur répond : le caissier la
+retrouve sur l'autre caisse.
+
+- `GET` → `{ "store_id": "st_1", "product_ids": ["p_4", "p_8"], "updated_at": "2026-12-12T17:00:50Z" }`, dans l'ordre
+  choisi. `product_ids: null` (et `updated_at: null`) : rien choisi ; la caisse montre les épingles du magasin (0.23).
+  `[]` : le caissier a tout détaché.
+- `PUT` corps `{ "store_id": "st_1", "product_ids": ["p_4", "p_8"] }` : remplace la liste. Réponse : comme `GET`.
+  Doublons et articles inconnus ou désactivés retirés sans erreur (liste faite hors ligne). Plus de 24, ou liste
+  illisible : `400 INVALID_DATA`. Sans `store_id` : `400 STORE_REQUIRED`. Magasin non autorisé : `403`.
+- Les épingles du magasin (`PUT /api/products/{id}/pin`) restent celles montrées aux caissiers qui n'ont rien choisi :
+  depuis la caisse, le responsable (`catalog.pin`) les remplace par les siennes (« Proposer à tout le magasin »).
 
 ### `POST /api/products` (0.9)
 

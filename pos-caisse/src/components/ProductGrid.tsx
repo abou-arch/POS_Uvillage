@@ -5,7 +5,8 @@ import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { hasNoBarcode, inSection, NO_BARCODE_SECTION, scannedCode, sortForGrid } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
-import { cannotPin, pinDoneText, pinModeText, pinnedCount } from '../state/pins';
+import { movePinId, pinDoneText, pinModeText, shownPinIds, togglePinId, withPersonalPins } from '../state/pins';
+import { usePersonalPins } from '../state/usePersonalPins';
 import type { Brand, Category, Product } from '../types';
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
@@ -19,6 +20,7 @@ interface Props {
   onNewProduct: () => void; // article absent du catalogue : le créer depuis la caisse
   onScanCode: (code: string) => void; // code scanné dans la recherche + Entrée : traité comme au champ de scan
   storeId: string;
+  userId: string; // épingles personnelles (0.32) : celles du caissier connecté
   online: boolean;
 }
 
@@ -31,7 +33,7 @@ const hueStyle = (categoryId: string | null) => {
   return hue === null ? undefined : ({ '--hue': hue } as CSSProperties);
 };
 
-export function ProductGrid({ products, categories, brands, onAdd, onNewProduct, onScanCode, storeId, online }: Props) {
+export function ProductGrid({ products: catalog, categories, brands, onAdd, onNewProduct, onScanCode, storeId, userId, online }: Props) {
   // null : section par défaut, « Sans code-barres » s'il y en a (on scanne le reste, on touche ceux-là), sinon « Tout ».
   const [chosen, setCategoryId] = useState<string | null>(null);
   const [brandId, setBrandId] = useState('');
@@ -39,26 +41,45 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   // Droits visibles (0.18) : création d'article, et vente d'un article en rupture (seul, avec PIN, ou non).
   const createRight = useRight('catalog.create');
-  // Épingler (0.23) : mode où toucher un article l'épingle en tête de la grille, ou le détache, au lieu de l'ajouter.
+  // Épingles personnelles (0.32) : chaque caissier choisit et range les siennes, sans droit particulier. Tant qu'il
+  // n'a rien choisi, sa grille montre celles du magasin (0.23), que le responsable (catalog.pin) peut proposer à tous.
+  const personal = usePersonalPins(userId, storeId, online);
+  const products = useMemo(() => withPersonalPins(catalog, personal.ids), [catalog, personal.ids]);
+  const byId = useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
+  const pinIds = useMemo(() => shownPinIds(personal.ids, catalog).filter((id) => byId.get(id)?.active), [personal.ids, catalog, byId]);
   const pinRight = useRight('catalog.pin');
   const [pinMode, setPinMode] = useState(false);
-  const [pinBusy, setPinBusy] = useState<string | null>(null);
   const [pinNote, setPinNote] = useState<{ text: string; bad: boolean } | null>(null);
-  const pins = useMemo(() => pinnedCount(products), [products]);
+  const [sharing, setSharing] = useState(false);
 
-  async function togglePin(p: Product) {
-    const blocked = cannotPin(p, pins, online);
-    if (blocked) { setPinNote({ text: blocked, bad: true }); return; }
-    setPinBusy(p.id);
+  function togglePin(p: Product) {
+    const { ids, error } = togglePinId(pinIds, p.id);
+    if (error) { setPinNote({ text: error, bad: true }); return; }
+    personal.change(ids);
+    setPinNote({ text: pinDoneText(p.name, ids.includes(p.id)), bad: false });
+  }
+  const movePin = (id: string, delta: -1 | 1) => { personal.change(movePinId(pinIds, id, delta)); setPinNote(null); };
+
+  // Responsable : ses épingles deviennent celles du magasin, montrées aux caissiers qui n'ont rien choisi. Toutes
+  // détachées puis épinglées dans l'ordre, pour que l'ordre du magasin (date d'épinglage) soit le sien.
+  async function shareWithStore() {
+    if (!online) { setPinNote({ text: 'Proposer au magasin demande la connexion au serveur.', bad: true }); return; }
+    setSharing(true);
     try {
-      const updated = await api.pinProduct(p.id, storeId, !p.pinned_at);
-      const product = { ...p, ...updated, pinned_at: updated.pinned_at ?? null };
-      await db.products.put({ ...product, store_id: storeId }).catch(() => {}); // la grille suit tout de suite
-      setPinNote({ text: pinDoneText(product), bad: false });
+      const steps: [string, boolean][] = [
+        ...catalog.filter((p) => p.pinned_at).map((p) => [p.id, false] as [string, boolean]),
+        ...pinIds.map((id) => [id, true] as [string, boolean]),
+      ];
+      for (const [id, pinned] of steps) {
+        const updated = await api.pinProduct(id, storeId, pinned);
+        const before = byId.get(id);
+        if (before) await db.products.put({ ...before, ...updated, pinned_at: updated.pinned_at ?? null, store_id: storeId }).catch(() => {});
+      }
+      setPinNote({ text: 'Épingles proposées à tout le magasin : les caissiers qui n’ont pas choisi les leurs les voient.', bad: false });
     } catch (err) {
       setPinNote({ text: err instanceof ApiError ? err.message : 'Serveur injoignable : réessayez une fois en ligne.', bad: true });
     } finally {
-      setPinBusy(null);
+      setSharing(false);
     }
   }
   const stockRight = useRight('sale.out_of_stock');
@@ -116,14 +137,12 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <option value="">Marque</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>}
-        {pinRight.visible && (
-          <button type="button" className={`btn secondary pin-mode ${pinMode ? 'on' : ''}`} aria-pressed={pinMode}
-            onClick={() => { setPinMode((v) => !v); setPinNote(null); }}
-            title="Épingler : choisir les articles affichés en tête de la grille, sur toutes les caisses du magasin"
-            aria-label={pinMode ? 'Terminer l’épinglage' : 'Épingler des articles'}>
-            <Icon name="pin" size={16} />{pinMode && 'Terminer'}<RightMark code="catalog.pin" />
-          </button>
-        )}
+        <button type="button" className={`btn secondary pin-mode ${pinMode ? 'on' : ''}`} aria-pressed={pinMode}
+          onClick={() => { setPinMode((v) => !v); setPinNote(null); }}
+          title="Mes épingles : choisir et ranger les articles affichés en tête de votre grille"
+          aria-label={pinMode ? 'Terminer l’épinglage' : 'Mes épingles'}>
+          <Icon name="pin" size={16} />{pinMode && 'Terminer'}
+        </button>
         {createRight.visible && (
           <button type="button" className="btn secondary new-product" onClick={onNewProduct} title="Créer un article absent du catalogue">
             <Icon name="plus" size={16} />Nouvel article<RightMark code="catalog.create" />
@@ -131,9 +150,32 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
         )}
       </div>
       {pinMode && (
-        <p className={`pin-banner ${pinNote?.bad ? 'bad' : ''}`} role="status">
-          <Icon name="pin" size={16} />{pinNote?.text ?? pinModeText(pins)}
-        </p>
+        <div className="pin-editor">
+          <p className={`pin-banner ${pinNote?.bad ? 'bad' : ''}`} role="status">
+            <Icon name="pin" size={16} />{pinNote?.text ?? pinModeText(pinIds.length)}
+          </p>
+          {pinIds.length > 0 && (
+            <ol className="pin-order" aria-label="Ordre de mes épingles">
+              {pinIds.map((id, i) => (
+                <li key={id}>
+                  <button type="button" disabled={i === 0} onClick={() => movePin(id, -1)}
+                    aria-label={`Avancer ${byId.get(id)?.name ?? ''}`} title="Avancer"><Icon name="chevronLeft" size={16} /></button>
+                  <span>{byId.get(id)?.name}</span>
+                  <button type="button" disabled={i === pinIds.length - 1} onClick={() => movePin(id, 1)}
+                    aria-label={`Reculer ${byId.get(id)?.name ?? ''}`} title="Reculer"><Icon name="chevronRight" size={16} /></button>
+                  <button type="button" onClick={() => togglePin(byId.get(id) as Product)}
+                    aria-label={`Détacher ${byId.get(id)?.name ?? ''}`} title="Détacher"><Icon name="x" size={16} /></button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {pinRight.visible && (
+            <button type="button" className="btn secondary pin-share" disabled={sharing} onClick={() => void shareWithStore()}
+              title="Montrer ces épingles aux caissiers qui n’ont pas encore choisi les leurs">
+              {sharing ? 'Envoi…' : 'Proposer à tout le magasin'}<RightMark code="catalog.pin" />
+            </button>
+          )}
+        </div>
       )}
       {/* Grandes tuiles (interface en images) : la photo de la catégorie, sinon son pictogramme en couleur ; le nom
           en dessous pour qui sait lire. Une seule rangée qui défile au doigt. */}
@@ -167,13 +209,13 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           return (
             <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
               title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : `${p.code}${tracked ? ` · stock ${stock}` : ''}`}
-              aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined} disabled={pinBusy === p.id}
-              onClick={() => (pinMode ? void togglePin(p) : onAdd(p))}>
+              aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined}
+              onClick={() => (pinMode ? togglePin(p) : onAdd(p))}>
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
                 {p.image_url ? <img src={p.image_url} alt="" loading="lazy" decoding="async" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
                 {promoActive(p) && <span className="promo-tag">-{promoPercent(p)} %</span>}
-                {p.pinned_at && <span className="pin-tag" title="Épinglé en tête de la grille"><Icon name="pin" size={14} /></span>}
+                {p.pinned_at && <span className="pin-tag" title="Épinglé en tête de votre grille"><Icon name="pin" size={14} /></span>}
               </span>
               {!pinMode && <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>}
               <span className="name">{p.name}</span>
