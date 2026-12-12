@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createBreakline } from '../src/breakline.js';
+import { CATEGORIES_RESEND_MS, mirrorBatch } from '../src/breaklineMirror.js';
 import { get, run } from '../src/db.js';
 import { startServer } from './helpers.js';
 
@@ -56,6 +57,17 @@ describe('Échange B2B POS → BreakLine (mirror)', () => {
     posts.length = 0;
     await bridge.sync(); // empreinte inchangée : les catégories ne repartent pas
     assert.ok(posts.every((p) => !p.categories));
+  });
+
+  test('catégories inchangées : renvoyées une fois par jour (BreakLine mis à jour après le POS)', () => {
+    const t0 = Date.now() + 1000;
+    const first = mirrorBatch(srv.db, 'st_1', 200, t0);
+    if (first.body.categories) first.commit([]);
+    assert.equal(mirrorBatch(srv.db, 'st_1', 200, t0 + 60_000).body.categories, undefined);
+    const later = mirrorBatch(srv.db, 'st_1', 200, t0 + CATEGORIES_RESEND_MS);
+    assert.ok(later.body.categories.length > 0);
+    later.commit([]);
+    assert.equal(mirrorBatch(srv.db, 'st_1', 200, t0 + CATEGORIES_RESEND_MS + 60_000).body.categories, undefined);
   });
 
   test('un prix et un stock changés repartent seuls, même modifiés dans la même seconde', async () => {
