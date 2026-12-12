@@ -3,6 +3,7 @@ import {
   isBurst,
   readScan,
   recordStroke,
+  strayScanTarget,
   usChar,
   type Stroke,
 } from "./scanKeys";
@@ -102,5 +103,23 @@ describe("douchette sur clavier AZERTY", () => {
     const strokes: Stroke[] = [];
     recordStroke(strokes, { ...ev("S", "KeyS", true), ctrlKey: true }, 0);
     expect(strokes).toHaveLength(0);
+  });
+});
+
+describe('douchette hors des champs', () => {
+  const el = (tagName: string, extra: Record<string, unknown> = {}) => ({ tagName, isContentEditable: false, ...extra }) as unknown as EventTarget;
+  it('fond de l’écran, bouton, case : relu comme au champ de scan', () => {
+    expect(strayScanTarget(null)).toBe(true);
+    expect(strayScanTarget(el('BODY'))).toBe(true);
+    expect(strayScanTarget(el('BUTTON'))).toBe(true);
+    expect(strayScanTarget(el('INPUT', { type: 'checkbox' }))).toBe(true);
+  });
+  it('champ de texte, liste, zone éditable : laissé à ce champ', () => {
+    expect(strayScanTarget(el('INPUT', { type: 'text' }))).toBe(false);
+    expect(strayScanTarget(el('INPUT', { type: 'search' }))).toBe(false);
+    expect(strayScanTarget(el('INPUT', { type: 'password' }))).toBe(false);
+    expect(strayScanTarget(el('TEXTAREA'))).toBe(false);
+    expect(strayScanTarget(el('SELECT'))).toBe(false);
+    expect(strayScanTarget(el('DIV', { isContentEditable: true }))).toBe(false);
   });
 });

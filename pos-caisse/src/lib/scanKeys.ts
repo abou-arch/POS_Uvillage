@@ -101,3 +101,18 @@ export function readScan(
   if (candidates.length === 0) return typed;
   return candidates.find(isKnown) ?? candidates[0];
 }
+
+/**
+ * La touche part-elle « dans le vide », hors de tout champ de saisie (fond de l'écran, bouton, tuile…) ? Une rafale de
+ * douchette y est alors relue comme au champ de scan. Dans un champ (texte, liste, zone éditable), elle n'est pas
+ * détournée : ce champ la reçoit.
+ */
+export function strayScanTarget(target: EventTarget | null): boolean {
+  const el = target as (HTMLElement & { type?: string }) | null;
+  if (!el || typeof el.tagName !== 'string') return true;
+  if (el.isContentEditable) return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  if (tag !== 'INPUT') return true;
+  return ['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image'].includes(String(el.type).toLowerCase());
+}

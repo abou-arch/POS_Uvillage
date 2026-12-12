@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { parseMad } from '../lib/money';
 import { lookupScan } from '../lib/scan';
-import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
+import { isBurst, MAX_GAP_MS, readScan, recordStroke, strayScanTarget, type Stroke } from '../lib/scanKeys';
 import { smallestCoin } from '../lib/change';
 import { play } from '../lib/sound';
 import { roundingLabel } from '../lib/roundingRule';
@@ -147,16 +147,57 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const isKnown = (t: string) => {
+    const r = lookupScan(t, products, barcodeRules);
+    return r !== null && r.kind !== 'error';
+  };
+
   // Une douchette tape le code puis « Entrée » : on traite donc la saisie comme un formulaire.
   function scan(e: FormEvent) {
     e.preventDefault();
     // Clavier AZERTY : on relit le code d'après les touches physiques, pas d'après les caractères du champ.
-    const isKnown = (t: string) => {
-      const r = lookupScan(t, products, barcodeRules);
-      return r !== null && r.kind !== 'error';
-    };
     const text = readScan(strokes.current, scanRef.current?.value ?? '', isKnown);
     strokes.current = [];
+    handleScan(text);
+  }
+
+  // Douchette quand le curseur n'est dans aucun champ (après un toucher sur une catégorie, un bouton, le fond de
+  // l'écran…) : la rafale de touches est relue et traitée comme au champ de scan, qui reprend le curseur.
+  const stray = useRef<Stroke[]>([]);
+  const handleScanRef = useRef<(text: string) => void>(() => {});
+  const isKnownRef = useRef(isKnown);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!strayScanTarget(e.target) || document.querySelector('dialog[open]')) { stray.current = []; return; }
+      if (e.key !== 'Enter') { recordStroke(stray.current, e, e.timeStamp); return; }
+      const burst = stray.current;
+      stray.current = [];
+      if (!isBurst(burst) || e.timeStamp - burst[burst.length - 1].time > MAX_GAP_MS * 2) return;
+      e.preventDefault(); // pas de clic sur le bouton qui aurait le curseur
+      scanRef.current?.focus();
+      handleScanRef.current(readScan(burst, '', isKnownRef.current));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  // En arrivant sur la caisse, en revenant dans sa fenêtre, ou à la fermeture d'une fenêtre (comptage, client…) :
+  // le curseur retourne dans le champ de scan s'il n'est nulle part ailleurs.
+  useEffect(() => {
+    const refocus = () => setTimeout(() => {
+      const active = document.activeElement;
+      if ((!active || active === document.body) && !document.querySelector('dialog[open]')) scanRef.current?.focus();
+    }, 0);
+    refocus();
+    window.addEventListener('focus', refocus);
+    document.addEventListener('close', refocus, true); // « close » des <dialog> ne remonte pas : écouté à la capture
+    return () => {
+      window.removeEventListener('focus', refocus);
+      document.removeEventListener('close', refocus, true);
+    };
+  }, []);
+
+  function handleScan(text: string) {
     const found = lookupScan(text, products, barcodeRules);
     if (!found) return;
     // Code d'une précommande BreakLine : la commande entre au panier en un seul geste. Un code-barres ou un code
@@ -180,6 +221,8 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     setUnknownCode(found.kind === 'error' ? scannedCode(text) : null);
     if (scanRef.current) scanRef.current.value = '';
   }
+
+  useEffect(() => { handleScanRef.current = handleScan; isKnownRef.current = isKnown; });
 
   return (
     <section className="panel cart-panel">
