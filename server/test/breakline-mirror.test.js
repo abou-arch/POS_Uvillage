@@ -73,7 +73,7 @@ describe('Échange B2B POS → BreakLine (mirror)', () => {
     assert.ok(sent.some((c) => c.pos_id === 'cat_2')); // adresse en http dans les tests : envoyée vide (https exigé)
   });
 
-  test('catégories inchangées : renvoyées une fois par jour (BreakLine mis à jour après le POS)', () => {
+  test('catégories inchangées : renvoyées toutes les heures (BreakLine mis à jour après le POS, photo pas encore reçue)', () => {
     const t0 = Date.now() + 1000;
     const first = mirrorBatch(srv.db, 'st_1', 200, t0);
     if (first.body.categories) first.commit([]);

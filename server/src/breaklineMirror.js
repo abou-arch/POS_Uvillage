@@ -12,10 +12,10 @@ import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, run } from "./db.js";
 
 export const MIRROR_BATCH = 200;
-export const CATEGORIES_RESEND_MS = 24 * 3600 * 1000;
+export const CATEGORIES_RESEND_MS = 3600 * 1000;
 // Entre dans l'empreinte des catégories : la changer (nouveau champ envoyé) les fait repartir dès la mise en service,
 // sans attendre le renvoi quotidien.
-export const CATEGORIES_FORMAT = '0.29c'; // c : renvoi après l'autorisation des photos du POS sur BreakLine (POS_IMAGE_HOSTS)
+export const CATEGORIES_FORMAT = '0.29d';
 
 const DIRTY = (kind, id) =>
   `INSERT INTO breakline_mirror_dirty (kind, id, seq)
@@ -94,7 +94,7 @@ function productRow(r) {
 export function mirrorBatch(db, storeId, limit = MIRROR_BATCH, now = Date.now()) {
   const categories = all(db, "SELECT id, name, image_url FROM categories ORDER BY id"); // photo (0.29) : dans l'empreinte
   const hash = createHash("sha256").update(CATEGORIES_FORMAT + JSON.stringify(categories)).digest("hex");
-  // Renvoyées aussi une fois par jour, même inchangées (une vingtaine de lignes) : un BreakLine mis à jour après le
+  // Renvoyées aussi toutes les heures, même inchangées (une vingtaine de lignes) : un BreakLine mis à jour après le
   // POS reçoit ainsi ce qu'il ignorait encore (photos 0.29), et un envoi perdu se rattrape seul.
   const sentAt = readState(db, "categories_sent_at", 0);
   const sentHash = now - sentAt >= CATEGORIES_RESEND_MS ? null : readState(db, "categories_hash", null);
