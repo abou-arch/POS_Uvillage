@@ -60,6 +60,7 @@ export type CartAction =
   | { type: 'markReserved'; productId: string } // pièces réservées en ligne vendues après confirmation (contrat 0.14)
   | { type: 'setDiscount'; productId: string; discount: number }
   | { type: 'remove'; productId: string }
+  | { type: 'putBack'; line: CartLine; index: number } // « Annuler » juste après la poubelle : la ligne revient à sa place
   | { type: 'setCustomer'; customer: Customer | null }
   | { type: 'setOtherCharges'; amount: number }
   | { type: 'setGlobalDiscount'; amount: number }
@@ -152,6 +153,20 @@ export function cartStockError(lines: CartLine[], allowOutOfStock: boolean): str
   return null;
 }
 
+/**
+ * Ligne qui vient d'entrer au panier ou dont la quantité a augmenté (article scanné, touché, « + ») : la liste défile
+ * jusqu'à elle et l'éclaire. La dernière si plusieurs (précommande) ; null si rien n'a été ajouté.
+ */
+export function changedLine(before: CartLine[], after: CartLine[]): string | null {
+  const was = new Map(before.map((l) => [l.product_id, l.quantity]));
+  let found: string | null = null;
+  for (const l of after) {
+    const q = was.get(l.product_id);
+    if (q === undefined || l.quantity > q) found = l.product_id;
+  }
+  return found;
+}
+
 /** Nombre d'articles du panier : les pièces, plus une par article au poids (0,750 kg d'olives = 1 article). */
 export const articleCount = (lines: CartLine[]) => lines.reduce((n, l) => n + (lineUnit(l) === 'kg' ? 1 : l.quantity), 0);
 
@@ -238,6 +253,18 @@ function apply(state: CartState, action: CartAction): CartState {
       };
     case 'remove':
       return { ...state, lines: state.lines.filter((l) => l.product_id !== action.productId) };
+    case 'putBack': {
+      // L'article a été rescanné entre-temps : sa ligne reprend la quantité retirée en plus ; sinon elle revient à sa place.
+      const back = action.line;
+      const existing = state.lines.find((l) => l.product_id === back.product_id);
+      if (existing) {
+        const quantity = round3(existing.quantity + back.quantity);
+        if (quantityError(lineUnit(existing), quantity)) return state;
+        return { ...state, lines: state.lines.map((l) => (l === existing ? { ...l, quantity } : l)) };
+      }
+      const at = Math.min(Math.max(0, Math.trunc(action.index)), state.lines.length);
+      return { ...state, lines: [...state.lines.slice(0, at), back, ...state.lines.slice(at)] };
+    }
     case 'setCustomer': {
       const next = { ...state, customer: action.customer };
       // Le client spécial retiré emporte sa remise ; une remise tapée à la main pour un autre client reste.

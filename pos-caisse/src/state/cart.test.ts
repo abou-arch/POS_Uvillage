@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Product } from '../types';
 import {
-  actionStockError, articleCount, canSendSms, cartReducer, cartStockError, chargesError, chargesHint, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
+  actionStockError, articleCount, canSendSms, changedLine, cartReducer, cartStockError, chargesError, chargesHint, emptyCart, MAX_OTHER_CHARGES, quantityError, readQuantity,
   soldWithoutStock, stockError, type CartAction, type CartState,
 } from './cart';
 
@@ -219,5 +219,44 @@ describe('stock non suivi (pain du jour)', () => {
   });
   it('un article suivi à 0 reste refusé', () => {
     expect(actionStockError(emptyCart, { type: 'add', product: { ...bread, stock_tracked: true } }, false)).not.toBeNull();
+  });
+});
+
+describe('panier rapide : poubelle, « Annuler », ligne touchée', () => {
+  const a = product('a', 1000), b = product('b', 500), c = product('c', 200);
+  const three = run({ type: 'add', product: a }, { type: 'add', product: b }, { type: 'add', product: c }, { type: 'setQuantity', productId: 'b', quantity: 3 });
+
+  it('« Annuler » remet la ligne retirée à sa place, avec sa quantité et sa remise', () => {
+    const withDiscount = cartReducer(three, { type: 'setDiscount', productId: 'b', discount: 100 });
+    const line = withDiscount.lines[1];
+    const removed = cartReducer(withDiscount, { type: 'remove', productId: 'b' });
+    expect(removed.lines.map((l) => l.product_id)).toEqual(['a', 'c']);
+    const back = cartReducer(removed, { type: 'putBack', line, index: 1 });
+    expect(back.lines).toEqual(withDiscount.lines);
+  });
+
+  it('article rescanné entre-temps : la quantité retirée s’ajoute à sa ligne, sans doublon', () => {
+    const line = three.lines[1];
+    const fromThree = cartReducer(cartReducer(three, { type: 'remove', productId: 'b' }), { type: 'add', product: b });
+    const back = cartReducer(fromThree, { type: 'putBack', line, index: 1 });
+    expect(back.lines.filter((l) => l.product_id === 'b')).toEqual([{ ...fromThree.lines[2], quantity: 4 }]);
+  });
+
+  it('une place hors du panier remet la ligne au bout ; une quantité aberrante ne passe pas', () => {
+    const line = three.lines[0];
+    const removed = cartReducer(three, { type: 'remove', productId: 'a' });
+    expect(cartReducer(removed, { type: 'putBack', line, index: 99 }).lines.at(-1)?.product_id).toBe('a');
+    expect(cartReducer(removed, { type: 'putBack', line, index: -5 }).lines[0].product_id).toBe('a');
+    const huge = cartReducer(three, { type: 'putBack', line: { ...line, quantity: 1_000_000 }, index: 0 });
+    expect(huge.lines).toEqual(three.lines);
+  });
+
+  it('la ligne touchée est celle ajoutée ou augmentée, jamais une baisse ou un retrait', () => {
+    expect(changedLine([], three.lines)).toBe('c');
+    const plus = cartReducer(three, { type: 'add', product: a });
+    expect(changedLine(three.lines, plus.lines)).toBe('a');
+    expect(changedLine(three.lines, cartReducer(three, { type: 'setQuantity', productId: 'b', quantity: 1 }).lines)).toBeNull();
+    expect(changedLine(three.lines, cartReducer(three, { type: 'remove', productId: 'c' }).lines)).toBeNull();
+    expect(changedLine(three.lines, three.lines)).toBeNull();
   });
 });

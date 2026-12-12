@@ -9,10 +9,10 @@ import { roundingLabel } from '../lib/roundingRule';
 import { formatMad, lineTotals, roundCash, saleTotals, type RoundingRule } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
-import { articleCount, canSendSms, isSpecialCustomer, orderCode, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
+import { articleCount, canSendSms, changedLine, isSpecialCustomer, orderCode, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
-import type { BarcodeRule, Category, Payment, Product } from '../types';
+import type { BarcodeRule, CartLine, Category, Payment, Product } from '../types';
 import { AttachBarcodeModal } from './AttachBarcodeModal';
 import { CashModal } from './CashModal';
 import { ChargesModal } from './ChargesModal';
@@ -76,14 +76,53 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       const hue = categoryHue(p.category_id);
       return [p.id, {
         icon: categoryPictogram(p.category_id ? categoryName.get(p.category_id) : null),
+        image: p.image_url,
         style: hue === null ? undefined : ({ '--hue': hue } as CSSProperties),
       }];
     }));
   }, [products, categories]);
   const setQuantity = (productId: string, q: number) => dispatch({ type: 'setQuantity', productId, quantity: q });
-  // Ligne ouverte (quantité, remise, TVA, stock) : une seule à la fois ; le reste du panier reste sur une ligne.
+  // Ligne ouverte (poids, remise, TVA, stock) : une seule à la fois ; quantité et poubelle restent sur la ligne.
   const [openLine, setOpenLine] = useState<string | null>(null);
   const toggleLine = (productId: string) => setOpenLine((open) => (open === productId ? null : productId));
+
+  // Poubelle et « Tout annuler » sans question : un bandeau « Annuler » de quelques secondes rattrape l'erreur.
+  const [undo, setUndo] = useState<{ text: string; run: () => void; clear?: boolean } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo]);
+  function removeLine(l: CartLine) {
+    const index = cart.lines.indexOf(l);
+    dispatch({ type: 'remove', productId: l.product_id });
+    if (openLine === l.product_id) setOpenLine(null);
+    setUndo({ text: `${l.name} retiré`, run: () => dispatch({ type: 'putBack', line: l, index }) });
+    focusScan();
+  }
+  function clearCart() {
+    const before = cart;
+    dispatch({ type: 'clear' });
+    setOpenLine(null);
+    // Rien n'a été scanné depuis : le panier revient tel quel (client, remises, retrait de commande compris).
+    setUndo({ text: 'Panier vidé', clear: true, run: () => dispatch({ type: 'restore', state: before }) });
+    focusScan();
+  }
+  // Un article scanné après « Tout annuler » : ce n'est plus le même client, le panier vidé ne revient plus.
+  const shownUndo = undo?.clear && cart.lines.length > 0 ? null : undo;
+
+  // Article scanné, touché ou « + » : la liste défile jusqu'à sa ligne et l'éclaire, même tout en bas d'un long panier.
+  const linesRef = useRef<HTMLDivElement>(null);
+  const previousLines = useRef<CartLine[]>(cart.lines);
+  useEffect(() => {
+    const id = changedLine(previousLines.current, cart.lines);
+    previousLines.current = cart.lines;
+    if (!id) return;
+    const row = linesRef.current?.querySelector<HTMLTableRowElement>(`tr[data-line="${CSS.escape(id)}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    for (const td of row.cells) td.animate?.([{ backgroundColor: 'var(--accent-line)' }, { backgroundColor: 'transparent' }], { duration: 900, easing: 'ease-out' });
+  }, [cart.lines]);
   // Après le choix du client ou la fermeture d'une fenêtre, la douchette doit retrouver son champ.
   const focusScan = () => setTimeout(() => scanRef.current?.focus(), 0);
 
@@ -149,7 +188,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           <div className="field">
             <Icon name="barcode" />
             <input id="scan" ref={scanRef} autoFocus autoComplete="off" data-scan="manual" onInput={() => { setScanError(null); setUnknownCode(null); }}
-              onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, performance.now())}
+              onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, e.nativeEvent.timeStamp)}
               placeholder="Scanner ou taper un code, un nom" title="Scanner un code-barres, ou taper un code ou un nom (Ctrl+Maj+S)" aria-label="Scanner ou rechercher un article" />
             <kbd>Ctrl+Maj+S</kbd>
           </div>
@@ -182,6 +221,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         </div>
       )}
 
+      <div className="cart-body">
       {cart.lines.length === 0 && lastSale ? (
         <LastSalePanel last={lastSale} onPrint={onPrintLast} smallest={smallestCoin(rounding.step)} />
       ) : cart.lines.length === 0 ? (
@@ -191,11 +231,18 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           <span>Scannez un article, ou touchez-le dans la liste à droite.</span>
         </div>
       ) : (
-        <div className="lines">
-          {/* Panier compact : une ligne par article (nom, quantité, total) ; quantité, remise, TVA et stock au toucher. */}
+        <div className="lines" ref={linesRef}>
+          {/* Panier rapide : − / + et poubelle sur la ligne ; le détail (poids, remise, TVA, stock) au toucher du nom. */}
           <table>
             <thead>
-              <tr><th>Article</th><th className="num">Qté</th><th className="num">Total</th><th><span className="sr-only">Détail</span></th></tr>
+              <tr>
+                <th>Article</th><th className="num">Qté</th><th className="num">Total</th>
+                <th className="clear-all-cell">
+                  <button type="button" className="clear-all" onClick={clearCart} title="Vider le panier (le client renonce)" aria-label="Tout annuler : vider le panier">
+                    <Icon name="trash" size={16} /><span>Tout</span>
+                  </button>
+                </th>
+              </tr>
             </thead>
             <tbody>
               {cart.lines.map((l) => {
@@ -207,37 +254,58 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                 const needsPin = overLimit?.lines.includes(l.product_id) ?? false;
                 return (
                   <Fragment key={l.product_id}>
-                    <tr className={`line${open ? ' open' : ''}`} onClick={() => toggleLine(l.product_id)}>
+                    <tr className={`line${open ? ' open' : ''}`} data-line={l.product_id} onClick={() => toggleLine(l.product_id)}>
                       <td>
                         <div className="item">
-                          <span className={`item-badge ${look?.style ? '' : 'plain'}`} style={look?.style} aria-hidden="true">
-                            <Icon name={look?.icon ?? 'tag'} size={16} />
+                          <span className={`item-badge ${look?.image ? 'photo' : look?.style ? '' : 'plain'}`} style={look?.image ? undefined : look?.style} aria-hidden="true">
+                            {look?.image ? <img src={look.image} alt="" loading="lazy" /> : <Icon name={look?.icon ?? 'tag'} size={18} />}
                           </span>
                           <div className="item-text">
                             <button type="button" className="item-name" aria-expanded={open} aria-controls={`line-${l.product_id}`}
+                              title="Détail : poids, remise, TVA, stock"
                               onClick={(e) => { e.stopPropagation(); toggleLine(l.product_id); }}>{l.name}</button>
                             <div className="item-meta">
                               {unitPrice(l.unit_price_ttc, unit)}
-                              {l.regular_price && <span className="promo-meta"> · promo, au lieu de {unitPrice(l.regular_price, unit)}</span>}
-                              {l.discount > 0 && <> · remise {formatMad(l.discount)}</>}
-                              {outOfStock && <span className="warn">{stockPin ? ' · hors stock : PIN responsable au paiement' : ' · hors stock'}</span>}
-                              {needsPin && <span className="warn approval-needed"> · PIN responsable</span>}
+                              {l.regular_price && <span className="pill promo" title={`Promotion, au lieu de ${unitPrice(l.regular_price, unit)}`}><Icon name="tag" size={12} />promo</span>}
+                              {l.discount > 0 && <span className="pill" title="Remise sur cette ligne">−{formatMad(l.discount)}</span>}
+                              {outOfStock && <span className="pill bad" title={stockPin ? 'Hors stock : PIN responsable au paiement' : 'Hors stock : vente signalée'}><Icon name="box" size={12} />hors stock</span>}
+                              {needsPin && <span className="pill bad approval-needed" title="Remise au-delà du plafond : PIN responsable au paiement"><Icon name="lock" size={12} />PIN</span>}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="num qty">{formatQuantity(l.quantity, unit)}</td>
+                      <td className="num qty" onClick={(e) => e.stopPropagation()}>
+                        {unit === 'kg' ? (
+                          <button type="button" className="weight-chip" onClick={() => toggleLine(l.product_id)} title="Changer le poids">
+                            <Icon name="weight" size={14} />{formatQuantity(l.quantity, unit)}
+                          </button>
+                        ) : (
+                          <span className="line-stepper">
+                            <button type="button" aria-label={`Un ${l.name} de moins`} disabled={l.quantity <= 1} onClick={() => setQuantity(l.product_id, l.quantity - 1)}><Icon name="minus" size={18} /></button>
+                            <strong>{l.quantity}</strong>
+                            <button type="button" aria-label={`Un ${l.name} de plus`} onClick={() => setQuantity(l.product_id, l.quantity + 1)}><Icon name="plus" size={18} /></button>
+                          </span>
+                        )}
+                      </td>
                       {/* La clé change avec le montant : le total de la ligne clignote à chaque modification. */}
                       <td className="num line-total"><span className="flash" key={t.ttc}>{formatMad(t.ttc)}</span></td>
-                      <td className="chevron" aria-hidden="true"><Icon name="chevron" size={16} /></td>
+                      <td className="trash-cell">
+                        <button type="button" className="line-trash" aria-label={`Retirer ${l.name}`} title="Retirer du panier"
+                          onClick={(e) => { e.stopPropagation(); removeLine(l); }}>
+                          <Icon name="trash" size={20} />
+                        </button>
+                      </td>
                     </tr>
                     {open && (
                       <tr className="line-detail" id={`line-${l.product_id}`}>
                         <td colSpan={4}>
                           <div className="detail">
-                            <div className="detail-field"><span>Quantité</span>
-                              <QuantityField quantity={l.quantity} unit={unit} onChange={(q) => setQuantity(l.product_id, q)} />
-                            </div>
+                            {/* Au poids : le poids se corrige ici (à la pièce, − / + sont déjà sur la ligne). */}
+                            {unit === 'kg' && (
+                              <div className="detail-field"><span>Poids</span>
+                                <QuantityField quantity={l.quantity} unit={unit} onChange={(q) => setQuantity(l.product_id, q)} />
+                              </div>
+                            )}
                             <label className="detail-field"><span>Remise</span>
                               <span className="money">
                                 <input type="number" min={0} step={0.5} value={l.discount / 100} aria-label={`Remise sur ${l.name}, en dirhams`}
@@ -246,16 +314,13 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                               </span>
                             </label>
                             <div className="detail-facts">
+                              {l.regular_price && <span>Promotion : {unitPrice(l.unit_price_ttc, unit)} au lieu de {unitPrice(l.regular_price, unit)}</span>}
                               <span>TVA {l.tva_rate} % : {formatMad(t.tva)} (HT {formatMad(t.ht)})</span>
                               <span className={outOfStock ? 'warn' : ''}>
                                 {outOfStock ? (stockPin ? 'Hors stock, PIN responsable au paiement' : 'Hors stock, vente signalée') : 'Stock'} : {formatQuantity(l.stock, unit)}
                               </span>
                               {needsPin && <span className="warn">Remise au-delà du plafond : PIN responsable au paiement</span>}
                             </div>
-                            <button type="button" className="btn secondary danger-text remove-line" aria-label={`Retirer ${l.name}`}
-                              onClick={() => { dispatch({ type: 'remove', productId: l.product_id }); setOpenLine(null); }}>
-                              <Icon name="trash" size={16} />Retirer
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -267,6 +332,14 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           </table>
         </div>
       )}
+
+        {shownUndo && (
+          <div className="undo-toast" role="status">
+            <Icon name="trash" size={18} /><span>{shownUndo.text}</span>
+            <button type="button" onClick={() => { shownUndo.run(); setUndo(null); focusScan(); }}><Icon name="undo" size={18} />Annuler</button>
+          </div>
+        )}
+      </div>
 
       <div className="summary">
         <div className="adjust">
@@ -353,6 +426,9 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
     </section>
   );
 }
+
+/** Durée du bandeau « Annuler » après la poubelle ou « Tout annuler ». */
+const UNDO_MS = 5000;
 
 // Sous « Aucun article » : donner ce code à un article existant (catalogue Falcon sans codes-barres, mis en avant tant
 // qu'il en reste) ou créer l'article.
