@@ -871,3 +871,11 @@ body.vkb-open .auth-screen { padding-bottom:calc(24px + var(--vkb-h, 0px)); }
 .order-status { padding:4px 10px; border-radius:999px; font-size:13px; font-weight:600; background:#f1f5f9; color:#334155; }
 .order-status.ready { background:#16a34a; color:#fff; }
 .order-status.confirmed { background:#fef3c7; color:#92400e; }
+
+/* Catégories épinglées (0.33) : repère sur la tuile, et sa ligne dans « Mes épingles ». */
+.cat-tile { position:relative; }
+.cat-tile .pin-tag { top:4px; right:4px; width:20px; height:20px; }
+.chip.cat-tile .pin-tag .icon { color:var(--on-accent); }
+.cat-tile.pinning { border-style:dashed; }
+.cat-tile.pinning.pinned { border:2px solid var(--accent); }
+.pin-order.categories li span { display:inline-flex; align-items:center; gap:4px; }

@@ -98,3 +98,23 @@ test('épingles personnelles : doublons et articles inconnus retirés, liste inv
   assert.equal((await cashier.put('/pins', { product_ids: [] })).status, 400);
   assert.equal((await cashier.get('/pins')).status, 400);
 });
+
+// Catégories épinglées (contrat 0.33) : même principe, liste à part, 12 au plus.
+test('catégories épinglées : chacun les siennes, dans son ordre, sans toucher aux articles', async () => {
+  const cats = srv.db.prepare('SELECT id FROM categories ORDER BY id').all().map((r) => r.id);
+  const who = await srv.login('admin');
+  assert.equal((await who.get('/pins?store_id=st_2')).body.category_ids, null);
+  const products = (await who.put('/pins', { store_id: 'st_2', product_ids: [activeIds()[0]] })).body.product_ids;
+
+  const mine = [cats[1], cats[0]];
+  const res = await who.put('/pins', { store_id: 'st_2', category_ids: [...mine, 'cat_inconnue', cats[1]] });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.category_ids, mine, 'ordre gardé, doublon et inconnue retirés');
+  assert.deepEqual(res.body.product_ids, products, 'articles inchangés quand la liste est absente');
+
+  // Les articles changent, les catégories restent ; null : retour à « rien choisi ».
+  const again = await who.put('/pins', { store_id: 'st_2', product_ids: null });
+  assert.equal(again.body.product_ids, null);
+  assert.deepEqual(again.body.category_ids, mine);
+  assert.equal((await who.put('/pins', { store_id: 'st_2', category_ids: Array.from({ length: 13 }, (_, i) => `c${i}`) })).status, 400);
+});

@@ -5,7 +5,7 @@ import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { hasNoBarcode, inSection, NO_BARCODE_SECTION, scannedCode, sortForGrid } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
 import { formatQuantity, unitPrice } from '../lib/units';
-import { movePinId, pinDoneText, pinModeText, shownPinIds, togglePinId, withPersonalPins } from '../state/pins';
+import { categoryPinDoneText, MAX_CATEGORY_PINS, movePinId, orderCategories, pinDoneText, pinModeText, shownPinIds, togglePinId, withPersonalPins } from '../state/pins';
 import { usePersonalPins } from '../state/usePersonalPins';
 import type { Brand, Category, Product } from '../types';
 import { RightMark } from './rights';
@@ -33,12 +33,12 @@ const hueStyle = (categoryId: string | null) => {
   return hue === null ? undefined : ({ '--hue': hue } as CSSProperties);
 };
 
-export function ProductGrid({ products: catalog, categories, brands, onAdd, onNewProduct, onScanCode, storeId, userId, online }: Props) {
+export function ProductGrid({ products: catalog, categories: allCategories, brands, onAdd, onNewProduct, onScanCode, storeId, userId, online }: Props) {
   // null : section par défaut, « Sans code-barres » s'il y en a (on scanne le reste, on touche ceux-là), sinon « Tout ».
   const [chosen, setCategoryId] = useState<string | null>(null);
   const [brandId, setBrandId] = useState('');
   const [query, setQuery] = useState('');
-  const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const categoryById = useMemo(() => new Map(allCategories.map((c) => [c.id, c])), [allCategories]);
   // Droits visibles (0.18) : création d'article, et vente d'un article en rupture (seul, avec PIN, ou non).
   const createRight = useRight('catalog.create');
   // Épingles personnelles (0.32) : chaque caissier choisit et range les siennes, sans droit particulier. Tant qu'il
@@ -59,6 +59,19 @@ export function ProductGrid({ products: catalog, categories, brands, onAdd, onNe
     setPinNote({ text: pinDoneText(p.name, ids.includes(p.id)), bad: false });
   }
   const movePin = (id: string, delta: -1 | 1) => { personal.change(movePinId(pinIds, id, delta)); setPinNote(null); };
+
+  // Catégories épinglées (0.33) : en tête de la rangée de tuiles, dans l'ordre du caissier ; en mode « Mes épingles »,
+  // toucher une catégorie l'épingle ou la détache au lieu de l'ouvrir.
+  const categories = useMemo(() => orderCategories(allCategories, personal.cats), [allCategories, personal.cats]);
+  const catById = categoryById;
+  const catPins = useMemo(() => (personal.cats ?? []).filter((id) => catById.has(id)), [personal.cats, catById]);
+  function toggleCategoryPin(c: Category) {
+    const { ids, error } = togglePinId(catPins, c.id, MAX_CATEGORY_PINS, 'catégories épinglées', 'une');
+    if (error) { setPinNote({ text: error, bad: true }); return; }
+    personal.changeCategories(ids);
+    setPinNote({ text: categoryPinDoneText(c.name, ids.includes(c.id)), bad: false });
+  }
+  const moveCategoryPin = (id: string, delta: -1 | 1) => { personal.changeCategories(movePinId(catPins, id, delta)); setPinNote(null); };
 
   // Responsable : ses épingles deviennent celles du magasin, montrées aux caissiers qui n'ont rien choisi. Toutes
   // détachées puis épinglées dans l'ordre, pour que l'ordre du magasin (date d'épinglage) soit le sien.
@@ -154,6 +167,21 @@ export function ProductGrid({ products: catalog, categories, brands, onAdd, onNe
           <p className={`pin-banner ${pinNote?.bad ? 'bad' : ''}`} role="status">
             <Icon name="pin" size={16} />{pinNote?.text ?? pinModeText(pinIds.length)}
           </p>
+          {catPins.length > 0 && (
+            <ol className="pin-order categories" aria-label="Ordre de mes catégories épinglées">
+              {catPins.map((id, i) => (
+                <li key={id}>
+                  <button type="button" disabled={i === 0} onClick={() => moveCategoryPin(id, -1)}
+                    aria-label={`Avancer la catégorie ${catById.get(id)?.name ?? ''}`} title="Avancer"><Icon name="chevronLeft" size={16} /></button>
+                  <span><Icon name="grid" size={13} />{catById.get(id)?.name}</span>
+                  <button type="button" disabled={i === catPins.length - 1} onClick={() => moveCategoryPin(id, 1)}
+                    aria-label={`Reculer la catégorie ${catById.get(id)?.name ?? ''}`} title="Reculer"><Icon name="chevronRight" size={16} /></button>
+                  <button type="button" onClick={() => toggleCategoryPin(catById.get(id) as Category)}
+                    aria-label={`Détacher la catégorie ${catById.get(id)?.name ?? ''}`} title="Détacher"><Icon name="x" size={16} /></button>
+                </li>
+              ))}
+            </ol>
+          )}
           {pinIds.length > 0 && (
             <ol className="pin-order" aria-label="Ordre de mes épingles">
               {pinIds.map((id, i) => (
@@ -191,8 +219,11 @@ export function ProductGrid({ products: catalog, categories, brands, onAdd, onNe
           <span className="cat-pic"><Icon name="grid" size={28} /></span><span className="cat-name">Tout</span>
         </button>
         {categories.map((c) => (
-          <button key={c.id} type="button" className={`chip cat-tile ${c.image_url ? 'has-photo' : ''} ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
-            aria-pressed={categoryId === c.id} onClick={() => setCategoryId(c.id)} title={c.name}>
+          <button key={c.id} type="button" style={hueStyle(c.id)} title={pinMode ? (catPins.includes(c.id) ? 'Toucher pour détacher' : 'Toucher pour épingler') : c.name}
+            className={`chip cat-tile ${c.image_url ? 'has-photo' : ''} ${categoryId === c.id && !pinMode ? 'active' : ''} ${catPins.includes(c.id) ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
+            aria-pressed={pinMode ? catPins.includes(c.id) : categoryId === c.id}
+            onClick={() => (pinMode ? toggleCategoryPin(c) : setCategoryId(c.id))}>
+            {catPins.includes(c.id) && <span className="pin-tag" title="Catégorie épinglée"><Icon name="pin" size={12} /></span>}
             {/* Photo : fond de toute la tuile, recadrée (cover) ; sans photo : pictogramme en couleur. */}
             {c.image_url ? <img className="cat-cover" src={c.image_url} alt="" loading="lazy" decoding="async" />
               : <span className="cat-pic"><Icon name={categoryPictogram(c.name)} size={28} /></span>}

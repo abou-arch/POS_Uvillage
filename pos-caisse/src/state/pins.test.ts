@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pinnedFirst, sortForGrid } from '../lib/gridSearch';
-import { cleanIds, loadPins, MAX_PINS, movePinId, pinDoneText, pinModeText, savePins, shownPinIds, storePinIds, togglePinId, withPersonalPins } from './pins';
+import { categoryPinDoneText, cleanIds, MAX_CATEGORY_PINS, orderCategories, loadPins, MAX_PINS, movePinId, pinDoneText, pinModeText, savePins, shownPinIds, storePinIds, togglePinId, withPersonalPins } from './pins';
 
 const item = (name: string, sales_30d: number, pinned_at: string | null = null, barcode: string | null = '6111234567890') =>
   ({ name, code: name, barcode, sales_30d, pinned_at, active: true });
@@ -76,13 +76,30 @@ describe('épingles personnelles (0.32)', () => {
 
   it('gardées sur le poste par caissier et par magasin ; stockage abîmé : rien choisi', () => {
     const storage = memory();
-    savePins('u1', 'st_1', { ids: ['a', 'b'], dirty: true }, storage);
-    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: ['a', 'b'], dirty: true });
-    expect(loadPins('u2', 'st_1', storage)).toEqual({ ids: null, dirty: false });
-    expect(loadPins('u1', 'st_2', storage)).toEqual({ ids: null, dirty: false });
+    savePins('u1', 'st_1', { ids: ['a', 'b'], cats: ['c1'], dirty: true }, storage);
+    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: ['a', 'b'], cats: ['c1'], dirty: true });
+    expect(loadPins('u2', 'st_1', storage)).toEqual({ ids: null, cats: null, dirty: false });
+    expect(loadPins('u1', 'st_2', storage)).toEqual({ ids: null, cats: null, dirty: false });
     storage.setItem('pos.pins.u1.st_1', '{abîmé');
-    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: null, dirty: false });
+    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: null, cats: null, dirty: false });
     expect(cleanIds(['a', '', 'a', 3, 'b'])).toEqual(['a', 'b']);
     expect(cleanIds('a')).toBeNull();
+  });
+});
+
+describe('catégories épinglées (0.33)', () => {
+  const cats = [{ id: 'boul', name: 'Boulangerie' }, { id: 'lait', name: 'Crèmerie' }, { id: 'bois', name: 'Boissons' }, { id: 'chips', name: 'Chips' }];
+  it('les épinglées en tête dans l’ordre choisi, les autres ensuite comme avant', () => {
+    expect(orderCategories(cats, ['chips', 'lait']).map((c) => c.id)).toEqual(['chips', 'lait', 'boul', 'bois']);
+    expect(orderCategories(cats, null)).toBe(cats);
+    expect(orderCategories(cats, []).map((c) => c.id)).toEqual(['boul', 'lait', 'bois', 'chips']);
+    expect(orderCategories(cats, ['inconnue', 'bois']).map((c) => c.id)).toEqual(['bois', 'boul', 'lait', 'chips']);
+  });
+  it('12 au plus, avec la bonne phrase ; textes', () => {
+    const full = Array.from({ length: MAX_CATEGORY_PINS }, (_, i) => `c${i}`);
+    expect(togglePinId(full, 'x', MAX_CATEGORY_PINS, 'catégories épinglées', 'une').error).toBe('12 catégories épinglées au plus : détachez-en une d’abord.');
+    expect(togglePinId(Array.from({ length: MAX_PINS }, (_, i) => `p${i}`), 'x').error).toBe('24 articles épinglés au plus : détachez-en un d’abord.');
+    expect(categoryPinDoneText('Boissons', true)).toMatch(/en tête des catégories/);
+    expect(categoryPinDoneText('Boissons', false)).toBe('Catégorie « Boissons » détachée.');
   });
 });

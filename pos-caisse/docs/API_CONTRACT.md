@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.33 (proposé le 12 décembre 2026)** : catégories épinglées par chaque caissier. Ajouts seulement.
+  - §3 : `category_ids` (12 au plus, ou `null` : rien choisi) dans `GET` et `PUT /api/pins`, à côté de `product_ids`.
+    Au `PUT`, chaque liste est facultative : absente, celle enregistrée reste ; `null` revient à « rien choisi ».
+    La caisse montre les catégories épinglées en tête de sa rangée de tuiles, dans l'ordre choisi.
 - **0.32 (proposé le 12 décembre 2026)** : épingles personnelles de chaque caissier. Ajouts seulement.
   - §3 : `GET /api/pins?store_id=st_1` → `{ store_id, product_ids, updated_at }` : articles épinglés par le compte
     connecté, dans son ordre ; `product_ids` `null` tant qu'il n'a rien choisi (la caisse montre alors les épingles du
@@ -359,6 +363,8 @@ retrouve sur l'autre caisse.
 - `PUT` corps `{ "store_id": "st_1", "product_ids": ["p_4", "p_8"] }` : remplace la liste. Réponse : comme `GET`.
   Doublons et articles inconnus ou désactivés retirés sans erreur (liste faite hors ligne). Plus de 24, ou liste
   illisible : `400 INVALID_DATA`. Sans `store_id` : `400 STORE_REQUIRED`. Magasin non autorisé : `403`.
+- Catégories (0.33) : `category_ids`, même règles, 12 au plus ; catégories inconnues retirées. Au `PUT`, chaque liste
+  (`product_ids`, `category_ids`) est facultative : absente, celle enregistrée reste ; `null` revient à « rien choisi ».
 - Les épingles du magasin (`PUT /api/products/{id}/pin`) restent celles montrées aux caissiers qui n'ont rien choisi :
   depuis la caisse, le responsable (`catalog.pin`) les remplace par les siennes (« Proposer à tout le magasin »).
 

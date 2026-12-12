@@ -5,7 +5,7 @@
 // Permission catalog.pin. En ligne seulement.
 //
 // Épingles personnelles (contrat 0.32) : chaque caissier choisit et range SES articles en tête de sa grille, magasin
-// par magasin, sans droit particulier. Tant qu'il n'a rien choisi, sa grille montre les épingles du magasin ci-dessus.
+// par magasin, sans droit particulier ; et ses catégories en tête de la rangée de tuiles (0.33). Tant qu'il n'a rien choisi, sa grille montre les épingles du magasin ci-dessus.
 import { publicProduct, requireStore } from '../core.js';
 import { all, get, nowIso, run, stampNow, tx } from '../db.js';
 import { requireCan } from '../permissions.js';
@@ -14,26 +14,39 @@ import { fail } from '../validate.js';
 /** Articles épinglés au plus par magasin : au-delà, plus rien n'est vraiment « en tête ». */
 export const MAX_PINS = 24;
 
+/** Catégories épinglées au plus par caissier : la rangée de tuiles reste lisible. */
+export const MAX_CATEGORY_PINS = 12;
+
 /**
- * Liste d'épingles personnelles reçue de la caisse : identifiants d'articles dans l'ordre voulu, sans doublon,
- * MAX_PINS au plus ; erreur 400 si elle est illisible. Les articles inconnus ou désactivés sont retirés sans erreur
- * (la liste a pu être faite hors ligne, avant qu'un article soit désactivé).
+ * Liste d'épingles personnelles reçue de la caisse : identifiants dans l'ordre voulu, sans doublon, `max` au plus ;
+ * `null` : rien choisi. Erreur 400 si elle est illisible. Les identifiants inconnus (ou articles désactivés) sont
+ * retirés sans erreur : la liste a pu être faite hors ligne.
  */
-export function cleanPinList(db, ids) {
-  if (!Array.isArray(ids) || ids.length > MAX_PINS || !ids.every((id) => typeof id === 'string' && id !== '' && id.length <= 64)) {
-    fail(400, 'INVALID_DATA', `product_ids : liste de ${MAX_PINS} identifiants d’articles au plus`);
+function cleanList(db, ids, { max, label, known }) {
+  if (ids === null) return null;
+  if (!Array.isArray(ids) || ids.length > max || !ids.every((id) => typeof id === 'string' && id !== '' && id.length <= 64)) {
+    fail(400, 'INVALID_DATA', `${label} : liste de ${max} identifiants au plus, ou null`);
   }
   const unique = [...new Set(ids)];
   if (unique.length === 0) return [];
-  const active = new Set(all(db, `SELECT id FROM products WHERE active = 1 AND id IN (${unique.map(() => '?').join(',')})`, ...unique)
-    .map((r) => r.id));
-  return unique.filter((id) => active.has(id));
+  const found = new Set(all(db, `${known} IN (${unique.map(() => '?').join(',')})`, ...unique).map((r) => r.id));
+  return unique.filter((id) => found.has(id));
 }
 
-/** Épingles personnelles d'un caissier dans un magasin : `product_ids` null s'il n'a encore rien choisi. */
+export const cleanPinList = (db, ids) =>
+  cleanList(db, ids, { max: MAX_PINS, label: 'product_ids', known: 'SELECT id FROM products WHERE active = 1 AND id' });
+export const cleanCategoryPinList = (db, ids) =>
+  cleanList(db, ids, { max: MAX_CATEGORY_PINS, label: 'category_ids', known: 'SELECT id FROM categories WHERE id' });
+
+/** Épingles personnelles d'un caissier dans un magasin : chaque liste null tant qu'il n'a rien choisi. */
 export function userPins(db, userId, storeId) {
-  const row = get(db, 'SELECT product_ids, updated_at FROM user_pins WHERE user_id = ? AND store_id = ?', userId, storeId);
-  return { store_id: storeId, product_ids: row ? JSON.parse(row.product_ids) : null, updated_at: row?.updated_at ?? null };
+  const row = get(db, 'SELECT product_ids, category_ids, updated_at FROM user_pins WHERE user_id = ? AND store_id = ?', userId, storeId);
+  return {
+    store_id: storeId,
+    product_ids: row ? JSON.parse(row.product_ids) : null,
+    category_ids: row?.category_ids ? JSON.parse(row.category_ids) : null,
+    updated_at: row?.updated_at ?? null,
+  };
 }
 
 /** Routes de la caisse : PUT /api/products/{id}/pin { store_id, pinned } ; GET et PUT /api/pins (épingles personnelles). */
@@ -50,10 +63,14 @@ export function pinPosRoutes(r, db) {
     const storeId = String(b.store_id ?? '');
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
-    const ids = cleanPinList(db, b.product_ids);
-    run(db, `INSERT INTO user_pins (user_id, store_id, product_ids, updated_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (user_id, store_id) DO UPDATE SET product_ids = excluded.product_ids, updated_at = excluded.updated_at`,
-    req.user.id, storeId, JSON.stringify(ids), nowIso());
+    // Chaque liste est facultative : absente, celle déjà enregistrée reste (0.33 ajoute category_ids).
+    const current = userPins(db, req.user.id, storeId);
+    const products = 'product_ids' in b ? cleanPinList(db, b.product_ids) : current.product_ids;
+    const categories = 'category_ids' in b ? cleanCategoryPinList(db, b.category_ids) : current.category_ids;
+    run(db, `INSERT INTO user_pins (user_id, store_id, product_ids, category_ids, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, store_id) DO UPDATE SET product_ids = excluded.product_ids, category_ids = excluded.category_ids,
+        updated_at = excluded.updated_at`,
+    req.user.id, storeId, JSON.stringify(products), JSON.stringify(categories), nowIso());
     res.json(userPins(db, req.user.id, storeId));
   });
 
