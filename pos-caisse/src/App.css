@@ -828,3 +828,20 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
   .topbar .held-button { min-width:48px; padding:0 4px; } .top-actions { gap:2px; }
   .topbar .brand { font-size:0; gap:0; } /* le logo seul : « Caisse » est déjà dit par l'écran */
 }
+/* Clavier à l'écran : en bas, sur toute la largeur ; touches de 56 px pour le doigt. Dans une fenêtre, la fenêtre
+   remonte en haut pour que son champ reste visible au-dessus du clavier. */
+.vkb { position:fixed; left:0; right:0; bottom:0; z-index:1000; display:grid; gap:6px; padding:8px max(8px, calc((100vw - 1180px) / 2)) 10px;
+  background:var(--surface-2); border-top:1px solid var(--line); box-shadow:0 -8px 24px rgb(0 0 0 / .12); animation:rise var(--dur-enter) var(--ease);
+  user-select:none; -webkit-user-select:none; touch-action:manipulation; }
+.vkb-row { display:flex; gap:6px; }
+.vkb button { flex:1 1 0; min-width:0; min-height:54px; padding:0 4px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-sm);
+  color:var(--ink); font-size:20px; font-weight:600; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.vkb button:active { background:var(--accent-soft); transform:scale(.97); }
+.vkb .vkb-wide { flex:1.6 1 0; font-size:15px; }
+.vkb .vkb-space { flex:4 1 0; font-size:15px; color:var(--muted); }
+.vkb .vkb-enter { flex:2 1 0; background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.vkb .vkb-layout { font-size:13px; font-weight:700; color:var(--accent); }
+.vkb button.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.modal.vkb-open { margin-top:12px; max-height:calc(100dvh - 380px); overflow:auto; }
+@media (max-height: 800px) { .vkb button { min-height:46px; } .modal.vkb-open { max-height:calc(100dvh - 330px); } }
+body.vkb-open .auth-screen { padding-bottom:calc(24px + var(--vkb-h, 0px)); }

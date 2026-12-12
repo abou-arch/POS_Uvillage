@@ -120,7 +120,7 @@ export function CustomerPicker({ customer, onChange, onDone, canAddSpecial = fal
         <input role="combobox" aria-label="Client : rechercher par nom, matricule ou téléphone" aria-autocomplete="list"
           aria-expanded={open} aria-controls={listId}
           aria-activedescendant={open && options[activeIndex] ? `${listId}-${activeIndex}` : undefined}
-          placeholder="Client de passage" autoComplete="off" value={query}
+          data-vkb-auto placeholder="Client de passage" autoComplete="off" value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
           onFocus={() => setOpen(true)} onKeyDown={onKeyDown} autoFocus
           onBlur={(e) => {
