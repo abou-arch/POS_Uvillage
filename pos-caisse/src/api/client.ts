@@ -1,6 +1,6 @@
 // Client HTTP de la caisse. Seul fichier à modifier pour pointer vers la vraie API (VITE_API_URL).
 import type {
-  Auth, BarcodeLookup, Brand, BreaklineOrder, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, CountedMethod, CreatedProduct, Customer,
+  Auth, BarcodeLookup, Brand, BreaklineOrder, BreaklineOrderSummary, CashMovement, CashSession, CashSessionClosing, CashSessionOpening, Category, CountedMethod, CreatedProduct, Customer,
   CustomerPayment, Product, Reception, ReceptionLineSaved, Refund, Sale, SaleLookup, StoreSettings,
 } from '../types';
 import type { NewProduct } from '../state/newProduct';
@@ -112,6 +112,9 @@ export const api = {
   /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */
   breaklineOrder: (storeId: string, code: string) =>
     request<BreaklineOrder>(`/breakline/orders/${encodeURIComponent(code)}?store_id=${encodeURIComponent(storeId)}`),
+  /** Commandes BreakLine à retirer (contrat 0.30) : la liste du bouton « Commandes », relue à chaque synchro. */
+  breaklineOrders: (storeId: string) =>
+    request<{ at: string | null; orders: BreaklineOrderSummary[] }>(`/breakline/orders?store_id=${encodeURIComponent(storeId)}`),
   /** Réglages du magasin relus à chaque synchro (contrat 0.11) : vente hors stock autorisée ou non. */
   storeSettings: (storeId: string) => request<StoreSettings>(`/stores/${encodeURIComponent(storeId)}/settings`),
   /** Pièces réservées par les précommandes BreakLine pas encore retirées (contrat 0.14). */

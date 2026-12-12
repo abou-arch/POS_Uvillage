@@ -169,6 +169,17 @@ export function posRoutes(db) {
   });
 
   // BreakLine termine la commande (voir reservePickup dans breakline.js).
+  // Commandes à retirer (contrat 0.30) : la liste du bouton « Commandes » de la caisse, relue à chaque synchro.
+  r.get('/breakline/orders', (req, res) => {
+    const storeId = String(req.query.store_id ?? '');
+    if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
+    requireStore(req, storeId);
+    requireCan(db, req, 'breakline.pickup', { storeId, message: 'Retrait des précommandes non autorisé' });
+    const bridge = currentBreakline();
+    if (!bridge?.pendingOrders || bridge.storeId !== storeId) return res.json({ at: null, orders: [] });
+    res.json(bridge.pendingOrders());
+  });
+
   r.get('/breakline/orders/:code', async (req, res) => {
     const storeId = String(req.query.store_id ?? '');
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');

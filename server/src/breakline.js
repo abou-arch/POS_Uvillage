@@ -258,6 +258,32 @@ export function reservePickup(db, sale, { mirror = false } = {}) {
 }
 
 /** Vente déjà enregistrée pour ce retrait (une autre caisse, ou le même client deux fois) : son numéro, sinon null. */
+/** Commandes BreakLine à retirer (contrat 0.30) : lignes reçues nettoyées, valeurs aberrantes écartées, 200 au plus. */
+export function cleanOrders(rows) {
+  const out = [];
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const hhmm = (v) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : null);
+  for (const o of Array.isArray(rows) ? rows : []) {
+    const code = text(o?.code, 10).toUpperCase();
+    if (!ORDER_CODE.test(code) || !['pending', 'confirmed', 'ready'].includes(o?.status)) continue;
+    const total = priceToCents(o?.total);
+    const items = Number(o?.items);
+    const date = typeof o?.slot?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.slot.date) ? o.slot.date : null;
+    out.push({
+      code,
+      status: o.status,
+      customer: text(o?.customer, 120) || 'Client BreakLine',
+      phone: text(o?.phone, 20),
+      slot: date ? { date, start: hhmm(o.slot.start), end: hhmm(o.slot.end) } : null,
+      fulfillment: o?.fulfillment === 'delivery' ? 'delivery' : 'pickup',
+      total: total !== null && total >= 0 && total <= 10_000_000 ? total : null,
+      items: Number.isInteger(items) && items >= 0 && items <= 100_000 ? items : null,
+    });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 export function pickupSale(db, code) {
   return (
     get(
@@ -296,6 +322,7 @@ export function createBreakline({
   let synced = false;
   let lastSyncAt = null;
   let reservationsAt = null;
+  let orders = { at: null, list: [] }; // commandes à retirer (0.30), relues à chaque synchro
   let photosAt = null;
   let photoCursor = null; // date de la photo BreakLine la plus récente déjà lue (?image_since=, contrat 0.16)
   let timer = null;
@@ -727,6 +754,21 @@ export function createBreakline({
     reservationsAt = readAt;
   }
 
+  /**
+   * Commandes à retirer (contrat 0.30) : la liste complète est relue à chaque synchro et remplace la précédente.
+   * BreakLine plus ancien (route absente) : la liste reste vide, avertissement une seule fois.
+   */
+  async function pullOrders() {
+    let data;
+    try {
+      data = await send("/pos/orders/");
+    } catch (e) {
+      warnOnce("orders", `commandes à retirer non lues (${describe(e)}).`);
+      return;
+    }
+    orders = { at: nowIso(), list: cleanOrders(data?.orders) };
+  }
+
   // --- BreakLine → POS : photos des articles ----------------------------------------------------------------------------
 
   /**
@@ -826,6 +868,9 @@ export function createBreakline({
     at: reservationsAt,
     items: all(db, "SELECT product_id, reserved FROM breakline_reserved ORDER BY product_id"),
   });
+
+  /** Commandes à retirer pour la caisse, sans celles déjà encaissées ici (leur retrait part à la synchro suivante). */
+  const pendingOrders = () => ({ at: orders.at, orders: orders.list.filter((o) => !pickupSale(db, o.code)) });
 
   async function push() {
     if (mirror) {
@@ -1191,6 +1236,7 @@ export function createBreakline({
         if (mirror) await pullDrafts();
         await push();
         if (mirror) await pullReservations(); // après l'envoi : BreakLine a déjà vu les dernières ventes
+        if (mirror) await pullOrders();
         if (mirror) await pullPhotos();
         if (!mirror) await pull(); // en miroir, BreakLine ne renvoie rien au catalogue du POS
         report(null);
@@ -1275,7 +1321,7 @@ export function createBreakline({
 
   const bridge = {
     mode: mirror ? "mirror" : "legacy",
-    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, reservations, idle: () => chain,
+    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, reservations, pendingOrders, idle: () => chain,
     photos: () => serial(() => pullPhotos({ force: true })),
   };
   bridge.stop = () => {

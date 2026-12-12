@@ -199,6 +199,18 @@ export interface BreaklineOrder {
   lines: { product: Product; quantity: number; unit_price_ttc: number }[];
 }
 
+/** Commande BreakLine à retirer, dans la liste du bouton « Commandes » (contrat 0.30). */
+export interface BreaklineOrderSummary {
+  code: string;
+  status: 'pending' | 'confirmed' | 'ready';
+  customer: string;
+  phone: string;
+  slot: { date: string; start: string | null; end: string | null } | null;
+  fulfillment: 'pickup' | 'delivery';
+  total: number | null;
+  items: number | null;
+}
+
 /** Retrait en cours dans le panier. */
 export interface CartPickup extends PickupOrderRef {
   customer: string | null;

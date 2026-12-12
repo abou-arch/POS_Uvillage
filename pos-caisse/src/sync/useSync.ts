@@ -8,6 +8,7 @@ import { syncCatalog } from '../db/catalog';
 import { syncStoreSettings } from '../db/storeSettings';
 import { checkDataReset } from '../db/dataReset';
 import { syncReservations } from '../db/reservations';
+import { syncBreaklineOrders } from '../db/breaklineOrders';
 import { db } from '../db/db';
 import { ensureMigrated } from '../db/migrate';
 import { dexieOutbox, isOutboxEntry } from '../db/outbox';
@@ -69,6 +70,8 @@ export function useSync(storeId: string) {
           syncStoreSettings(storeId, settings ?? undefined),
           // Pièces réservées en ligne (contrat 0.14).
           syncReservations(storeId),
+          // Commandes BreakLine à retirer (contrat 0.30) : bouton « Commandes ».
+          syncBreaklineOrders(storeId),
         ]);
         if (catalog.status === 'rejected') throw catalog.reason;
       } catch {

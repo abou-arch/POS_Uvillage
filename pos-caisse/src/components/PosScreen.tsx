@@ -66,6 +66,8 @@ import { StockLossModal } from './StockLossModal';
 import { Splitter } from './Splitter';
 import { ReservedModal } from './ReservedModal';
 import { useReservations } from '../db/reservations';
+import { useBreaklineOrders } from '../db/breaklineOrders';
+import { OrdersModal } from './OrdersModal';
 import { reservedConflict, type ReservedConflict } from '../state/reserved';
 import { ProductGrid } from './ProductGrid';
 import { SessionModal } from './SessionModal';
@@ -103,6 +105,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [cart, dispatch] = useReducer(cartReducer, emptyCart);
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [showHeld, setShowHeld] = useState(false);
+  const [showOrders, setShowOrders] = useState(false);
   const [receiving, setReceiving] = useState(false); // arrivage d'un fournisseur (contrat 0.14)
   // « Recompter » (0.19) : null fermé ; sinon les articles à recompter d'office (vide : au choix du caissier).
   const [counting, setCounting] = useState<Product[] | null>(null);
@@ -188,6 +191,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   }, [canAskRotating, cashSession.id, session.storeId]);
   const customerPayment = useRight('customer.payment');
   const pickupRight = useRight('breakline.pickup');
+  const breaklineOrders = useBreaklineOrders(session.storeId);
   // Fenêtre « Nouvel article » ; barcode : code scanné inconnu, repris dans la fiche.
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [rightDone, setRightDone] = useState<{ text: string; ok: boolean } | null>(null); // droit donné depuis la caisse (0.21)
@@ -642,6 +646,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
+        {pickupRight.visible && (
+          <button className="held-button" onClick={() => setShowOrders(true)} aria-label={`Commandes BreakLine à retirer : ${breaklineOrders.length}`}
+            title="Commandes BreakLine à retirer : toucher la commande du client">
+            <Icon name="box" size={18} /><span className="label">Commandes</span><span className="count" key={breaklineOrders.length}>{breaklineOrders.length}</span>
+          </button>
+        )}
         <button className="held-button" disabled={!receipt} onClick={printLast}
           aria-label={receipt?.printed === false ? 'Imprimer le dernier ticket' : 'Réimprimer le dernier ticket'}
           title={receipt ? `${receipt.printed === false ? 'Imprimer' : 'Réimprimer'} le ticket ${receipt.sale.number}` : 'Aucun ticket à imprimer'}>
@@ -824,6 +834,11 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       {weighing && (
         <WeightModal product={weighing} onClose={closeWeighing}
           onAdd={(quantity) => { cartDispatch({ type: 'add', product: weighing, quantity }); closeWeighing(); }} />
+      )}
+      {showOrders && (
+        <OrdersModal orders={breaklineOrders} online={sync.connection !== 'offline'}
+          onTake={(code) => { setShowOrders(false); void takeOrder(code); }}
+          onClose={() => { setShowOrders(false); document.getElementById('scan')?.focus(); }} />
       )}
       {showHeld && (
         <HeldListModal list={held.list} cartEmpty={cart.lines.length === 0} onResume={resume}

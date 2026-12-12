@@ -5,6 +5,17 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.30 (proposé le 12 décembre 2026)** : liste des commandes BreakLine à retirer. Ajouts seulement.
+  - §3 : `GET /api/breakline/orders?store_id=st_1` (droit `breakline.pickup`) → `{ at, orders: [{ code, status,
+    customer, phone, slot: { date, start, end } | null, fulfillment, total, items }] }` : commandes en attente,
+    confirmées ou prêtes, par créneau, 200 au plus ; `total` en centimes (ou `null`), `items` nombre de pièces.
+    Relue par le serveur à chaque synchro ; sans celles déjà encaissées par le POS. Magasin non relié : `{ at: null,
+    orders: [] }`. La caisse l'affiche derrière son bouton « Commandes » ; toucher une commande la lit par
+    `GET /api/breakline/orders/:code`, comme un code tapé ou scanné.
+  - Échange B2B (0.12) : le serveur la lit sur `GET /api/pos/orders/` de BreakLine → `{ orders: [{ code, status,
+    customer, phone, slot, fulfillment, total: "15.50", items }] }`.
+  - BreakLine affiche au client le code de sa commande en QR code et en code-barres (Code 128) : la douchette le
+    lit dans le champ de scan de la caisse, comme un code tapé.
 - **0.29 (proposé le 12 décembre 2026)** : photo des catégories envoyée à BreakLine. Ajouts seulement.
   - Échange B2B (0.12) : chaque catégorie de `POST /api/pos/mirror/` porte `image_url` (adresse https de la photo,
     ou `null`) ; un changement de photo renvoie la liste des catégories. BreakLine télécharge la photo comme celle

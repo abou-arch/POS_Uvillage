@@ -845,3 +845,20 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .modal.vkb-open { margin-top:12px; max-height:calc(100dvh - 380px); overflow:auto; }
 @media (max-height: 800px) { .vkb button { min-height:46px; } .modal.vkb-open { max-height:calc(100dvh - 330px); } }
 body.vkb-open .auth-screen { padding-bottom:calc(24px + var(--vkb-h, 0px)); }
+.vkb .vkb-shift.once { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.vkb .vkb-shift.lock { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:800; }
+
+/* Commandes BreakLine à retirer : une ligne = un appui. */
+.orders { display:grid; gap:12px; max-height:min(70vh, 640px); overflow:auto; padding:12px 22px 22px; }
+.orders-search { height:48px; font-size:17px; }
+.orders ul { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
+.order-row { display:grid; grid-template-columns:auto 1fr auto auto auto; align-items:center; gap:14px; width:100%; min-height:64px; padding:10px 14px;
+  border:1px solid var(--line); border-radius:var(--r-md); background:var(--surface, #fff); color:inherit; text-align:left; cursor:pointer; font:inherit; }
+.order-row:hover:not(:disabled) { border-color:var(--accent-line); }
+.order-row:disabled { opacity:.6; cursor:not-allowed; }
+.order-row.ready { border-color:#16a34a; background:#f0fdf4; }
+.order-code { font:700 20px/1 ui-monospace, monospace; letter-spacing:.08em; }
+.order-info { display:grid; gap:2px; min-width:0; } .order-info span { font-size:13px; }
+.order-status { padding:4px 10px; border-radius:999px; font-size:13px; font-weight:600; background:#f1f5f9; color:#334155; }
+.order-status.ready { background:#16a34a; color:#fff; }
+.order-status.confirmed { background:#fef3c7; color:#92400e; }
