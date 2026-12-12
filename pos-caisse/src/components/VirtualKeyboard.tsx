@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { VK_DIGITS, vkBackspace, vkInsert, vkLayout, vkNextLayout, wantsKeyboard, type VkLayoutId } from '../lib/vkeyboard';
+import { VK_DIGITS, vkBackspace, vkInsert, vkLayout, vkNextLayout, vkNextShift, vkShiftAfterKey, wantsKeyboard, type VkLayoutId, type VkShift } from '../lib/vkeyboard';
 import { Icon } from './ui';
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -33,13 +33,13 @@ function readLayout(): VkLayoutId {
  */
 export function VirtualKeyboard() {
   const [field, setField] = useState<Field | null>(null);
-  const [shift, setShift] = useState(false);
+  const [shift, setShift] = useState<VkShift>('off');
   const [layoutId, setLayoutId] = useState<VkLayoutId>(readLayout);
   const tap = useRef<{ el: EventTarget | null; at: number }>({ el: null, at: 0 });
   const box = useRef<HTMLDivElement>(null);
   const layout = vkLayout(layoutId);
 
-  const close = useCallback(() => { setField(null); setShift(false); }, []);
+  const close = useCallback(() => { setField(null); setShift((s) => (s === 'once' ? 'off' : s)); }, []); // le verrouillage reste
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
@@ -111,7 +111,7 @@ export function VirtualKeyboard() {
     setNative(field, edit.value);
     try { field.setSelectionRange(edit.caret, edit.caret); } catch { /* champ nombre */ }
     field.focus({ preventScroll: true }); // au cas où une touche aurait pris le focus
-    if (shift) setShift(false);
+    setShift(vkShiftAfterKey);
   };
   const back = () => {
     if (!field.isConnected) return close();
@@ -135,7 +135,7 @@ export function VirtualKeyboard() {
     setLayoutId(next);
     try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* stockage indisponible : le choix vaut pour la session */ }
   };
-  const key = (k: string) => (shift && !layout.rtl ? k.toLocaleUpperCase('fr') : k);
+  const key = (k: string) => (shift !== 'off' && !layout.rtl ? k.toLocaleUpperCase('fr') : k);
   // Les touches ne prennent jamais le focus : le champ garde son curseur.
   const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
 
@@ -148,7 +148,10 @@ export function VirtualKeyboard() {
       {layout.rows.map((row, i) => (
         <div className="vkb-row" key={i} dir={layout.rtl ? 'rtl' : undefined}>
           {i === layout.rows.length - 1 && !layout.rtl && (
-            <button type="button" tabIndex={-1} className={`vkb-wide ${shift ? 'on' : ''}`} onClick={() => setShift((v) => !v)} aria-pressed={shift}>Maj</button>
+            <button type="button" tabIndex={-1} className={`vkb-wide vkb-shift ${shift}`} onClick={() => setShift(vkNextShift)} aria-pressed={shift !== 'off'}
+              aria-label={shift === 'lock' ? 'Majuscules verrouillées : toucher pour les couper' : shift === 'once' ? 'Une majuscule : toucher encore pour verrouiller' : 'Majuscule'}>
+              {shift === 'lock' ? '⇪ MAJ' : 'Maj'}
+            </button>
           )}
           {row.map((k) => <button key={k} type="button" tabIndex={-1} onClick={() => type(key(k))}>{key(k)}</button>)}
         </div>

@@ -42,6 +42,12 @@ export function vkNextLayout(id: VkLayoutId): VkLayoutId {
   return VK_LAYOUTS[(i + 1) % VK_LAYOUTS.length].id;
 }
 
+/** Touche Maj, comme sur un téléphone : un toucher = une majuscule, un deuxième = verrouillées, un troisième = coupées. */
+export type VkShift = 'off' | 'once' | 'lock';
+export const vkNextShift = (s: VkShift): VkShift => (s === 'off' ? 'once' : s === 'once' ? 'lock' : 'off');
+/** Après une lettre tapée : la majuscule unique retombe, le verrouillage reste. */
+export const vkShiftAfterKey = (s: VkShift): VkShift => (s === 'once' ? 'off' : s);
+
 export interface Edit { value: string; caret: number }
 
 /** Bornes de la sélection ; sans sélection lisible (champ nombre), la fin du texte. */

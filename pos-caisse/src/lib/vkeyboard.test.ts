@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vkBackspace, vkInsert, vkLayout, vkNextLayout, wantsKeyboard } from './vkeyboard';
+import { vkBackspace, vkInsert, vkLayout, vkNextLayout, vkNextShift, vkShiftAfterKey, wantsKeyboard } from './vkeyboard';
 
 describe('clavier à l’écran', () => {
   it('tape au curseur, remplace la sélection, respecte la longueur maximale', () => {
@@ -37,5 +37,14 @@ describe('clavier à l’écran', () => {
     expect(vkLayout('azerty').rows[0].slice(0, 6).join('')).toBe('azerty');
     expect(vkNextLayout('azerty')).toBe('qwerty');
     expect(vkNextLayout('arabe')).toBe('azerty');
+  });
+
+  it('Maj : une majuscule, puis verrouillage, puis coupé ; le verrouillage reste après une lettre', () => {
+    expect(vkNextShift('off')).toBe('once');
+    expect(vkNextShift('once')).toBe('lock');
+    expect(vkNextShift('lock')).toBe('off');
+    expect(vkShiftAfterKey('once')).toBe('off');
+    expect(vkShiftAfterKey('lock')).toBe('lock');
+    expect(vkShiftAfterKey('off')).toBe('off');
   });
 });
