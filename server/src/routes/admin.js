@@ -27,6 +27,7 @@ import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
 import { adminAccountRoutes } from './accounts.js';
 import { permissionRoutes } from './permissions.js';
+import { verificationSummary } from '../stockVerification.js';
 import { permissionRequestAdminRoutes } from './permissionRequests.js';
 import { allows, can as canDo, flagForReview, isAllowed, permissionOf, permissionsOf, requireCan, requirePermission } from '../permissions.js';
 
@@ -39,7 +40,7 @@ const ADMIN_ONLY = 'Réservé à l’administrateur';
 /** Parties du back-office et la permission qui les ouvre (en plus de backoffice.access). */
 const SECTIONS = [
   ['backoffice.reports', ['/dashboard', '/reports']],
-  ['backoffice.stock', ['/stock-moves', '/receptions', '/out-of-stock']],
+  ['backoffice.stock', ['/stock-moves', '/receptions', '/out-of-stock', '/stock-verification']],
   ['stock.inventory', ['/inventories']],
   ['backoffice.sales', ['/sales', '/refunds', '/cash-sessions']],
   ['backoffice.customers', ['/customers']],
@@ -819,6 +820,12 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
 
   // Ventes hors stock à régulariser (contrat 0.11). status=open (défaut) : toutes celles qui restent, sans
   // limite de date ; resolved ou all : sur la période demandée.
+  // Stock provisoire : où en est le comptage des articles, magasin par magasin (stockVerification.js).
+  r.get('/stock-verification', (req, res) => {
+    const stores = storesOf(req).map((id) => get(db, 'SELECT id, name FROM stores WHERE id = ?', id)).filter(Boolean);
+    res.json({ stores: stores.map((st) => ({ store_id: st.id, store_name: st.name, ...verificationSummary(db, st.id) })) });
+  });
+
   r.get('/out-of-stock', (req, res) => {
     const storeIds = storesOf(req);
     const status = String(req.query.status ?? 'open');

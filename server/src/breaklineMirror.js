@@ -10,12 +10,15 @@
 import { createHash } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, run } from "./db.js";
+import { VERIFIED_SQL } from "./stockVerification.js";
 
 export const MIRROR_BATCH = 200;
 export const CATEGORIES_RESEND_MS = 3600 * 1000;
 // Entre dans l'empreinte des catégories : la changer (nouveau champ envoyé) les fait repartir dès la mise en service,
 // sans attendre le renvoi quotidien.
 export const CATEGORIES_FORMAT = '0.29d';
+// Champs envoyés pour chaque article : le changer fait repartir tous les articles une fois (stock_verified, 0.31).
+export const PRODUCTS_FORMAT = '0.31';
 
 const DIRTY = (kind, id) =>
   `INSERT INTO breakline_mirror_dirty (kind, id, seq)
@@ -37,16 +40,33 @@ export function ensureMirrorSchema(db) {
     DROP TRIGGER IF EXISTS bl_mirror_product_upd;
     DROP TRIGGER IF EXISTS bl_mirror_stock_ins;
     DROP TRIGGER IF EXISTS bl_mirror_stock_upd;
+    DROP TRIGGER IF EXISTS bl_mirror_count_ins;
+    DROP TRIGGER IF EXISTS bl_mirror_inventory_validated;
     DROP TRIGGER IF EXISTS bl_mirror_customer_ins;
     DROP TRIGGER IF EXISTS bl_mirror_customer_upd;
     CREATE TRIGGER bl_mirror_product_ins AFTER INSERT ON products BEGIN ${DIRTY("p", "NEW.id")} END;
     CREATE TRIGGER bl_mirror_product_upd AFTER UPDATE ON products BEGIN ${DIRTY("p", "NEW.id")} END;
     CREATE TRIGGER bl_mirror_stock_ins AFTER INSERT ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
     CREATE TRIGGER bl_mirror_stock_upd AFTER UPDATE ON stock BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    -- Article compté (stock provisoire vérifié) : renvoyé, même si le comptage n'a rien changé au stock.
+    CREATE TRIGGER bl_mirror_count_ins AFTER INSERT ON stock_counts BEGIN ${DIRTY("p", "NEW.product_id")} END;
+    CREATE TRIGGER bl_mirror_inventory_validated AFTER UPDATE OF status ON inventories WHEN NEW.status = 'validated' BEGIN
+      INSERT INTO breakline_mirror_dirty (kind, id, seq)
+        SELECT 'p', ic.product_id, (SELECT COALESCE(MAX(seq), 0) FROM breakline_mirror_dirty) + ROW_NUMBER() OVER (ORDER BY ic.product_id)
+        FROM inventory_counts ic WHERE ic.inventory_id = NEW.id
+        ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq;
+    END;
     CREATE TRIGGER bl_mirror_customer_ins AFTER INSERT ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
     CREATE TRIGGER bl_mirror_customer_upd AFTER UPDATE ON customers BEGIN ${DIRTY("c", "NEW.id")} END;
   `);
   if (fresh) resetMirror(db); // première fois (ou passage depuis l'ancien curseur par date) : tout repart une fois
+  else if (readState(db, "products_format", null) !== PRODUCTS_FORMAT) {
+    // Nouveau champ par article : tous les articles repartent une fois (les clients et l'état restent).
+    run(db, `INSERT INTO breakline_mirror_dirty (kind, id, seq)
+      SELECT 'p', id, (SELECT COALESCE(MAX(seq), 0) FROM breakline_mirror_dirty) + ROW_NUMBER() OVER (ORDER BY id) FROM products
+      WHERE true ON CONFLICT (kind, id) DO UPDATE SET seq = excluded.seq`);
+  }
+  writeState(db, "products_format", PRODUCTS_FORMAT);
 }
 
 const readState = (db, key, fallback) => {
@@ -78,6 +98,8 @@ function productRow(r) {
     stock: stockUnits(r.stock, r.unit),
     active: r.active === 1,
     stock_tracked: r.stock_tracked !== 0,
+    // Compté au moins une fois dans ce magasin (0.31) : sinon stock estimé, BreakLine limite la quantité par commande.
+    stock_verified: r.stock_verified === 1,
     image_url: https(r.image_url),
     image_updated_at: r.image_updated_at ?? null, // contrat 0.16 : la photo la plus récente gagne
     // Contrat 0.17 : promotion et sa date ; la plus récente gagne. Sans date : jamais posée au POS, BreakLine garde la sienne.
@@ -101,8 +123,8 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH, now = Date.now())
   const dirtyProducts = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'p' ORDER BY seq LIMIT ?", limit);
   const dirtyCustomers = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'c' ORDER BY seq LIMIT ?", limit);
   const products = dirtyProducts
-    .map((d) => get(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock FROM products p
-      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, d.id))
+    .map((d) => get(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock, ${VERIFIED_SQL} AS stock_verified FROM products p
+      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, storeId, storeId, d.id))
     .filter(Boolean); // article supprimé depuis : rien à envoyer
   const customers = dirtyCustomers
     .map((d) => get(db, "SELECT id, name, phone, discount_percent FROM customers WHERE id = ?", d.id))
