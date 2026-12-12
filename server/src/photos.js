@@ -59,6 +59,30 @@ export function savePhoto(db, { dir, publicUrl }, product, buf) {
   return { status: 'saved', image_url: url };
 }
 
+/**
+ * Photo d'une catégorie (contrat 0.27), montrée en grande tuile à la caisse. Même rangement que celle d'un article.
+ * Renvoie { status: 'saved' | 'unchanged', image_url }.
+ */
+export function saveCategoryPhoto(db, { dir, publicUrl }, category, buf) {
+  const type = photoType(buf);
+  if (!type) throw Object.assign(new Error('Ce fichier n’est pas une photo JPEG, PNG ou WEBP'), { code: 'NOT_AN_IMAGE' });
+  if (buf.length > MAX_PHOTO_BYTES) throw Object.assign(new Error('Photo trop lourde (3 Mo au plus)'), { code: 'TOO_LARGE' });
+  const file = `${category.id}-${createHash('sha256').update(buf).digest('hex').slice(0, 12)}.${type}`;
+  const url = `${publicUrl.replace(/\/$/, '')}/photos/${file}`;
+  if (category.image_url === url && existsSync(join(dir, file))) return { status: 'unchanged', image_url: url };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, file), buf);
+  run(db, 'UPDATE categories SET image_url = ? WHERE id = ?', url, category.id);
+  removeOwn(dir, category.image_url, file);
+  return { status: 'saved', image_url: url };
+}
+
+/** Retire la photo d'une catégorie (et son fichier s'il est gardé par le POS). */
+export function removeCategoryPhoto(db, { dir }, category) {
+  run(db, 'UPDATE categories SET image_url = NULL WHERE id = ?', category.id);
+  removeOwn(dir, category.image_url, null);
+}
+
 /** Retire la photo d'un article (et son fichier s'il est gardé par le POS). */
 export function removePhoto(db, { dir }, product) {
   run(db, 'UPDATE products SET image_url = NULL, image_updated_at = NULL, updated_at = ? WHERE id = ?', stampNow(), product.id);

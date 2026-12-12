@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.27 (proposé le 12 décembre 2026)** : photo des catégories (caisse en images). Ajouts seulement.
+  - §3 : `image_url` (ou `null`) dans chaque catégorie de `GET /api/categories` : grande tuile de la caisse ; `null` :
+    pictogramme deviné du nom. Réglée au back-office : `PUT /api/admin/categories/{id}/photo` (corps = la photo JPEG,
+    PNG ou WEBP, 3 Mo au plus, permission `catalog.photo`) et `DELETE` de la même route.
 - **0.26 (proposé le 12 décembre 2026)** : arrondi des espèces à la plus petite pièce (½ DH). Ajouts seulement.
   - §3 : `rounding` dans `GET /api/stores/{id}/settings` : `{ "step": 50, "tie": "customer" }`. Réglé par l'administrateur
     (`PUT /api/admin/stores/{id}/rounding`, `step` parmi 0, 10, 50, 100 ; `tie` : `customer` ou `store`).

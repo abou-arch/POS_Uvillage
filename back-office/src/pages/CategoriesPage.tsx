@@ -1,15 +1,16 @@
-// Catégories (nom FR + AR) et marques du catalogue.
-import { useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+// Catégories (nom FR + AR, photo montrée en grande tuile à la caisse) et marques du catalogue.
+import { useRef, useState, type FormEvent } from 'react'
+import { api, ApiError, putCategoryPhoto } from '../api/client'
 import type { Category } from '../api/types'
 import { Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel } from '../components/ui'
 import { useApp, useLoad } from '../lib/hooks'
 import { plural } from '../lib/format'
+import { shrinkPhoto } from '../lib/photos'
 
 export function CategoriesPage() {
   return (
     <>
-      <PageHeader title="Catégories et marques" subtitle="Les caisses classent les articles par catégorie." />
+      <PageHeader title="Catégories et marques" subtitle="Les caisses classent les articles par catégorie. Une photo par catégorie aide les caissiers qui ne lisent pas : elle s’affiche en grande tuile à la caisse." />
       <div className="grid">
         <Kind path="categories" title="Catégories" withAr />
         <Kind path="brands" title="Marques" />
@@ -40,7 +41,8 @@ function Kind({ path, title, withAr }: { path: 'categories' | 'brands'; title: s
         <ul className="list">
           {data.map((c) => (
             <li key={c.id}>
-              <span className="grow">{c.name}{c.name_ar && <span className="muted" dir="rtl"> · {c.name_ar}</span>}
+              {withAr && <CategoryPhoto c={c} onChanged={reload} />}
+              <span className="grow">{c.name}{c.name_ar && <span className="muted"> · <bdi dir="rtl">{c.name_ar}</bdi></span>}
                 <span className="sub muted small"> · {plural(c.product_count, 'article')}</span></span>
               <Button small variant="ghost" icon="edit" title="Modifier" onClick={() => setEditing(c)} />
               <Button small variant="ghost" icon="merge" title="Fusionner avec une autre (doublon)" disabled={data.length < 2} onClick={() => setMerging(c)} />
@@ -55,6 +57,38 @@ function Kind({ path, title, withAr }: { path: 'categories' | 'brands'; title: s
       {merging && data && <MergeForm path={path} item={merging} others={data.filter((x) => x.id !== merging.id)} onClose={() => setMerging(null)}
         onDone={() => { setMerging(null); reload() }} />}
     </Panel>
+  )
+}
+
+/** Photo d'une catégorie (contrat 0.27) : touchée pour en choisir une ; la croix la retire. */
+function CategoryPhoto({ c, onChanged }: { c: Category; onChanged: () => void }) {
+  const { notify } = useApp()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  async function run(action: () => Promise<unknown>, done: string) {
+    setBusy(true)
+    try {
+      await action()
+      notify(done)
+      onChanged()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Photo refusée.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <span className="category-photo">
+      <button type="button" className="category-photo-pick" disabled={busy} onClick={() => input.current?.click()}
+        title={c.image_url ? 'Changer la photo' : 'Ajouter une photo (grande tuile de la caisse)'} aria-label={`Photo de ${c.name}`}>
+        {c.image_url ? <img src={c.image_url} alt="" /> : <Icon name="image" />}
+      </button>
+      {c.image_url && <Button small variant="ghost" icon="x" title="Retirer la photo" disabled={busy}
+        onClick={() => void run(() => api.del(`/admin/categories/${encodeURIComponent(c.id)}/photo`), `${c.name} : photo retirée.`)} />}
+      <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''
+          if (f) void run(async () => putCategoryPhoto(c.id, await shrinkPhoto(f)), `${c.name} : photo enregistrée, les caisses la reçoivent à leur synchronisation.`) }} />
+    </span>
   )
 }
 

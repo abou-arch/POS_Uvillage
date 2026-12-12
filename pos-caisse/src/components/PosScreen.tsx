@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'rea
 import { storeInfo, TIME_ZONE } from '../config/store';
 import { autoPrintsDocuments, autoPrintsSale, cleanPrinting } from '../lib/printing';
 import { cleanRounding } from '../lib/roundingRule';
+import { play, setSoundOn, soundOn } from '../lib/sound';
 import { useApprovers } from '../db/approvers';
 import { useBarcodeRules } from '../db/barcodeRules';
 import { useRights, useStoreSettings } from '../db/storeSettings';
@@ -152,6 +153,19 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const storeSettings = useStoreSettings(session.storeId);
   const printing = cleanPrinting(storeSettings?.printing);
   const rounding = cleanRounding(storeSettings?.rounding); // arrondi des espèces (0.26)
+
+  // Sons (interface pour qui ne lit pas) : bip quand le panier grandit, son grave à chaque message d'erreur,
+  // trois notes quand la vente est encaissée. Bouton haut-parleur pour les couper sur ce poste.
+  const [sound, setSound] = useState(soundOn);
+  const toggleSound = () => { setSoundOn(!sound); setSound(!sound); };
+  const cartSize = cart.lines.reduce((n, l) => n + l.quantity, 0);
+  const previousSize = useRef(cartSize);
+  useEffect(() => {
+    if (cartSize > previousSize.current) play('add');
+    previousSize.current = cartSize;
+  }, [cartSize]);
+  useEffect(() => { if (error) play('error'); }, [error]);
+  useEffect(() => { if (lastSale) play('done'); }, [lastSale]);
   // Données de fuseau du navigateur dépassées : heures des tickets décalées (lib/clock.ts).
   const clockWrong = useClockCheck(TIME_ZONE);
   // Permis à tous si le magasin l'autorise, sinon à qui a la permission sale.out_of_stock (0.18) : seul, ou avec le PIN
@@ -653,6 +667,10 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
         )}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Liste d’attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
+        </button>
+        <button className="held-button" onClick={toggleSound} aria-pressed={sound}
+          aria-label={sound ? 'Couper les sons de la caisse' : 'Remettre les sons de la caisse'} title={sound ? 'Sons activés' : 'Sons coupés'}>
+          <Icon name={sound ? 'sound' : 'soundOff'} size={18} />
         </button>
         <button className="held-button" disabled={!receipt} onClick={printLast}
           aria-label={receipt?.printed === false ? 'Imprimer le dernier ticket' : 'Réimprimer le dernier ticket'}

@@ -112,18 +112,26 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <Icon name="pin" size={16} />{pinNote?.text ?? pinModeText(pins)}
         </p>
       )}
-      <div className="chips" role="group" aria-label="Catégories">
-        <button type="button" className={`chip no-barcode ${categoryId === NO_BARCODE_SECTION ? 'active' : ''}`}
+      {/* Grandes tuiles (interface en images) : la photo de la catégorie, sinon son pictogramme en couleur ; le nom
+          en dessous pour qui sait lire. Une seule rangée qui défile au doigt. */}
+      <div className="chips cat-tiles" role="group" aria-label="Catégories">
+        <button type="button" className={`chip cat-tile no-barcode ${categoryId === NO_BARCODE_SECTION ? 'active' : ''}`}
           aria-pressed={categoryId === NO_BARCODE_SECTION} onClick={() => setCategoryId(NO_BARCODE_SECTION)}
           title="Articles sans code-barres : ils ne se scannent pas, on les touche ici">
-          <Icon name="barcode" size={15} />Sans code-barres<span className="chip-count">{noBarcodeCount}</span>
+          <span className="cat-pic"><Icon name="barcode" size={28} /></span>
+          <span className="cat-name">Sans code-barres</span><span className="chip-count">{noBarcodeCount}</span>
         </button>
-        <button type="button" className={`chip ${categoryId === '' ? 'active' : ''}`}
-          aria-pressed={categoryId === ''} onClick={() => setCategoryId('')}><Icon name="grid" size={15} />Tout</button>
+        <button type="button" className={`chip cat-tile ${categoryId === '' ? 'active' : ''}`}
+          aria-pressed={categoryId === ''} onClick={() => setCategoryId('')}>
+          <span className="cat-pic"><Icon name="grid" size={28} /></span><span className="cat-name">Tout</span>
+        </button>
         {categories.map((c) => (
-          <button key={c.id} type="button" className={`chip ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
-            aria-pressed={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
-            <Icon name={categoryPictogram(c.name)} size={15} />{c.name}
+          <button key={c.id} type="button" className={`chip cat-tile ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
+            aria-pressed={categoryId === c.id} onClick={() => setCategoryId(c.id)} title={c.name}>
+            <span className="cat-pic">
+              {c.image_url ? <img src={c.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(c.name)} size={28} />}
+            </span>
+            <span className="cat-name">{c.name}</span>
           </button>
         ))}
       </div>

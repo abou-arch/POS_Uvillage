@@ -242,6 +242,9 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .action.cash { background:var(--ok); } .action.cash:hover:not(:disabled) { background:var(--ok-strong); } .action.cash:active:not(:disabled) { background:var(--ok-strong); border-color:var(--ink); }
 .action.exact { background:var(--ok-soft); border-color:var(--ok-line); color:var(--ok-strong); } .action.exact:hover:not(:disabled) { background:var(--ok-line); }
 .action:disabled { opacity:.45; }
+/* Écran tactile, interface en images : encaisser se fait d'un grand geste, l'icône d'abord. */
+.action.cash, .action.exact { min-height:76px; } .action.cash strong, .action.exact strong { font-size:clamp(16px, 1.3vw, 19px); }
+.action.hold, .action.multiple, .action.qr { min-height:60px; }
 
 /* Grille d'articles */
 .toolbar { display:flex; flex-wrap:wrap; gap:8px; }
@@ -270,6 +273,15 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 .chip.no-barcode.active { color:var(--on-accent); }
 .chip-count { min-width:22px; padding:1px 7px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font-size:12px; font-weight:600; text-align:center; }
 .chip.active .chip-count { background:rgba(255,255,255,.22); color:var(--on-accent); }
+/* Catégories en grandes tuiles (interface en images) : photo ou pictogramme en couleur, nom en dessous. */
+.chips.cat-tiles { flex-wrap:nowrap; max-height:none; overflow-x:auto; overflow-y:hidden; gap:8px; padding-bottom:4px; scroll-snap-type:x proximity; scrollbar-width:thin; }
+.chip.cat-tile { position:relative; flex:none; flex-direction:column; justify-content:flex-start; gap:4px; width:96px; height:auto; min-height:92px; padding:8px 6px 6px; border-radius:var(--r-md); white-space:normal; scroll-snap-align:start; }
+.cat-pic { display:grid; place-items:center; width:48px; height:48px; overflow:hidden; border-radius:12px; background:hsl(var(--hue, 210) 60% 94%); }
+.cat-pic img { width:100%; height:100%; object-fit:cover; }
+.chip.cat-tile .icon { color:hsl(var(--hue, 210) 55% 38%); }
+.chip.cat-tile.active .cat-pic { background:rgba(255,255,255,.2); }
+.cat-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; max-width:100%; font-size:12px; font-weight:600; line-height:1.2; text-align:center; overflow-wrap:anywhere; }
+.chip.cat-tile .chip-count { position:absolute; top:4px; right:4px; }
 .grid { flex:1; min-height:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); grid-auto-rows:max-content; align-content:start; gap:10px; padding:4px; overflow:auto; }
 .tile { position:relative; overflow:hidden; display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--surface-2); border:1px solid transparent; border-radius:var(--r-md); text-align:left; transition:border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .tile:hover { border-color:var(--accent); background:var(--surface); }
@@ -702,3 +714,16 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .modal.reception > :not(header):not(form) { margin-left:22px; margin-right:22px; }
 .modal.reception > p.muted:first-of-type { margin-top:12px; }
 .count-form { padding-top:8px !important; padding-bottom:0 !important; }
+
+/* Billets et pièces dessinés : rendu de monnaie et billets à toucher (interface en images). */
+.money-piece { flex:none; display:block; filter:drop-shadow(0 1px 1px rgb(0 0 0 / .18)); }
+.change-pieces { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px 14px; margin:4px 0 0; padding:0; list-style:none; }
+.change-pieces li { display:flex; align-items:center; gap:4px; }
+.change-pieces .count { font-size:22px; font-weight:800; color:var(--ink); font-variant-numeric:tabular-nums; }
+.change-pieces .rest { color:var(--muted); font-weight:600; }
+.bills.pictures { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+.bills.pictures .money-piece { max-width:100%; height:auto; }
+.bills.pictures button { display:grid; place-items:center; gap:2px; height:auto; min-height:76px; padding:6px 4px; }
+.bills.pictures button small { font-size:12px; font-weight:700; color:var(--muted); }
+.bills.pictures .wide, .bills.pictures .clear { min-height:56px; font-size:16px; }
+.bills.pictures .wide { grid-column:span 4; display:flex; justify-content:center; gap:8px; }

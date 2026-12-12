@@ -70,3 +70,29 @@ test('reconnaissance du fichier et du format', () => {
   assert.equal(photoType(Buffer.from('RIFF0000WEBPVP8 ', 'latin1')), 'webp');
   assert.equal(photoType(Buffer.from('GIF89a')), null);
 });
+
+test('photo d’une catégorie (0.27) : enregistrée, envoyée aux caisses, remplacée puis retirée', async () => {
+  const cat = srv.db.prepare('SELECT id FROM categories ORDER BY id LIMIT 1').get().id;
+  const putCat = (body, token = manager.token) => fetch(`${srv.base}/admin/categories/${cat}/photo`, {
+    method: 'PUT', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${token}` }, body,
+  });
+  const first = await putCat(jpeg(11));
+  assert.equal(first.status, 200);
+  const url = (await first.json()).image_url;
+  assert.match(url, OWN_PHOTO);
+  const cashier = await srv.login('caissier');
+  assert.equal((await cashier.get('/categories')).body.find((c) => c.id === cat).image_url, url);
+  assert.equal((await (await fetch(url)).arrayBuffer()).byteLength, jpeg(11).length);
+  const second = (await (await putCat(jpeg(12))).json()).image_url;
+  assert.notEqual(second, url);
+  assert.equal(existsSync(join(srv.photos.dir, url.split('/').pop())), false); // l'ancienne photo est effacée
+  assert.equal(existsSync(join(srv.photos.dir, second.split('/').pop())), true);
+  assert.equal((await putCat(jpeg(13), cashier.token)).status, 403);
+  assert.equal((await putCat(Buffer.from('<html>'))).status, 422);
+  const removed = await fetch(`${srv.base}/admin/categories/${cat}/photo`, { method: 'DELETE', headers: { Authorization: `Bearer ${manager.token}` } });
+  assert.equal(removed.status, 204);
+  assert.equal(get(srv.db, 'SELECT image_url FROM categories WHERE id = ?', cat).image_url, null);
+  assert.equal((await fetch(`${srv.base}/admin/categories/cat_inconnue/photo`, {
+    method: 'PUT', headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${manager.token}` }, body: jpeg(1),
+  })).status, 404);
+});

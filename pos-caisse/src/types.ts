@@ -62,7 +62,8 @@ export type Unit = 'unit' | 'kg';
  */
 export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer_digits: number; decimal_digits: number }
 
-export interface Category { id: string; name: string; name_ar: string | null }
+/** image_url (0.27) : photo de la catégorie, grande tuile de la caisse ; absente : pictogramme deviné du nom. */
+export interface Category { id: string; name: string; name_ar: string | null; image_url?: string | null }
 export interface Brand { id: string; name: string }
 
 /** Fiche proposée pour un code inconnu (Open Food Facts, via BreakLine) : tout est facultatif sauf le nom. */

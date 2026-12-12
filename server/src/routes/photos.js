@@ -9,11 +9,11 @@ import express, { Router } from 'express';
 import { get } from '../db.js';
 import { fail } from '../validate.js';
 import { requirePermission } from '../permissions.js';
-import { findProduct, MAX_PHOTO_BYTES, removePhoto, savePhoto } from '../photos.js';
+import { findProduct, MAX_PHOTO_BYTES, removeCategoryPhoto, removePhoto, saveCategoryPhoto, savePhoto } from '../photos.js';
 
 export function photoRoutes(db, photos) {
   const r = Router();
-  r.use(['/photos', '/products/:id/photo'], requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }),
+  r.use(['/photos', '/products/:id/photo', '/categories/:id/photo'], requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }),
     requirePermission(db, 'catalog.photo', { message: 'Photos des articles non autorisées' }));
 
   const raw = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: MAX_PHOTO_BYTES });
@@ -30,6 +30,26 @@ export function photoRoutes(db, photos) {
       if (e.code === 'NOT_AN_IMAGE' || e.code === 'TOO_LARGE') fail(422, e.code, e.message);
       throw e;
     }
+  });
+
+  // Photo d'une catégorie (contrat 0.27) : grande tuile de la caisse, pour qui ne lit pas.
+  r.put('/categories/:id/photo', raw, (req, res) => {
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) fail(400, 'INVALID_DATA', 'Photo absente (image/jpeg, image/png ou image/webp)');
+    const category = get(db, 'SELECT id, name, image_url FROM categories WHERE id = ?', req.params.id);
+    if (!category) fail(404, 'NOT_FOUND', 'Catégorie introuvable');
+    try {
+      res.json({ category_id: category.id, name: category.name, ...saveCategoryPhoto(db, photos, category, req.body) });
+    } catch (e) {
+      if (e.code === 'NOT_AN_IMAGE' || e.code === 'TOO_LARGE') fail(422, e.code, e.message);
+      throw e;
+    }
+  });
+
+  r.delete('/categories/:id/photo', (req, res) => {
+    const category = get(db, 'SELECT id, image_url FROM categories WHERE id = ?', req.params.id);
+    if (!category) fail(404, 'NOT_FOUND', 'Catégorie introuvable');
+    removeCategoryPhoto(db, photos, category);
+    res.status(204).end();
   });
 
   r.delete('/products/:id/photo', (req, res) => {

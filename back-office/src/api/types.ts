@@ -74,7 +74,8 @@ export interface BreaklineDropped {
   products: { product_id: string; code: string | null; name: string | null; last_error: string | null; created_at: string }[]
   movements: { key: string; item_id: string; name: string | null; delta: number; kind: string; last_error: string | null; created_at: string }[]
 }
-export interface Category { id: string; name: string; name_ar?: string | null; product_count: number }
+/** image_url (0.27) : photo de la catégorie, montrée en grande tuile à la caisse (catégories seulement). */
+export interface Category { id: string; name: string; name_ar?: string | null; product_count: number; image_url?: string | null }
 
 export type MoveKind = 'sale' | 'refund' | 'cancel' | 'receipt' | 'adjustment' | 'inventory'
 export interface StockMove {

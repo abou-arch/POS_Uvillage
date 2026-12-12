@@ -70,10 +70,19 @@ export async function request<T>(method: string, path: string, body?: unknown): 
 }
 
 /** Photo d'un article (contrat 0.15) : envoyée telle quelle (JPEG), l'article est désigné par code-barres ou code. */
-export async function putPhoto(key: string, photo: Blob, keep = false): Promise<{ product_id: string; code: string; name: string; status: 'saved' | 'unchanged' | 'kept'; image_url: string }> {
+export function putPhoto(key: string, photo: Blob, keep = false): Promise<{ product_id: string; code: string; name: string; status: 'saved' | 'unchanged' | 'kept'; image_url: string }> {
+  return putImage(`/admin/photos/${encodeURIComponent(key)}${keep ? '?keep=1' : ''}`, photo)
+}
+
+/** Photo d'une catégorie (contrat 0.27) : grande tuile de la caisse. */
+export function putCategoryPhoto(id: string, photo: Blob): Promise<{ category_id: string; status: 'saved' | 'unchanged'; image_url: string }> {
+  return putImage(`/admin/categories/${encodeURIComponent(id)}/photo`, photo)
+}
+
+async function putImage<T>(path: string, photo: Blob): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${API_URL}/admin/photos/${encodeURIComponent(key)}${keep ? '?keep=1' : ''}`, {
+    res = await fetch(`${API_URL}${path}`, {
       method: 'PUT',
       headers: { 'Content-Type': photo.type || 'image/jpeg', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: photo,

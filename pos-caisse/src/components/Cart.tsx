@@ -3,6 +3,8 @@ import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { parseMad } from '../lib/money';
 import { lookupScan } from '../lib/scan';
 import { readScan, recordStroke, type Stroke } from '../lib/scanKeys';
+import { smallestCoin } from '../lib/change';
+import { play } from '../lib/sound';
 import { roundingLabel } from '../lib/roundingRule';
 import { formatMad, lineTotals, roundCash, saleTotals, type RoundingRule } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
@@ -50,6 +52,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   const scanRef = useRef<HTMLInputElement>(null);
   const strokes = useRef<Stroke[]>([]); // touches physiques du scan en cours (voir lib/scanKeys.ts)
   const [scanError, setScanError] = useState<string | null>(null);
+  useEffect(() => { if (scanError) play('error'); }, [scanError]); // code inconnu ou poids aberrant : son grave
   const [unknownCode, setUnknownCode] = useState<string | null>(null); // code scanné absent du catalogue
   const [attaching, setAttaching] = useState<string | null>(null); // fenêtre « Associer à un article »
   // Droits visibles (0.18) : article en rupture (PIN au paiement), création et association d'un code inconnu, remise.
@@ -180,7 +183,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       )}
 
       {cart.lines.length === 0 && lastSale ? (
-        <LastSalePanel last={lastSale} onPrint={onPrintLast} />
+        <LastSalePanel last={lastSale} onPrint={onPrintLast} smallest={smallestCoin(rounding.step)} />
       ) : cart.lines.length === 0 ? (
         <div className="empty">
           <span className="empty-art"><Icon name="cart" size={40} /></span>
@@ -302,20 +305,20 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
 
       {/* Même ordre que Falcon POS. */}
       <div className="actions">
-        <button className="action hold" disabled={cart.lines.length === 0} onClick={() => setPaying('hold')}><strong><Icon name="pause" size={18} />Mise en attente</strong><small>Reprendre plus tard</small></button>
+        <button className="action hold" disabled={cart.lines.length === 0} onClick={() => setPaying('hold')}><strong><Icon name="pause" size={22} />Mise en attente</strong><small>Reprendre plus tard</small></button>
         {/* « Multiple » de Falcon POS : plusieurs moyens de paiement pour une vente. */}
         <button className="action multiple" disabled={!payable} onClick={() => setPaying('multiple')}>
-          <strong><Icon name="card" size={18} />Paiement mixte</strong><small>Carte, mobile, QR, crédit…</small>
+          <strong><Icon name="card" size={22} />Paiement mixte</strong><small>Carte, mobile, QR, crédit…</small>
         </button>
         <button className="action cash" disabled={!payable} onClick={() => setPaying('cash')}>
-          <strong><Icon name="cash" size={18} />Espèces</strong><small>Avec rendu de monnaie · F2</small>
+          <strong><Icon name="cash" size={28} />Espèces</strong><small>Avec rendu de monnaie · F2</small>
         </button>
         <button className="action qr" disabled={!payable} onClick={() => setPaying('qr')}>
-          <strong><Icon name="qr" size={18} />QR code</strong><small>Le client scanne et paie</small>
+          <strong><Icon name="qr" size={22} />QR code</strong><small>Le client scanne et paie</small>
         </button>
         {/* « Pay All » de Falcon POS : tout le total en espèces, sans fenêtre. */}
         <button className="action exact" disabled={!payable} onClick={payExact}>
-          <strong><Icon name="check" size={18} />Montant exact</strong><small>Espèces, sans rendu · F4</small>
+          <strong><Icon name="check" size={28} />Montant exact</strong><small>Espèces, sans rendu · F4</small>
         </button>
       </div>
 
@@ -325,7 +328,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           onClose={() => { setAttaching(null); focusScan(); }} />
       )}
       {paying === 'cash' && (
-        <CashModal total={cashDue} gap={cashGap} onPay={(received) => pay([{ method: 'cash', amount: cashDue }], received)}
+        <CashModal total={cashDue} gap={cashGap} smallest={smallestCoin(rounding.step)} onPay={(received) => pay([{ method: 'cash', amount: cashDue }], received)}
           onClose={() => { setPaying(null); focusScan(); }} />
       )}
       {editingCharges && (

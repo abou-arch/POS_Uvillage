@@ -76,7 +76,8 @@ export function posRoutes(db) {
 
   // --- Catalogue (§3) ----------------------------------------------------------------------------------------
 
-  r.get('/categories', (_req, res) => res.json(all(db, 'SELECT id, name, name_ar FROM categories ORDER BY name')));
+  // image_url (0.27) : photo de la catégorie, grande tuile de la caisse ; null : pictogramme deviné du nom.
+  r.get('/categories', (_req, res) => res.json(all(db, 'SELECT id, name, name_ar, image_url FROM categories ORDER BY name')));
   r.get('/brands', (_req, res) => res.json(all(db, 'SELECT id, name FROM brands ORDER BY name')));
 
   r.get('/products', (req, res) => {

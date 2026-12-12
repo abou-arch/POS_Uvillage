@@ -1,5 +1,6 @@
 import { formatMad } from '../lib/totals.js';
 import type { LastSale } from '../state/sales';
+import { ChangePieces } from './Money';
 import { Icon } from './ui';
 
 const SYNC: Record<LastSale['status'], string> = {
@@ -12,7 +13,8 @@ const SYNC: Record<LastSale['status'], string> = {
 // Vente qui vient d'être encaissée, affichée à la place du panier vide : le rendu à donner saute aux yeux,
 // et la douchette reste prête pour le client suivant.
 // onPrint : ticket pas imprimé (sous le seuil) : un grand bouton l'imprime si le client le demande.
-export function LastSalePanel({ last, onPrint }: { last: LastSale; onPrint?: (() => void) | null }) {
+// smallest : plus petite pièce rendue (½ DH, ou 0,10 DH selon le réglage d'arrondi).
+export function LastSalePanel({ last, onPrint, smallest = 50 }: { last: LastSale; onPrint?: (() => void) | null; smallest?: number }) {
   const { sale } = last;
   return (
     <div className={`last-sale ${last.status}`} role="status">
@@ -20,7 +22,8 @@ export function LastSalePanel({ last, onPrint }: { last: LastSale; onPrint?: (()
       <strong className="title">Vente encaissée</strong>
       <span className="ticket">Ticket {sale.number}</span>
       {sale.change_given > 0 && (
-        <div className="change-due"><span>Rendu à donner</span><strong>{formatMad(sale.change_given)}</strong></div>
+        <div className="change-due"><span>Rendu à donner</span><strong>{formatMad(sale.change_given)}</strong>
+          <ChangePieces amount={sale.change_given} smallest={smallest} height={52} /></div>
       )}
       <span className="muted">
         Total {formatMad(sale.totals.ttc + (sale.rounding ?? 0))}{sale.amount_received > 0 ? ` · Reçu ${formatMad(sale.amount_received)}` : ''}

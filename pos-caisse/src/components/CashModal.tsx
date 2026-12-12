@@ -3,12 +3,16 @@ import { madInput, parseMad } from '../lib/money';
 import { roundingLabel } from '../lib/roundingRule';
 import { formatMad } from '../lib/totals.js';
 import { cashError, QUICK_CASH } from '../state/payment';
+import { ChangePieces, MoneyPiece } from './Money';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
 // Paiement en espèces : montant reçu (billets ou saisie) et rendu de monnaie calculé.
 // gap (0.26) : écart d'arrondi des espèces déjà compris dans total (37,20 DH TTC → 37,00 DH, gap −20).
-export function CashModal({ total, gap = 0, onPay, onClose }: { total: number; gap?: number; onPay: (received: number) => void; onClose: () => void }) {
+// smallest : plus petite pièce rendue (½ DH, ou 0,10 DH selon le réglage d'arrondi).
+export function CashModal({ total, gap = 0, smallest = 50, onPay, onClose }: {
+  total: number; gap?: number; smallest?: number; onPay: (received: number) => void; onClose: () => void;
+}) {
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const received = parseMad(text);
@@ -39,17 +43,21 @@ export function CashModal({ total, gap = 0, onPay, onClose }: { total: number; g
             DH
           </span>
         </label>
-        <div className="bills">
-          {QUICK_CASH.map((bill) => (
-            <button type="button" key={bill} onClick={() => fill(madInput((received ?? 0) + bill))}>+{bill / 100} DH</button>
+        {/* Billets dessinés : on touche ceux que le client a donnés, ils s'additionnent (200 + 50 = 250 DH). */}
+        <div className="bills pictures">
+          {[...QUICK_CASH].reverse().map((bill) => (
+            <button type="button" key={bill} aria-label={`Ajouter ${bill / 100} DH`} onClick={() => fill(madInput((received ?? 0) + bill))}>
+              <MoneyPiece value={bill} height={40} /><small>+{bill / 100}</small>
+            </button>
           ))}
-          <button type="button" className="wide" onClick={() => fill(madInput(total))}>Compte juste</button>
-          <button type="button" onClick={() => fill('')}>Effacer</button>
+          <button type="button" className="wide" onClick={() => fill(madInput(total))}><Icon name="check" size={18} />Compte juste</button>
+          <button type="button" className="clear" aria-label="Effacer le montant reçu" onClick={() => fill('')}><Icon name="x" size={20} /></button>
         </div>
         <div className={`change ${ready ? 'ok' : ''}`}>
           <span>Rendu à donner</span>
           <strong>{ready ? formatMad(received - total) : '—'}</strong>
         </div>
+        {ready && received > total && <ChangePieces amount={received - total} smallest={smallest} />}
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="btn secondary" onClick={onClose}>Annuler</button>

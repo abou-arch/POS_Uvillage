@@ -387,6 +387,8 @@ function migrate(db) {
   // Contrat 0.26 : arrondi des espèces, réglé par magasin (src/rounding.js) : 0,50 DH, égalité pour le client.
   add('stores', 'cash_rounding_step', 'INTEGER NOT NULL DEFAULT 50');
   add('stores', 'cash_rounding_tie', "TEXT NOT NULL DEFAULT 'customer'");
+  // Contrat 0.27 : photo d'une catégorie, montrée en grande tuile à la caisse (interface en images).
+  add('categories', 'image_url', 'TEXT');
   // Contrat 0.14 : arrivage saisi à la caisse en l'absence du responsable du stock, rattaché ensuite à la facture
   // d'achat (purchase_id) ou clôturé sans facture (closed_at). Quantités en millièmes.
   db.exec(`CREATE TABLE IF NOT EXISTS receptions (
