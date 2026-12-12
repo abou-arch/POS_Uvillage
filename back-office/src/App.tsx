@@ -1,5 +1,5 @@
 // Coquille du back-office : connexion, menu, magasin et période choisis, pages.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, hasToken, qs, setToken, setUnauthorizedHandler } from './api/client'
 import type { Counters, Me } from './api/types'
 import { ROLE_LABELS } from './api/types'
@@ -10,28 +10,78 @@ import { QuickSearch } from './components/QuickSearch'
 import { Button, ErrorBox, Icon, Loading, type IconName } from './components/ui'
 import { AppContext, type AppState, NEW_LINK, useRoute } from './lib/hooks'
 import { presetPeriod, type Period } from './lib/period'
-import { BreaklinePage } from './pages/BreaklinePage'
-import { CategoriesPage } from './pages/CategoriesPage'
-import { CustomerPage, CustomersPage } from './pages/CustomersPage'
-import { DashboardPage } from './pages/DashboardPage'
-import { ExpensesPage } from './pages/ExpensesPage'
-import { ProductPage, ProductsPage } from './pages/ProductsPage'
-import { ProductSalesPage } from './pages/ProductSalesPage'
-import { InventoriesPage, InventorySheetPage } from './pages/InventoryPage'
-import { PurchasePage, PurchasesPage } from './pages/PurchasesPage'
-import { RefundsPage } from './pages/RefundsPage'
-import { ReportsPage } from './pages/ReportsPage'
-import { ReviewPage } from './pages/ReviewPage'
-import { SalePage, SalesPage } from './pages/SalesPage'
-import { SessionPage, SessionsPage } from './pages/SessionsPage'
-import { SettingsPage } from './pages/SettingsPage'
-import { StockPage } from './pages/StockPage'
-import { StoresPage } from './pages/StoresPage'
-import { PermissionsPage } from './pages/PermissionsPage'
 import { pageAllowed, PAGE_RIGHTS } from './lib/permissions'
 import { badgeText, navBadges } from './lib/navCounters'
-import { SupplierPage, SuppliersPage } from './pages/SuppliersPage'
 import { ChangePasswordForm, UsersPage } from './pages/UsersPage'
+
+// Après une mise en ligne, un onglet resté ouvert demande des fichiers de l'ancienne version, qui n'existent plus :
+// la page est rechargée une fois (nouvelle version) au lieu d'afficher une erreur.
+const RELOADED = 'bo.reloaded-for-update'
+function fresh<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => load().then((m) => { sessionStorage.removeItem(RELOADED); return m }, (e) => {
+    if (!sessionStorage.getItem(RELOADED)) {
+      sessionStorage.setItem(RELOADED, '1')
+      window.location.reload()
+    }
+    throw e
+  })
+}
+
+// Pages chargées à la demande : le back-office s'ouvre avec le seul code de la coquille, puis les pages arrivent
+// en arrière-plan (préchargement au repos, juste après la connexion) : la navigation reste instantanée.
+const loadBreaklinePage = fresh(() => import('./pages/BreaklinePage'))
+const loadCategoriesPage = fresh(() => import('./pages/CategoriesPage'))
+const loadCustomersPage = fresh(() => import('./pages/CustomersPage'))
+const loadDashboardPage = fresh(() => import('./pages/DashboardPage'))
+const loadExpensesPage = fresh(() => import('./pages/ExpensesPage'))
+const loadProductsPage = fresh(() => import('./pages/ProductsPage'))
+const loadProductSalesPage = fresh(() => import('./pages/ProductSalesPage'))
+const loadInventoryPage = fresh(() => import('./pages/InventoryPage'))
+const loadPurchasesPage = fresh(() => import('./pages/PurchasesPage'))
+const loadRefundsPage = fresh(() => import('./pages/RefundsPage'))
+const loadReportsPage = fresh(() => import('./pages/ReportsPage'))
+const loadReviewPage = fresh(() => import('./pages/ReviewPage'))
+const loadSalesPage = fresh(() => import('./pages/SalesPage'))
+const loadSessionsPage = fresh(() => import('./pages/SessionsPage'))
+const loadSettingsPage = fresh(() => import('./pages/SettingsPage'))
+const loadStockPage = fresh(() => import('./pages/StockPage'))
+const loadStoresPage = fresh(() => import('./pages/StoresPage'))
+const loadPermissionsPage = fresh(() => import('./pages/PermissionsPage'))
+const loadSuppliersPage = fresh(() => import('./pages/SuppliersPage'))
+const BreaklinePage = lazy(() => loadBreaklinePage().then((m) => ({ default: m.BreaklinePage })))
+const CategoriesPage = lazy(() => loadCategoriesPage().then((m) => ({ default: m.CategoriesPage })))
+const CustomerPage = lazy(() => loadCustomersPage().then((m) => ({ default: m.CustomerPage })))
+const CustomersPage = lazy(() => loadCustomersPage().then((m) => ({ default: m.CustomersPage })))
+const DashboardPage = lazy(() => loadDashboardPage().then((m) => ({ default: m.DashboardPage })))
+const ExpensesPage = lazy(() => loadExpensesPage().then((m) => ({ default: m.ExpensesPage })))
+const ProductPage = lazy(() => loadProductsPage().then((m) => ({ default: m.ProductPage })))
+const ProductsPage = lazy(() => loadProductsPage().then((m) => ({ default: m.ProductsPage })))
+const ProductSalesPage = lazy(() => loadProductSalesPage().then((m) => ({ default: m.ProductSalesPage })))
+const InventoriesPage = lazy(() => loadInventoryPage().then((m) => ({ default: m.InventoriesPage })))
+const InventorySheetPage = lazy(() => loadInventoryPage().then((m) => ({ default: m.InventorySheetPage })))
+const PurchasePage = lazy(() => loadPurchasesPage().then((m) => ({ default: m.PurchasePage })))
+const PurchasesPage = lazy(() => loadPurchasesPage().then((m) => ({ default: m.PurchasesPage })))
+const RefundsPage = lazy(() => loadRefundsPage().then((m) => ({ default: m.RefundsPage })))
+const ReportsPage = lazy(() => loadReportsPage().then((m) => ({ default: m.ReportsPage })))
+const ReviewPage = lazy(() => loadReviewPage().then((m) => ({ default: m.ReviewPage })))
+const SalePage = lazy(() => loadSalesPage().then((m) => ({ default: m.SalePage })))
+const SalesPage = lazy(() => loadSalesPage().then((m) => ({ default: m.SalesPage })))
+const SessionPage = lazy(() => loadSessionsPage().then((m) => ({ default: m.SessionPage })))
+const SessionsPage = lazy(() => loadSessionsPage().then((m) => ({ default: m.SessionsPage })))
+const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })))
+const StockPage = lazy(() => loadStockPage().then((m) => ({ default: m.StockPage })))
+const StoresPage = lazy(() => loadStoresPage().then((m) => ({ default: m.StoresPage })))
+const PermissionsPage = lazy(() => loadPermissionsPage().then((m) => ({ default: m.PermissionsPage })))
+const SupplierPage = lazy(() => loadSuppliersPage().then((m) => ({ default: m.SupplierPage })))
+const SuppliersPage = lazy(() => loadSuppliersPage().then((m) => ({ default: m.SuppliersPage })))
+const PAGE_LOADERS = [loadBreaklinePage, loadCategoriesPage, loadCustomersPage, loadDashboardPage, loadExpensesPage, loadProductsPage, loadProductSalesPage, loadInventoryPage, loadPurchasesPage, loadRefundsPage, loadReportsPage, loadReviewPage, loadSalesPage, loadSessionsPage, loadSettingsPage, loadStockPage, loadStoresPage, loadPermissionsPage, loadSuppliersPage]
+let prefetched = false
+function prefetchPages() {
+  if (prefetched) return
+  prefetched = true
+  const idle = window.requestIdleCallback ?? ((fn: () => void) => window.setTimeout(fn, 1500))
+  idle(() => { for (const load of PAGE_LOADERS) load().catch(() => { prefetched = false }) })
+}
 
 interface NavItem { path: string; label: string; icon: IconName }
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -137,6 +187,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
   const [menuOpen, setMenuOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const notify = useCallback((message: string, tone: 'ok' | 'error' = 'ok') => setToast({ message, tone, id: Date.now() }), [])
+  useEffect(prefetchPages, []) // connecté : les autres pages se chargent en arrière-plan
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 4000)
@@ -210,7 +261,7 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
             </button>
             <Button icon="logout" variant="ghost" small title="Se déconnecter" onClick={onLogout} />
           </header>
-          <main className="content"><ClockBanner /><OverdueBanner />{allowed(section) || !PAGE_RIGHTS[section] ? page([section, ...route.slice(1)]) : <Forbidden />}</main>
+          <main className="content"><ClockBanner /><OverdueBanner />{allowed(section) || !PAGE_RIGHTS[section] ? <Suspense fallback={<Loading />}>{page([section, ...route.slice(1)])}</Suspense> : <Forbidden />}</main>
         </div>
       </div>
       {searching && <QuickSearch pages={NAV.flatMap((g) => g.items).filter((i) => allowed(i.path))} allowed={allowed} onClose={() => setSearching(false)} />}
