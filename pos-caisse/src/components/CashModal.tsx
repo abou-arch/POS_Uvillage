@@ -2,7 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { madInput, parseMad } from '../lib/money';
 import { roundingLabel } from '../lib/roundingRule';
 import { formatMad } from '../lib/totals.js';
-import { cashError, QUICK_CASH } from '../state/payment';
+import { moneyName } from '../lib/change';
+import { cashError, QUICK_CASH, QUICK_COINS } from '../state/payment';
 import { ChangePieces, MoneyPiece } from './Money';
 import { Modal } from './Modal';
 import { Icon } from './ui';
@@ -43,15 +44,16 @@ export function CashModal({ total, gap = 0, smallest = 50, onPay, onClose }: {
             DH
           </span>
         </label>
-        {/* Billets dessinés : on touche ceux que le client a donnés, ils s'additionnent (200 + 50 = 250 DH). */}
+        {/* Billets et pièces dessinés : on touche ceux que le client a donnés, ils s'additionnent (200 + 50 + ½ = 250,50 DH). */}
         <div className="bills pictures">
-          {[...QUICK_CASH].reverse().map((bill) => (
-            <button type="button" key={bill} aria-label={`Ajouter ${bill / 100} DH`} onClick={() => fill(madInput((received ?? 0) + bill))}>
-              <MoneyPiece value={bill} height={40} /><small>+{bill / 100}</small>
+          {[...QUICK_CASH, ...QUICK_COINS].sort((a, b) => b - a).map((piece) => (
+            <button type="button" key={piece} className={piece < 1000 ? 'coin' : undefined} aria-label={`Ajouter une ${moneyName(piece)}`}
+              onClick={() => fill(madInput((received ?? 0) + piece))}>
+              <MoneyPiece value={piece} height={piece < 1000 ? 46 : 40} /><small>+{piece === 50 ? '½' : piece / 100}</small>
             </button>
           ))}
-          <button type="button" className="wide" onClick={() => fill(madInput(total))}><Icon name="check" size={18} />Compte juste</button>
           <button type="button" className="clear" aria-label="Effacer le montant reçu" onClick={() => fill('')}><Icon name="x" size={20} /></button>
+          <button type="button" className="wide" onClick={() => fill(madInput(total))}><Icon name="check" size={18} />Compte juste</button>
         </div>
         <div className={`change ${ready ? 'ok' : ''}`}>
           <span>Rendu à donner</span>

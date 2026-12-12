@@ -725,5 +725,7 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .bills.pictures .money-piece { max-width:100%; height:auto; }
 .bills.pictures button { display:grid; place-items:center; gap:2px; height:auto; min-height:76px; padding:6px 4px; }
 .bills.pictures button small { font-size:12px; font-weight:700; color:var(--muted); }
-.bills.pictures .wide, .bills.pictures .clear { min-height:56px; font-size:16px; }
-.bills.pictures .wide { grid-column:span 4; display:flex; justify-content:center; gap:8px; }
+.bills.pictures .coin { min-height:68px; }
+.bills.pictures .clear { min-height:68px; }
+.bills.pictures .wide { min-height:56px; font-size:16px; }
+.bills.pictures .wide { grid-column:1 / -1; display:flex; justify-content:center; gap:8px; }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cashError, MAX_CHANGE, paymentsError } from './payment';
+import { DENOMINATIONS } from '../config/cash';
+import { cashError, MAX_CHANGE, paymentsError, QUICK_CASH, QUICK_COINS } from './payment';
 
 describe('espèces', () => {
   it('accepte un montant suffisant', () => {
@@ -33,5 +34,13 @@ describe('paiements', () => {
   });
   it('refuse une vente sans rien à payer', () => {
     expect(paymentsError(0, [], false)).toBe('Rien à payer.');
+  });
+});
+
+describe('billets et pièces à toucher', () => {
+  it('proposent toute la monnaie marocaine, de 200 DH à ½ DH, sans doublon', () => {
+    const quick = [...QUICK_CASH, ...QUICK_COINS];
+    expect(new Set(quick).size).toBe(quick.length);
+    expect(quick.sort((a, b) => b - a)).toEqual(DENOMINATIONS.map((d) => d.value).filter((v) => v >= 50));
   });
 });

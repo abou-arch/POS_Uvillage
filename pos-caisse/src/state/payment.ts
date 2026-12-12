@@ -2,7 +2,8 @@
 import { cashRounding, formatMad, type RoundingRule } from '../lib/totals.js';
 import type { Payment, PaymentMethod } from '../types';
 
-export const QUICK_CASH = [1000, 2000, 5000, 10000, 20000]; // billets de 10 à 200 DH
+export const QUICK_CASH = [1000, 2000, 5000, 10000, 20000]; // billets de 20 à 200 DH et pièce de 10 DH
+export const QUICK_COINS = [50, 100, 200, 500]; // pièces de ½ à 5 DH (le client complète souvent avec la monnaie)
 export const MAX_CHANGE = 100_000; // 1 000 DH à rendre : au-delà, c'est une faute de frappe
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = { cash: 'Espèces', card: 'Carte', mobile: 'Mobile', qr: 'QR code', credit: 'Crédit' };
