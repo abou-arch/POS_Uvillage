@@ -15,7 +15,7 @@ export const MIRROR_BATCH = 200;
 export const CATEGORIES_RESEND_MS = 24 * 3600 * 1000;
 // Entre dans l'empreinte des catégories : la changer (nouveau champ envoyé) les fait repartir dès la mise en service,
 // sans attendre le renvoi quotidien.
-export const CATEGORIES_FORMAT = '0.29b';
+export const CATEGORIES_FORMAT = '0.29c'; // c : renvoi après l'autorisation des photos du POS sur BreakLine (POS_IMAGE_HOSTS)
 
 const DIRTY = (kind, id) =>
   `INSERT INTO breakline_mirror_dirty (kind, id, seq)
