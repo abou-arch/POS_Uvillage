@@ -788,13 +788,8 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .toast.bad { background:var(--bad-soft); color:var(--bad); border:1px solid rgb(198 40 40 / .25); }
 .toast.notice { background:var(--warn-soft); color:var(--warn); border:1px solid var(--warn-line); }
 .toast .link { min-height:36px; color:inherit; font-weight:700; text-decoration:underline; }
-/* Barre du haut regroupée (lot 3) : menus Stock et Menu, une icône en couleur par famille d'actions. */
-.menu-button { position:relative; }
+/* Actions de la barre du haut à une touche : une icône en couleur par famille (stock, argent). */
 .held-button.on { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
-.menu-list { position:absolute; top:calc(100% + 6px); right:0; z-index:40; display:grid; gap:4px; min-width:280px; padding:6px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--shadow-pop); animation:rise var(--dur-enter) var(--ease); }
-.menu-list button { display:flex; align-items:center; gap:12px; min-height:56px; padding:6px 10px; background:none; border:0; border-radius:var(--r-sm); color:var(--ink); text-align:left; }
-.menu-list button:hover:not(:disabled), .menu-list button:active:not(:disabled) { background:var(--surface-2); }
-.menu-list button:disabled { opacity:.45; }
 .menu-icon { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:var(--r-md); background:var(--surface-2); color:var(--muted); }
 .menu-icon.money { background:var(--ok-soft); color:var(--ok-strong); }
 .menu-icon.stock { background:hsl(30 70% 92%); color:hsl(28 60% 32%); }
@@ -807,3 +802,29 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 .action.hold { background:hsl(36 95% 93%); border-color:hsl(36 80% 72%); color:hsl(28 80% 28%); }
 .action.hold:hover:not(:disabled) { background:hsl(36 95% 88%); }
 .grid-more { grid-column:1 / -1; height:1px; }
+/* Frais d'un toucher sous le panier : +1 +2 +5 +10 DH cumulés, crayon pour un autre montant, pastille ✕ pour retirer. */
+.quick-charges { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px; margin-right:auto; }
+.quick-charges .qc-label { margin-right:2px; color:var(--muted); font-size:13px; font-weight:600; }
+.quick-charges .qc { display:inline-grid; place-items:center; min-width:44px; height:40px; padding:0 8px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-sm); color:var(--ink); font-weight:700; font-size:15px; }
+.quick-charges .qc:active { transform:scale(.96); background:var(--accent-soft); }
+.quick-charges .charges-pill { display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px; background:var(--accent-soft); border:0; border-radius:var(--r-full); color:var(--accent); font-weight:700; font-size:13px; }
+.top-actions { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.top-action { gap:6px; padding:0 10px 0 6px; }
+.top-action .menu-icon { width:28px; height:28px; border-radius:var(--r-full); }
+.top-action:not(:has(.label)) { padding:0 6px; }
+/* Écran moyen : chaque bouton de la barre a son libellé en petit sous l'icône, pour que tout tienne sur une ligne
+   sans rien cacher (rien en bulle seulement : l'écran est tactile). */
+@media (max-width: 1919px) {
+  .topbar .held-button { position:relative; flex-direction:column; justify-content:center; gap:1px; height:44px; min-width:54px; padding:0 6px; border-radius:var(--r-md); }
+  .topbar .held-button .label { font-size:11px; font-weight:600; line-height:1.1; }
+  .topbar .held-button > .icon { width:18px; height:18px; }
+  .topbar .held-button .count { position:absolute; top:-4px; right:-4px; min-width:18px; height:18px; padding:0 4px; font-size:11px; line-height:18px; }
+  .topbar .held-button .right-mark { position:absolute; top:2px; right:2px; margin:0; }
+  .top-action .menu-icon { width:20px; height:20px; background:none; }
+  .top-actions { gap:4px; }
+}
+@media (max-width: 1365px) {
+  .topbar { gap:6px; } .clock .icon { display:none; }
+  .topbar .held-button { min-width:48px; padding:0 4px; } .top-actions { gap:2px; }
+  .topbar .brand { font-size:0; gap:0; } /* le logo seul : « Caisse » est déjà dit par l'écran */
+}

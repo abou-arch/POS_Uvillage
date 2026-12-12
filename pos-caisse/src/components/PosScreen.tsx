@@ -57,7 +57,7 @@ import { Cart } from './Cart';
 import { CashMovementModal } from './CashMovementModal';
 import { CloseSessionModal } from './CloseSessionModal';
 import { HeldListModal } from './HeldListModal';
-import { MenuButton } from './MenuButton';
+import { TopActions } from './TopActions';
 import { RefundModal, type RefundChoice } from './RefundModal';
 import { NewProductModal } from './NewProductModal';
 import { ReceptionModal } from './ReceptionModal';
@@ -638,7 +638,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   return (
     <div className="pos">
       <TopBar session={session} sync={sync} onLogout={onLogout}>
-        {/* Barre courte : ce qui sert à chaque client en direct ; le stock et la session dans deux menus (lot 3). */}
+        {/* Tout à une touche : ce qui sert à chaque client, puis le stock et la session en icônes de couleur. */}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
@@ -656,7 +656,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           aria-label="Retour d’articles et remboursement" title="Retour d’articles : retrouver le ticket, rembourser">
           <Icon name="swap" size={18} /><span className="label">Retour</span><RightMark code="sale.refund" />
         </button>
-        <MenuButton icon="box" label="Stock" items={[
+        <TopActions items={[
           ...(reception.visible ? [{ key: 'reception', icon: 'truck' as const, tone: 'stock' as const, label: 'Arrivage', hint: 'Livraison d’un fournisseur : le stock monte',
             mark: <RightMark code="stock.reception" />, onClick: () => setReceiving(true) }] : []),
           ...(inventory.visible ? [{ key: 'count', icon: 'clipboard' as const, tone: 'stock' as const, label: 'Recompter', hint: 'Compter un article en rayon',
@@ -664,12 +664,12 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           ...(lossRight.visible ? [{ key: 'loss', icon: 'loss' as const, tone: 'stock' as const, label: 'Perte', hint: 'Cassé, périmé, abîmé ou volé',
             mark: <RightMark code="stock.loss" />, onClick: () => setLosing(true) }] : []),
         ]} />
-        <MenuButton icon="menu" label="Menu" items={[
-          { key: 'session', icon: 'drawer', tone: 'money', label: 'Session de caisse', hint: 'Entrée / sortie d’espèces, rapport X, clôture',
+        <TopActions items={[
+          { key: 'session', icon: 'drawer', tone: 'money', label: 'Session', hint: 'Session de caisse : entrée / sortie d’espèces, rapport X, clôture',
             disabled: !sessionReady, onClick: () => setSessionView('menu') },
-          ...(customerPayment.visible ? [{ key: 'payment', icon: 'wallet' as const, tone: 'money' as const, label: 'Règlement d’un client', hint: 'Un client paie ce qu’il doit',
+          ...(customerPayment.visible ? [{ key: 'payment', icon: 'wallet' as const, tone: 'money' as const, label: 'Règlement', hint: 'Règlement d’un client : il paie ce qu’il doit',
             disabled: !sessionReady, mark: <RightMark code="customer.payment" />, onClick: () => { setPaymentDone(null); setPaying(true); } }] : []),
-          { key: 'sound', icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper les sons' : 'Remettre les sons', onClick: toggleSound },
+          { key: 'sound', icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper les sons' : 'Remettre les sons', iconOnly: true, onClick: toggleSound },
         ]} />
       </TopBar>
       {clockWrong && (

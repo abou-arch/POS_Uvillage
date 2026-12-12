@@ -9,7 +9,7 @@ import { roundingLabel } from '../lib/roundingRule';
 import { formatMad, lineTotals, roundCash, saleTotals, type RoundingRule } from '../lib/totals.js';
 import { formatQuantity, lineUnit, unitPrice } from '../lib/units';
 import { hasProductsWithoutBarcode, scannedCode } from '../state/unknownCode';
-import { articleCount, canSendSms, changedLine, isSpecialCustomer, orderCode, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
+import { articleCount, canSendSms, changedLine, isSpecialCustomer, orderCode, QUICK_CHARGES, quantityError, soldWithoutStock, type CartAction, type CartState } from '../state/cart';
 import type { DiscountExcess } from '../state/permissions';
 import type { LastSale } from '../state/sales';
 import type { BarcodeRule, CartLine, Category, Payment, Product } from '../types';
@@ -47,7 +47,7 @@ interface Props {
 
 export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, rounding, online, onNewProduct, onOrderCode }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
-  const [showOptions, setShowOptions] = useState(false); // frais, remise, SMS : repliés, ils servent rarement
+  const [showOptions, setShowOptions] = useState(false); // remise, SMS : repliés, ils servent rarement
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
   const strokes = useRef<Stroke[]>([]); // touches physiques du scan en cours (voir lib/scanKeys.ts)
@@ -342,15 +342,31 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       </div>
 
       <div className="summary">
-        {/* Options repliées : ce qui est réglé reste visible en pastilles (frais, remise, SMS). */}
+        {/* Frais d'un toucher (sachet, livraison…), cumulés ; « autre » pour un montant libre. Remise et SMS repliés,
+            ce qui est réglé reste visible en pastilles. */}
         <div className="options-bar">
+          <span className="quick-charges" role="group" aria-label="Frais : sachet, livraison…">
+            <span className="qc-label">Frais</span>
+            {QUICK_CHARGES.map((c) => (
+              <button type="button" key={c} className="qc" aria-label={`Ajouter ${formatMad(c)} de frais`}
+                onClick={() => { dispatch({ type: 'addOtherCharges', amount: c }); focusScan(); }}>+{c / 100}</button>
+            ))}
+            <button type="button" className="qc" onClick={() => setEditingCharges(true)} aria-label="Autre montant de frais" title="Autre montant">
+              <Icon name="edit" size={16} />
+            </button>
+            {cart.otherCharges > 0 && (
+              <button type="button" className="pill charges-pill" onClick={() => { dispatch({ type: 'setOtherCharges', amount: 0 }); focusScan(); }}
+                aria-label={`Retirer les frais (${formatMad(cart.otherCharges)})`} title="Retirer les frais">
+                {formatMad(cart.otherCharges)}<Icon name="x" size={14} />
+              </button>
+            )}
+          </span>
           <button type="button" className={`btn secondary options-toggle ${showOptions ? 'on' : ''}`} aria-expanded={showOptions}
-            onClick={() => setShowOptions((v) => !v)} title="Frais, remise, SMS">
-            <Icon name={showOptions ? 'chevron' : 'plus'} size={16} />Options
+            onClick={() => setShowOptions((v) => !v)} title="Remise, SMS">
+            <Icon name={showOptions ? 'chevron' : 'plus'} size={16} />Remise, SMS
           </button>
           {!showOptions && (
             <span className="option-pills">
-              {cart.otherCharges > 0 && <button type="button" className="pill" onClick={() => setShowOptions(true)}>Frais {formatMad(cart.otherCharges)}</button>}
               {cart.globalDiscount > 0 && (
                 <button type="button" className={`pill ${overLimit?.global ? 'bad' : ''}`} onClick={() => setShowOptions(true)}>
                   {overLimit?.global && <Icon name="lock" size={12} />}Remise −{formatMad(cart.globalDiscount)}
@@ -361,11 +377,6 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
           )}
         </div>
         {showOptions && <div className="adjust">
-          <div className="charges">
-            <button type="button" className="btn secondary" onClick={() => setEditingCharges(true)} title="Frais supplémentaires (sachet, livraison…)">
-              <Icon name="plus" size={16} />{cart.otherCharges > 0 ? `Frais ${formatMad(cart.otherCharges)}` : 'Frais'}
-            </button>
-          </div>
           <label title={special ? undefined : discountRight.state === 'pin' && discountLimit
             ? `Remise globale : seul jusqu’à ${discountLimit}, au-delà avec le PIN d’un responsable` : 'Remise globale sur le ticket'}>
             <span className="label-with-mark">{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise'}{!special && <RightMark code="sale.discount" />}</span>

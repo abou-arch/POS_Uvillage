@@ -2,12 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { madInput, parseMad } from '../lib/money';
 import { formatMad } from '../lib/totals.js';
 import { MONEY_FORMAT } from '../lib/keypad';
-import { chargesError, chargesHint } from '../state/cart';
+import { chargesError, chargesHint, QUICK_CHARGES } from '../state/cart';
 import { Keypad } from './Keypad';
 import { Modal } from './Modal';
 import { Icon } from './ui';
-
-const QUICK_CHARGES = [100, 200, 500, 1000]; // 1, 2, 5, 10 DH : sachet, livraison… (les légumes sont des articles au kg)
 
 // Frais supplémentaires ajoutés au ticket (livraison, sachet, service…) : un seul montant, qui s'ajoute au total.
 export function ChargesModal({ current, onSave, onClose }: { current: number; onSave: (cents: number) => void; onClose: () => void }) {

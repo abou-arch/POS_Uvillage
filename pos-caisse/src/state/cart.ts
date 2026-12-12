@@ -36,6 +36,8 @@ export const MAX_WEIGHT_KG = 50; // un article pesé à la caisse (légumes, fru
 /** Frais au-delà desquels la caisse rappelle que fruits et légumes se vendent au kg (beta : plus de légumes en frais). */
 export const CHARGES_PRODUCE_HINT = 20_00;
 export const MAX_OTHER_CHARGES = 1000_00; // frais supplémentaires d'un ticket : 1 000 DH au plus
+/** Frais d'un toucher sous le panier (sachet, livraison…) : 1, 2, 5, 10 DH, cumulés. */
+export const QUICK_CHARGES = [100, 200, 500, 1000];
 
 /** Frais supplémentaires tapés (livraison, sachet…) : null s'ils conviennent (0 les retire). */
 export function chargesError(cents: number | null): string | null {
@@ -63,6 +65,7 @@ export type CartAction =
   | { type: 'putBack'; line: CartLine; index: number } // « Annuler » juste après la poubelle : la ligne revient à sa place
   | { type: 'setCustomer'; customer: Customer | null }
   | { type: 'setOtherCharges'; amount: number }
+  | { type: 'addOtherCharges'; amount: number } // touche rapide : s'ajoute aux frais déjà là
   | { type: 'setGlobalDiscount'; amount: number }
   | { type: 'toggleSms' }
   | { type: 'pickup'; order: BreaklineOrder } // précommande BreakLine retirée : ses lignes entrent au panier en un geste
@@ -273,6 +276,8 @@ function apply(state: CartState, action: CartAction): CartState {
     }
     case 'setOtherCharges':
       return { ...state, otherCharges: clamp(Math.round(action.amount), 0, MAX_OTHER_CHARGES) };
+    case 'addOtherCharges':
+      return { ...state, otherCharges: clamp(state.otherCharges + Math.round(action.amount), 0, MAX_OTHER_CHARGES) };
     case 'setGlobalDiscount':
       return { ...state, globalDiscount: clamp(Math.round(action.amount), 0, 10_000_000) };
     case 'toggleSms':

@@ -148,6 +148,12 @@ describe('frais supplémentaires', () => {
     expect(chargesError(MAX_OTHER_CHARGES + 1)).toMatch(/au plus/);
     expect(run({ type: 'setOtherCharges', amount: 5_000_000 }).otherCharges).toBe(MAX_OTHER_CHARGES);
   });
+
+  it('touches rapides : chaque toucher s’ajoute, plafonné', () => {
+    expect(run({ type: 'addOtherCharges', amount: 100 }, { type: 'addOtherCharges', amount: 500 }).otherCharges).toBe(600);
+    expect(run({ type: 'setOtherCharges', amount: MAX_OTHER_CHARGES - 100 }, { type: 'addOtherCharges', amount: 1000 }).otherCharges)
+      .toBe(MAX_OTHER_CHARGES);
+  });
 });
 
 describe('vente hors stock (contrat 0.11)', () => {
