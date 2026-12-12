@@ -38,14 +38,33 @@ export const cleanPinList = (db, ids) =>
 export const cleanCategoryPinList = (db, ids) =>
   cleanList(db, ids, { max: MAX_CATEGORY_PINS, label: 'category_ids', known: 'SELECT id FROM categories WHERE id' });
 
-/** Épingles personnelles d'un caissier dans un magasin : chaque liste null tant qu'il n'a rien choisi. */
-export function userPins(db, userId, storeId) {
+/** Listes enregistrées d'un compte dans un magasin : chacune null tant qu'il n'a rien choisi. */
+function ownPins(db, userId, storeId) {
   const row = get(db, 'SELECT product_ids, category_ids, updated_at FROM user_pins WHERE user_id = ? AND store_id = ?', userId, storeId);
   return {
-    store_id: storeId,
     product_ids: row ? JSON.parse(row.product_ids) : null,
     category_ids: row?.category_ids ? JSON.parse(row.category_ids) : null,
     updated_at: row?.updated_at ?? null,
+  };
+}
+
+/**
+ * Épingles d'un caissier dans un magasin (0.32, 0.33). Une liste qu'il n'a pas encore choisie est prise au compte
+ * modèle du magasin (0.34, réglé au back-office) : `defaults` dit lesquelles viennent de ce modèle. Rien chez le
+ * modèle non plus : null (la caisse montre alors les épingles du magasin, 0.23).
+ */
+export function userPins(db, userId, storeId) {
+  const own = ownPins(db, userId, storeId);
+  const modelId = get(db, 'SELECT pins_model_user FROM stores WHERE id = ?', storeId)?.pins_model_user ?? null;
+  const model = modelId && modelId !== userId && (own.product_ids === null || own.category_ids === null)
+    ? ownPins(db, modelId, storeId) : { product_ids: null, category_ids: null };
+  const fromModel = { product_ids: own.product_ids === null && model.product_ids !== null, category_ids: own.category_ids === null && model.category_ids !== null };
+  return {
+    store_id: storeId,
+    product_ids: fromModel.product_ids ? model.product_ids : own.product_ids,
+    category_ids: fromModel.category_ids ? model.category_ids : own.category_ids,
+    defaults: fromModel,
+    updated_at: own.updated_at,
   };
 }
 
@@ -64,7 +83,7 @@ export function pinPosRoutes(r, db) {
     if (!storeId) fail(400, 'STORE_REQUIRED', 'store_id est obligatoire');
     requireStore(req, storeId);
     // Chaque liste est facultative : absente, celle déjà enregistrée reste (0.33 ajoute category_ids).
-    const current = userPins(db, req.user.id, storeId);
+    const current = ownPins(db, req.user.id, storeId);
     const products = 'product_ids' in b ? cleanPinList(db, b.product_ids) : current.product_ids;
     const categories = 'category_ids' in b ? cleanCategoryPinList(db, b.category_ids) : current.category_ids;
     run(db, `INSERT INTO user_pins (user_id, store_id, product_ids, category_ids, updated_at) VALUES (?, ?, ?, ?, ?)

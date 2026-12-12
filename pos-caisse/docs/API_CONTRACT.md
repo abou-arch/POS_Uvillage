@@ -5,6 +5,14 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.34 (proposé le 12 décembre 2026)** : épingles par défaut choisies par magasin. Ajouts seulement.
+  - §3 : tant qu'un caissier n'a rien choisi pour une liste, `GET` et `PUT /api/pins` donnent celle du compte modèle du
+    magasin (un administrateur ou responsable) ; `defaults: { "product_ids": true, "category_ids": false }` dit
+    lesquelles en viennent. La caisse ne renvoie pas une liste reprise du modèle (champ absent au `PUT`) : elle suit le
+    modèle jusqu'à ce que le caissier la change. Sans compte modèle, ou modèle sans choix : `null`, comme avant.
+  - §12 : `PUT /api/admin/stores/{id}/pins-model` corps `{ "user_id": "u_2" }` (`null` : aucun), permission
+    `backoffice.settings` ; compte inconnu, désactivé ou caissier : `400 INVALID_DATA`. Réponse : le magasin, comme
+    dans `GET /api/admin/stores`, qui porte maintenant `pins_model: { "user_id", "name" }` ou `null`.
 - **0.33 (proposé le 12 décembre 2026)** : catégories épinglées par chaque caissier. Ajouts seulement.
   - §3 : `category_ids` (12 au plus, ou `null` : rien choisi) dans `GET` et `PUT /api/pins`, à côté de `product_ids`.
     Au `PUT`, chaque liste est facultative : absente, celle enregistrée reste ; `null` revient à « rien choisi ».
@@ -367,6 +375,10 @@ retrouve sur l'autre caisse.
   (`product_ids`, `category_ids`) est facultative : absente, celle enregistrée reste ; `null` revient à « rien choisi ».
 - Les épingles du magasin (`PUT /api/products/{id}/pin`) restent celles montrées aux caissiers qui n'ont rien choisi :
   depuis la caisse, le responsable (`catalog.pin`) les remplace par les siennes (« Proposer à tout le magasin »).
+- Compte modèle (0.34) : au back-office, l'administrateur choisit par magasin un compte administrateur ou responsable
+  (`PUT /api/admin/stores/{id}/pins-model`). Pour chaque liste restée `null`, la réponse donne celle de ce compte et
+  `defaults.product_ids` / `defaults.category_ids` vaut `true` ; `updated_at` reste celui du caissier. Ordre de
+  repli à la caisse : mes épingles → celles du compte modèle → épingles du magasin (0.23).
 
 ### `POST /api/products` (0.9)
 

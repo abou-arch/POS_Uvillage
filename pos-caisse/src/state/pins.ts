@@ -17,10 +17,17 @@ export const MAX_CATEGORY_PINS = 12;
 /**
  * Épingles d'un caissier dans un magasin : articles (`ids`) et catégories (`cats`), null tant que rien n'est choisi.
  * `dirty` : changement pas encore reçu par le serveur.
+ * `idsDefault` / `catsDefault` (0.34) : liste reprise du compte modèle du magasin, le caissier n'a encore rien choisi.
  */
-export interface PersonalPins { ids: string[] | null; cats: string[] | null; dirty: boolean }
+export interface PersonalPins {
+  ids: string[] | null;
+  cats: string[] | null;
+  dirty: boolean;
+  idsDefault: boolean;
+  catsDefault: boolean;
+}
 
-const NONE: PersonalPins = { ids: null, cats: null, dirty: false };
+const NONE: PersonalPins = { ids: null, cats: null, dirty: false, idsDefault: false, catsDefault: false };
 const key = (userId: string, storeId: string) => `pos.pins.${userId}.${storeId}`;
 
 /** Liste propre : identifiants non vides, sans doublon, `max` au plus ; null si ce n'est pas une liste. */
@@ -33,7 +40,37 @@ export function cleanIds(v: unknown, max = MAX_PINS): string[] | null {
 export function loadPins(userId: string, storeId: string, storage: StorageLike | null = browserStorage()): PersonalPins {
   const v = readJson(key(userId, storeId), storage);
   if (!isRecord(v)) return NONE;
-  return { ids: cleanIds(v.ids), cats: cleanIds(v.cats, MAX_CATEGORY_PINS), dirty: v.dirty === true };
+  return {
+    ids: cleanIds(v.ids), cats: cleanIds(v.cats, MAX_CATEGORY_PINS), dirty: v.dirty === true,
+    idsDefault: v.idsDefault === true, catsDefault: v.catsDefault === true,
+  };
+}
+
+/** Réponse de GET/PUT /api/pins : listes du caissier, ou celles du compte modèle (0.34) quand il n'a rien choisi. */
+export function pinsFromServer(res: {
+  product_ids?: unknown; category_ids?: unknown; defaults?: { product_ids?: unknown; category_ids?: unknown } | null;
+}): PersonalPins {
+  return {
+    ids: cleanIds(res.product_ids), cats: cleanIds(res.category_ids, MAX_CATEGORY_PINS), dirty: false,
+    idsDefault: res.defaults?.product_ids === true, catsDefault: res.defaults?.category_ids === true,
+  };
+}
+
+/**
+ * Listes à envoyer au serveur : seulement celles choisies par le caissier. Une liste reprise du modèle n'est pas
+ * envoyée (undefined : le serveur garde « rien choisi »), pour qu'elle suive encore le modèle.
+ */
+export function pinsToSend(p: PersonalPins): { ids: string[] | null | undefined; cats: string[] | null | undefined } {
+  return { ids: p.idsDefault ? undefined : p.ids, cats: p.catsDefault ? undefined : p.cats };
+}
+
+/** Changement fait par le caissier : la liste touchée devient la sienne (plus celle du modèle). */
+export function pinsChanged(p: PersonalPins, change: Partial<Pick<PersonalPins, 'ids' | 'cats'>>): PersonalPins {
+  return {
+    ...p, ...change, dirty: true,
+    idsDefault: 'ids' in change ? false : p.idsDefault,
+    catsDefault: 'cats' in change ? false : p.catsDefault,
+  };
 }
 
 export function savePins(userId: string, storeId: string, pins: PersonalPins, storage: StorageLike | null = browserStorage()): void {

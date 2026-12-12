@@ -34,6 +34,14 @@ export function apiUrlProblem(base: string, production: boolean, pageOrigin = gl
 }
 
 /** Problème de configuration qui interdit tout appel à l'API (affiché à la place de la caisse). */
+/** Réponse de GET/PUT /api/pins (contrat 0.32 à 0.34). */
+interface PinsResponse {
+  store_id: string;
+  product_ids: string[] | null;
+  category_ids?: string[] | null;
+  defaults?: { product_ids: boolean; category_ids: boolean };
+}
+
 export const apiConfigError = apiUrlProblem(BASE, import.meta.env.PROD);
 
 export class ApiError extends Error {
@@ -110,11 +118,13 @@ export const api = {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, pinned }),
     }),
   /** Épingles personnelles du caissier connecté dans ce magasin (contrat 0.32) ; `product_ids` null : rien choisi. */
-  // Catégories épinglées (0.33) : `category_ids`, null tant que rien n'est choisi.
+  // Catégories épinglées (0.33) : `category_ids`, null tant que rien n'est choisi. Listes du compte modèle (0.34) :
+  // `defaults` dit lesquelles en viennent.
   pins: (storeId: string) =>
-    request<{ store_id: string; product_ids: string[] | null; category_ids?: string[] | null }>(`/pins?store_id=${encodeURIComponent(storeId)}`),
-  savePins: (storeId: string, productIds: string[] | null, categoryIds: string[] | null) =>
-    request<{ store_id: string; product_ids: string[] | null; category_ids?: string[] | null }>('/pins', {
+    request<PinsResponse>(`/pins?store_id=${encodeURIComponent(storeId)}`),
+  /** Une liste `undefined` n'est pas envoyée : le serveur la garde telle quelle (0.33). */
+  savePins: (storeId: string, productIds: string[] | null | undefined, categoryIds: string[] | null | undefined) =>
+    request<PinsResponse>('/pins', {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, product_ids: productIds, category_ids: categoryIds }),
     }),
   /** Précommande BreakLine à retirer (code donné par le client) : ses lignes, prêtes à mettre au panier. */

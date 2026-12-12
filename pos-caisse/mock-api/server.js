@@ -140,7 +140,11 @@ app.put('/api/products/:id/pin', (req, res) => {
 // Épingles personnelles (contrat 0.32 ; catégories 0.33) : chaque compte les siennes, par magasin ; null tant que
 // rien n'est choisi. Chaque liste est facultative au PUT : absente, l'ancienne reste.
 const userPins = new Map();
-const pinsOf = (key, store_id) => ({ store_id, product_ids: null, category_ids: null, ...userPins.get(key) });
+// Pas de compte modèle (0.34) dans la fausse API : `defaults` toujours faux.
+const pinsOf = (key, store_id) => ({
+  store_id, product_ids: null, category_ids: null, ...userPins.get(key),
+  defaults: { product_ids: false, category_ids: false },
+});
 app.get('/api/pins', (req, res) => {
   const { store_id } = req.query;
   if (!store_id) return err(res, 400, 'STORE_REQUIRED', 'store_id est obligatoire');

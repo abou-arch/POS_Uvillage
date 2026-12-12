@@ -808,6 +808,22 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Épingles modèles (contrat 0.34) : le compte (administrateur ou responsable) dont les épingles s'affichent, dans ce
+  // magasin, chez les caissiers qui n'ont pas encore choisi les leurs. null : aucun modèle.
+  r.put('/stores/:id/pins-model', (req, res) => {
+    adminOnly('backoffice.settings')(req);
+    const s = get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id);
+    if (!s) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    const userId = req.body?.user_id ?? null;
+    if (userId !== null) {
+      const u = typeof userId === 'string' ? get(db, 'SELECT role, active, pending FROM users WHERE id = ?', userId) : null;
+      if (!u || u.active !== 1 || u.pending === 1) fail(400, 'INVALID_DATA', 'Compte introuvable ou désactivé');
+      if (!['admin', 'manager'].includes(u.role)) fail(400, 'INVALID_DATA', 'Le modèle doit être un administrateur ou un responsable');
+    }
+    run(db, 'UPDATE stores SET pins_model_user = ? WHERE id = ?', userId, s.id);
+    res.json(storeList(db, [s.id], true)[0]);
+  });
+
   // Arrondi des espèces (contrat 0.26) : réglage de l'administrateur, relu par les caisses à leur synchro.
   r.put('/stores/:id/rounding', (req, res) => {
     adminOnly('backoffice.settings')(req);
@@ -1091,6 +1107,8 @@ function storeList(db, ids, withDetails = false) {
     allow_out_of_stock: s.allow_out_of_stock === 1,
     printing: printingOf(s),
     rounding: roundingOf(s),
+    pins_model: s.pins_model_user
+      ? { user_id: s.pins_model_user, name: get(db, 'SELECT name FROM users WHERE id = ?', s.pins_model_user)?.name ?? null } : null,
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)
       .map((x) => ({ ...x, active: x.active === 1 })),
     ...(withDetails ? { barcode_rules: all(db, 'SELECT prefix, type, integer_digits, decimal_digits FROM barcode_rules WHERE store_id = ? ORDER BY prefix', s.id) } : {}),

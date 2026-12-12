@@ -17,6 +17,8 @@ export interface Store {
   printing?: Printing
   /** Arrondi des espèces (contrat 0.26). */
   rounding?: Rounding
+  /** Compte dont les épingles s'affichent aux caissiers qui n'ont rien choisi (contrat 0.34). */
+  pins_model?: { user_id: string; name: string | null } | null
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
 

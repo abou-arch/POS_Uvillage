@@ -2,7 +2,7 @@
 // fuseau horaire des rapports, connexion BreakLine (administrateur seulement).
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
-import type { Printing, Rounding, Settings, Store } from '../api/types'
+import type { AdminUser, Printing, Rounding, Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
 import { Badge, Button, Field, Icon, PageHeader, Panel, type IconName } from '../components/ui'
 import { centsToInput, formatMad, parseMad } from '../lib/format'
@@ -50,6 +50,7 @@ export function SettingsPage() {
       {isAdmin && <>
       <div id="reglage-impression" className="settings-anchor"><PrintingPanel /></div>
       <div id="reglage-arrondi" className="settings-anchor"><RoundingPanel /></div>
+      <div id="reglage-epingles" className="settings-anchor"><PinsModelPanel /></div>
       </>}
       <div id="reglage-stock" className="settings-anchor"><StockPolicyPanel /></div>
       {isAdmin && <>
@@ -94,11 +95,74 @@ export function SettingsPage() {
 const SECTIONS: { id: string; label: string; icon: IconName }[] = [
   { id: 'reglage-impression', label: 'Impression du ticket', icon: 'print' },
   { id: 'reglage-arrondi', label: 'Arrondi des espèces', icon: 'coins' },
+  { id: 'reglage-epingles', label: 'Épingles par défaut', icon: 'pin' },
   { id: 'reglage-stock', label: 'Vente hors stock', icon: 'box' },
   { id: 'reglage-general', label: 'TVA et fuseau horaire', icon: 'settings' },
   { id: 'reglage-breakline', label: 'BreakLine', icon: 'merge' },
   { id: 'reglage-danger', label: 'Remise à zéro', icon: 'trash' },
 ]
+
+/**
+ * Épingles par défaut des caisses (contrat 0.34), magasin par magasin (administrateur) : un caissier qui n'a pas encore
+ * rangé ses épingles voit celles du compte choisi ici (un administrateur ou un responsable).
+ */
+function PinsModelPanel() {
+  const { me } = useApp()
+  const { data } = useLoad(() => api.get<AdminUser[]>('/admin/users'), 'users')
+  const models = (data ?? []).filter((u) => u.active && !u.pending && u.role !== 'cashier')
+  return (
+    <Panel title="Épingles par défaut des caisses">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
+        <p className="muted small">
+          Tant qu’un caissier n’a pas rangé ses propres épingles (articles et catégories en tête de la grille), sa caisse
+          montre celles du compte choisi ici. Pour les préparer : connectez-vous à la caisse avec ce compte, touchez
+          l’épingle « Mes épingles » et rangez articles et catégories. Dès qu’un caissier change les siennes, il garde son choix.
+        </p>
+        {me.stores.map((s) => <PinsModelForm key={s.id} store={s} models={models} />)}
+      </div>
+    </Panel>
+  )
+}
+
+function PinsModelForm({ store, models }: { store: Store; models: AdminUser[] }) {
+  const { reloadMe, notify } = useApp()
+  const saved = store.pins_model?.user_id ?? ''
+  const [userId, setUserId] = useState(saved)
+  const [busy, setBusy] = useState(false)
+  const shown = models.filter((u) => u.role === 'admin' || u.store_ids.includes(store.id))
+  // Compte choisi qui n'est plus proposé (désactivé, changé de rôle) : gardé dans la liste pour qu'on le voie.
+  const missing = saved && !shown.some((u) => u.id === saved)
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api.put<Store>(`/admin/stores/${encodeURIComponent(store.id)}/pins-model`, { user_id: userId || null })
+      await reloadMe()
+      const name = models.find((u) => u.id === userId)?.name
+      notify(`${store.name} : ${name ? `épingles de ${name} par défaut` : 'épingles du magasin par défaut'}.`)
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <fieldset style={{ display: 'grid', gap: 'var(--sp-2)', border: 0, padding: 0, margin: 0 }}>
+      <legend><strong>{store.name}</strong></legend>
+      <Field label="Montrer les épingles de">
+        <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+          <option value="">Aucun compte : épingles du magasin</option>
+          {missing && <option value={saved}>{store.pins_model?.name ?? 'Compte retiré'} (plus disponible)</option>}
+          {shown.map((u) => (
+            <option key={u.id} value={u.id}>{u.name} — {u.role === 'admin' ? 'administrateur' : 'responsable'}</option>
+          ))}
+        </select>
+      </Field>
+      <div><Button small variant="primary" icon="check" busy={busy} disabled={userId === saved} onClick={() => void save()}>Enregistrer</Button></div>
+    </fieldset>
+  )
+}
 
 const DEFAULT_ROUNDING: Rounding = { step: 50, tie: 'customer' }
 

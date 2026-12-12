@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pinnedFirst, sortForGrid } from '../lib/gridSearch';
-import { categoryPinDoneText, cleanIds, MAX_CATEGORY_PINS, orderCategories, loadPins, MAX_PINS, movePinId, pinDoneText, pinModeText, savePins, shownPinIds, storePinIds, togglePinId, withPersonalPins } from './pins';
+import { categoryPinDoneText, cleanIds, MAX_CATEGORY_PINS, orderCategories, loadPins, MAX_PINS, movePinId, pinDoneText, pinModeText, pinsChanged, pinsFromServer, pinsToSend, savePins, shownPinIds, storePinIds, togglePinId, withPersonalPins } from './pins';
 
 const item = (name: string, sales_30d: number, pinned_at: string | null = null, barcode: string | null = '6111234567890') =>
   ({ name, code: name, barcode, sales_30d, pinned_at, active: true });
@@ -76,14 +76,39 @@ describe('épingles personnelles (0.32)', () => {
 
   it('gardées sur le poste par caissier et par magasin ; stockage abîmé : rien choisi', () => {
     const storage = memory();
-    savePins('u1', 'st_1', { ids: ['a', 'b'], cats: ['c1'], dirty: true }, storage);
-    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: ['a', 'b'], cats: ['c1'], dirty: true });
-    expect(loadPins('u2', 'st_1', storage)).toEqual({ ids: null, cats: null, dirty: false });
-    expect(loadPins('u1', 'st_2', storage)).toEqual({ ids: null, cats: null, dirty: false });
+    const none = { ids: null, cats: null, dirty: false, idsDefault: false, catsDefault: false };
+    const mine = { ids: ['a', 'b'], cats: ['c1'], dirty: true, idsDefault: false, catsDefault: true };
+    savePins('u1', 'st_1', mine, storage);
+    expect(loadPins('u1', 'st_1', storage)).toEqual(mine);
+    expect(loadPins('u2', 'st_1', storage)).toEqual(none);
+    expect(loadPins('u1', 'st_2', storage)).toEqual(none);
     storage.setItem('pos.pins.u1.st_1', '{abîmé');
-    expect(loadPins('u1', 'st_1', storage)).toEqual({ ids: null, cats: null, dirty: false });
+    expect(loadPins('u1', 'st_1', storage)).toEqual(none);
     expect(cleanIds(['a', '', 'a', 3, 'b'])).toEqual(['a', 'b']);
     expect(cleanIds('a')).toBeNull();
+  });
+});
+
+describe('épingles du compte modèle (0.34)', () => {
+  it('reprises tant que le caissier n’a rien choisi, jamais renvoyées ; une liste touchée devient la sienne', () => {
+    const p = pinsFromServer({
+      product_ids: ['a', 'b'], category_ids: ['c1'], defaults: { product_ids: true, category_ids: false },
+    });
+    expect(p).toEqual({ ids: ['a', 'b'], cats: ['c1'], dirty: false, idsDefault: true, catsDefault: false });
+    expect(pinsToSend(p)).toEqual({ ids: undefined, cats: ['c1'] });
+
+    const cats = pinsChanged(p, { cats: ['c2'] });
+    expect(cats).toMatchObject({ ids: ['a', 'b'], dirty: true, idsDefault: true, catsDefault: false });
+    expect(pinsToSend(cats)).toEqual({ ids: undefined, cats: ['c2'] }); // les articles suivent encore le modèle
+
+    const ids = pinsChanged(p, { ids: ['b'] });
+    expect(ids).toMatchObject({ ids: ['b'], idsDefault: false });
+    expect(pinsToSend(ids)).toEqual({ ids: ['b'], cats: ['c1'] });
+
+    // Ancien serveur (sans `defaults`) : listes du caissier.
+    expect(pinsFromServer({ product_ids: null, category_ids: null })).toEqual({
+      ids: null, cats: null, dirty: false, idsDefault: false, catsDefault: false,
+    });
   });
 });
 

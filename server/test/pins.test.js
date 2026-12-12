@@ -118,3 +118,41 @@ test('catégories épinglées : chacun les siennes, dans son ordre, sans toucher
   assert.deepEqual(again.body.category_ids, mine);
   assert.equal((await who.put('/pins', { store_id: 'st_2', category_ids: Array.from({ length: 13 }, (_, i) => `c${i}`) })).status, 400);
 });
+
+// Épingles modèles (contrat 0.34) : un caissier qui n'a rien choisi voit celles du compte choisi par l'administrateur.
+test('épingles modèles : celles du compte choisi, tant que le caissier n’a pas choisi les siennes', async () => {
+  const admin = await srv.login('admin');
+  const ids = activeIds();
+  const cats = srv.db.prepare('SELECT id FROM categories ORDER BY id').all().map((r) => r.id);
+  const adminId = srv.db.prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
+  const cashierId = srv.db.prepare("SELECT id FROM users WHERE username = 'caissier'").get().id;
+  await admin.put('/pins', { store_id: 'st_2', product_ids: [ids[4], ids[5]], category_ids: [cats[2]] });
+
+  // Réglage réservé à l'administrateur ; un caissier ne peut pas être le modèle.
+  assert.equal((await cashier.put('/admin/stores/st_2/pins-model', { user_id: adminId })).status, 403);
+  assert.equal((await admin.put('/admin/stores/st_2/pins-model', { user_id: cashierId })).status, 400);
+  assert.equal((await admin.put('/admin/stores/st_2/pins-model', { user_id: 'u_inconnu' })).status, 400);
+  const set = await admin.put('/admin/stores/st_2/pins-model', { user_id: adminId });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.equal(set.body.pins_model.user_id, adminId);
+
+  // Le responsable a choisi ses articles (liste vide plus haut) mais pas ses catégories : celles du modèle.
+  const mgr = (await manager.get('/pins?store_id=st_2')).body;
+  assert.deepEqual(mgr.product_ids, []);
+  assert.deepEqual(mgr.category_ids, [cats[2]]);
+  assert.deepEqual(mgr.defaults, { product_ids: false, category_ids: true });
+
+  // Le caissier a ses articles à lui ; ses catégories viennent du modèle jusqu'à ce qu'il les choisisse.
+  const before = (await cashier.get('/pins?store_id=st_2')).body;
+  assert.equal(before.defaults.product_ids, false);
+  assert.deepEqual(before.category_ids, [cats[2]]);
+  await cashier.put('/pins', { store_id: 'st_2', category_ids: [cats[0]] });
+  const after = (await cashier.get('/pins?store_id=st_2')).body;
+  assert.deepEqual(after.category_ids, [cats[0]]);
+  assert.equal(after.defaults.category_ids, false);
+
+  // Le modèle lui-même voit ses listes ; sans modèle, retour à null.
+  assert.equal((await admin.get('/pins?store_id=st_2')).body.defaults.product_ids, false);
+  await admin.put('/admin/stores/st_2/pins-model', { user_id: null });
+  assert.deepEqual((await manager.get('/pins?store_id=st_2')).body.category_ids, null);
+});

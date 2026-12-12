@@ -1,9 +1,10 @@
 // Épingles personnelles du caissier (contrat 0.32, catégories 0.33) : gardées sur le poste, envoyées au serveur dès
 // qu'il répond. Un changement fait hors ligne reste marqué « à envoyer » et part au retour du réseau ; sinon, les listes
-// du serveur (faites peut-être sur l'autre caisse) remplacent celles du poste.
+// du serveur (faites peut-être sur l'autre caisse) remplacent celles du poste. Tant que le caissier n'a rien choisi, le
+// serveur donne les listes du compte modèle du magasin (0.34) : elles ne sont pas renvoyées, pour suivre le modèle.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
-import { cleanIds, loadPins, MAX_CATEGORY_PINS, savePins, type PersonalPins } from './pins';
+import { loadPins, pinsChanged, pinsFromServer, pinsToSend, savePins, type PersonalPins } from './pins';
 
 export function usePersonalPins(userId: string, storeId: string, online: boolean) {
   const [pins, setPins] = useState<PersonalPins>(() => loadPins(userId, storeId));
@@ -24,10 +25,11 @@ export function usePersonalPins(userId: string, storeId: string, online: boolean
 
   const push = useCallback(async (sent: PersonalPins) => {
     try {
-      const res = await api.savePins(storeId, sent.ids, sent.cats);
+      const { ids, cats } = pinsToSend(sent);
+      const res = await api.savePins(storeId, ids, cats);
       // Reçu : les listes du serveur (articles désactivés retirés), sauf si le caissier a encore changé entre-temps.
       if (current.current === sent) {
-        keep({ ids: cleanIds(res.product_ids), cats: cleanIds(res.category_ids, MAX_CATEGORY_PINS), dirty: false });
+        keep(pinsFromServer(res));
       }
     } catch {
       // Hors ligne ou serveur injoignable : reste « à envoyer », repart au retour du réseau.
@@ -44,14 +46,14 @@ export function usePersonalPins(userId: string, storeId: string, online: boolean
     }
     api.pins(storeId).then((res) => {
       if (stale || current.current.dirty) return;
-      keep({ ids: cleanIds(res.product_ids), cats: cleanIds(res.category_ids, MAX_CATEGORY_PINS), dirty: false });
+      keep(pinsFromServer(res));
     }).catch(() => {});
     return () => { stale = true; };
   }, [online, userId, storeId, push, keep]);
 
   /** Nouvelle liste choisie par le caissier (articles, ou catégories) : affichée tout de suite, envoyée au serveur. */
   const update = useCallback((change: Partial<Pick<PersonalPins, 'ids' | 'cats'>>) => {
-    const next = { ...current.current, ...change, dirty: true };
+    const next = pinsChanged(current.current, change);
     keep(next);
     if (online) void push(next);
   }, [keep, push, online]);
