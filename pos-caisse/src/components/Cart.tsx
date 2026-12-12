@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { parseMad } from '../lib/money';
 import { lookupScan } from '../lib/scan';
-import { isBurst, MAX_GAP_MS, readScan, recordStroke, strayScanTarget, type Stroke } from '../lib/scanKeys';
+import { isBurst, MAX_GAP_MS, readScan, recordStroke, redirectEnter, redirectKey, strayScanTarget, type Redirected, type Stroke } from '../lib/scanKeys';
 import { smallestCoin } from '../lib/change';
 import { play } from '../lib/sound';
 import { roundingLabel } from '../lib/roundingRule';
@@ -43,6 +43,19 @@ interface Props {
   online: boolean; // associer un code scanné passe par le serveur
   onNewProduct: (barcode: string) => void; // code scanné inconnu : créer l'article avec ce code
   onOrderCode: (code: string) => void; // code d'une précommande BreakLine (« K7M2QX ») : la retirer
+}
+
+/** Valeur posée comme si elle avait été tapée : React voit l'événement « input » et met son état à jour. */
+function setFieldValue(el: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Entrée dans un champ du panier (remise…) : la saisie est finie, le curseur retourne au champ de scan. */
+function backToScanOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  document.getElementById('scan')?.focus();
 }
 
 export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, rounding, online, onNewProduct, onOrderCode }: Props) {
@@ -164,11 +177,29 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   // Douchette quand le curseur n'est dans aucun champ (après un toucher sur une catégorie, un bouton, le fond de
   // l'écran…) : la rafale de touches est relue et traitée comme au champ de scan, qui reprend le curseur.
   const stray = useRef<Stroke[]>([]);
+  // Champ du panier qui n'attend pas un code (quantité, remise : data-scan-redirect) : si la douchette y tape, le champ
+  // reprend sa valeur d'avant la rafale et le code est traité comme au champ de scan (pas de quantité 6 110 000…).
+  const redirect = useRef<Redirected<HTMLInputElement> | null>(null);
   const handleScanRef = useRef<(text: string) => void>(() => {});
   const isKnownRef = useRef(isKnown);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!strayScanTarget(e.target) || document.querySelector('dialog[open]')) { stray.current = []; return; }
+      if (document.querySelector('dialog[open]')) { stray.current = []; redirect.current = null; return; }
+      const field = e.target as HTMLInputElement | null;
+      if (field?.dataset?.scanRedirect !== undefined) {
+        if (e.key !== 'Enter') { redirect.current = redirectKey(redirect.current, field, field.value, e, e.timeStamp); return; }
+        const r = redirect.current;
+        redirect.current = null;
+        const code = redirectEnter(r, field, e.timeStamp, isKnownRef.current);
+        if (code === null || !r) return;
+        e.preventDefault();
+        e.stopPropagation(); // le champ ne valide pas la saisie de la douchette
+        setFieldValue(field, r.before);
+        scanRef.current?.focus();
+        handleScanRef.current(code);
+        return;
+      }
+      if (!strayScanTarget(e.target)) { stray.current = []; return; }
       if (e.key !== 'Enter') { recordStroke(stray.current, e, e.timeStamp); return; }
       const burst = stray.current;
       stray.current = [];
@@ -230,7 +261,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         <form className="scan" onSubmit={scan}>
           <div className="field">
             <Icon name="barcode" />
-            <input id="scan" ref={scanRef} autoFocus autoComplete="off" data-scan="manual" onInput={() => { setScanError(null); setUnknownCode(null); }}
+            <input id="scan" ref={scanRef} autoFocus autoComplete="off" data-scan="manual" inputMode="none" data-vkb-tap onInput={() => { setScanError(null); setUnknownCode(null); }}
               onKeyDown={(e) => recordStroke(strokes.current, e.nativeEvent, e.nativeEvent.timeStamp)}
               placeholder="Scanner ou taper un code, un nom" title="Scanner un code-barres, ou taper un code ou un nom (Ctrl+Maj+S)" aria-label="Scanner ou rechercher un article" />
             <kbd>Ctrl+Maj+S</kbd>
@@ -352,6 +383,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                             <label className="detail-field"><span>Remise</span>
                               <span className="money">
                                 <input type="number" min={0} step={0.5} value={l.discount / 100} aria-label={`Remise sur ${l.name}, en dirhams`}
+                                  data-scan-redirect onKeyDown={backToScanOnEnter}
                                   onChange={(e) => dispatch({ type: 'setDiscount', productId: l.product_id, discount: parseMad(e.target.value) ?? 0 })} />
                                 DH
                               </span>
@@ -425,6 +457,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
             <span className="label-with-mark">{special ? `Remise client spécial (${cart.customer?.discount_percent} %)` : 'Remise'}{!special && <RightMark code="sale.discount" />}</span>
             <span className="money">
               <input type="number" min={0} step={0.5} value={cart.globalDiscount / 100} disabled={special}
+                data-scan-redirect onKeyDown={backToScanOnEnter}
                 title={special ? 'Remise fixée par le propriétaire pour ce client' : undefined}
                 onChange={(e) => dispatch({ type: 'setGlobalDiscount', amount: parseMad(e.target.value) ?? 0 })} />
               DH

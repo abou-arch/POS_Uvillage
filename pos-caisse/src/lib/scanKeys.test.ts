@@ -4,6 +4,10 @@ import {
   readScan,
   recordStroke,
   strayScanTarget,
+  returnsToScan,
+  redirectEnter,
+  redirectKey,
+  type Redirected,
   usChar,
   type Stroke,
 } from "./scanKeys";
@@ -121,5 +125,61 @@ describe('douchette hors des champs', () => {
     expect(strayScanTarget(el('TEXTAREA'))).toBe(false);
     expect(strayScanTarget(el('SELECT'))).toBe(false);
     expect(strayScanTarget(el('DIV', { isContentEditable: true }))).toBe(false);
+  });
+});
+
+describe('douchette dans un champ quantité ou remise', () => {
+  const key = (d: string, code = `Digit${d}`) => ({ key: d, code, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+  const known = () => false;
+  const type = (value: string, digits: string, start: number, gap: number) => {
+    let r: Redirected<string> | null = null;
+    [...digits].forEach((d, i) => { r = redirectKey(r, 'qty', value, key(d), start + i * gap); value += d; });
+    return r as Redirected<string> | null;
+  };
+
+  it('rafale + Entrée : le code lu, et la valeur d’avant pour remettre le champ', () => {
+    const r = type('2', '6110000000028', 1000, 8);
+    expect(r?.before).toBe('2');
+    expect(redirectEnter(r, 'qty', 1000 + 13 * 8, known)).toBe('6110000000028');
+  });
+
+  it('AZERTY : relu d’après les touches physiques', () => {
+    let r: Redirected<string> | null = null;
+    [['&', 'Digit1'], ['é', 'Digit2'], ['"', 'Digit3'], ["'", 'Digit4']].forEach(([k, code], i) => {
+      r = redirectKey(r, 'qty', '1', { ...key(k), code }, 500 + i * 5);
+    });
+    expect(redirectEnter(r, 'qty', 520, known)).toBe('1234');
+  });
+
+  it('frappe à la main : l’Entrée valide la quantité, rien n’est détourné', () => {
+    const r = type('', '12', 1000, 300);
+    expect(redirectEnter(r, 'qty', 1700, known)).toBeNull();
+    expect(redirectEnter(null, 'qty', 0, known)).toBeNull();
+    // Rafale finie depuis longtemps, ou Entrée dans un autre champ : non plus.
+    const burst = type('1', '611000', 0, 5);
+    expect(redirectEnter(burst, 'qty', 5000, known)).toBeNull();
+    expect(redirectEnter(burst, 'remise', 30, known)).toBeNull();
+  });
+
+  it('après une pause, une nouvelle série retient la valeur tapée à la main', () => {
+    let r = type('', '3', 0, 0);
+    r = redirectKey(r, 'qty', '3', key('6'), 2000);
+    expect(r.before).toBe('3');
+    expect(r.strokes).toHaveLength(1);
+  });
+});
+
+describe('retour au champ de scan après un toucher', () => {
+  const body = { tagName: 'BODY' };
+  it('bouton, lien, ou nulle part : oui', () => {
+    expect(returnsToScan(null, body)).toBe(true);
+    expect(returnsToScan(body, body)).toBe(true);
+    expect(returnsToScan({ tagName: 'BUTTON' }, body)).toBe(true);
+    expect(returnsToScan({ tagName: 'a' }, body)).toBe(true);
+  });
+  it('champ que le caissier vient de toucher : non', () => {
+    expect(returnsToScan({ tagName: 'INPUT' }, body)).toBe(false);
+    expect(returnsToScan({ tagName: 'SELECT' }, body)).toBe(false);
+    expect(returnsToScan({ tagName: 'TEXTAREA' }, body)).toBe(false);
   });
 });

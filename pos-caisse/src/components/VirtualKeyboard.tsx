@@ -5,9 +5,8 @@ import { Icon } from './ui';
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const LAYOUT_KEY = 'pos.vkb.layout'; // disposition choisie par le caissier, gardée sur le poste
-// Le focus doit suivre un toucher : sur le champ lui-même, ou sur un bouton qui ouvre une fenêtre (son champ de
-// recherche) ou le champ Client (data-vkb-auto). Ailleurs (écran d'ouverture, champ de scan où la caisse remet le
-// curseur après chaque action), il faut toucher le champ : le clavier ne cache pas un bouton sans qu'on l'ait demandé.
+// Le clavier s'ouvre seulement quand on touche le champ lui-même : jamais quand la caisse y met le curseur (champ de
+// scan après chaque action, fenêtre qui s'ouvre, champ Client…), pour ne pas cacher l'écran sans qu'on l'ait demandé.
 const TAP_MS = 1000;
 
 /** Valeur posée comme si elle avait été tapée : React voit l'événement « input » et met son état à jour. */
@@ -51,9 +50,7 @@ export function VirtualKeyboard() {
     const onFocus = (e: FocusEvent) => {
       const t = e.target;
       if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) return;
-      const recent = e.timeStamp - tap.current.at < TAP_MS;
-      const auto = t.closest('dialog') !== null || t.dataset.vkbAuto !== undefined;
-      const tapped = recent && (tap.current.el === t || (auto && t.dataset.scan !== 'manual'));
+      const tapped = e.timeStamp - tap.current.at < TAP_MS && tap.current.el === t;
       if (tapped && wantsKeyboard(t)) setField(t);
       else if (field && t !== field) close();
     };

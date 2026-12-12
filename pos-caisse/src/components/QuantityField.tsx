@@ -35,9 +35,10 @@ export function QuantityField({ quantity, unit, onChange }: { quantity: number; 
     setDraft(null);
   }
 
-  const step = (delta: number) => { setError(null); onChange(quantity + delta); };
+  // − / + : la quantité change et le curseur retourne au champ de scan, pour l'article suivant.
+  const step = (delta: number) => { setError(null); onChange(quantity + delta); document.getElementById('scan')?.focus(); };
   const input = (
-    <input inputMode={unit === 'kg' ? 'decimal' : 'numeric'} autoComplete="off" value={draft ?? shown(quantity, unit)}
+    <input inputMode={unit === 'kg' ? 'decimal' : 'numeric'} autoComplete="off" value={draft ?? shown(quantity, unit)} data-scan-redirect
       aria-label={unit === 'kg' ? 'Poids en kg' : 'Quantité'} aria-invalid={error !== null}
       onFocus={(e) => e.currentTarget.select()} onChange={(e) => change(e.target.value)} onBlur={commit}
       onKeyDown={(e) => {

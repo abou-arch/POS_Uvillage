@@ -116,3 +116,42 @@ export function strayScanTarget(target: EventTarget | null): boolean {
   if (tag !== 'INPUT') return true;
   return ['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image'].includes(String(el.type).toLowerCase());
 }
+
+/** Rafale en cours dans un champ du panier qui n'attend pas de code (quantité, remise, client) : sa valeur d'avant. */
+export interface Redirected<F> { field: F; before: string; strokes: Stroke[] }
+
+/**
+ * Touche tapée dans un tel champ : une pause plus longue que MAX_GAP_MS (ou un autre champ) commence une nouvelle
+ * série, qui retient la valeur du champ à cet instant. Renvoie la série à jour.
+ */
+export function redirectKey<F>(
+  current: Redirected<F> | null, field: F, value: string,
+  e: Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "altKey" | "metaKey">, now: number,
+): Redirected<F> {
+  const last = current?.field === field ? current.strokes[current.strokes.length - 1] : undefined;
+  const next = last && now - last.time <= MAX_GAP_MS ? current! : { field, before: value, strokes: [] };
+  recordStroke(next.strokes, e, now);
+  return next;
+}
+
+/**
+ * Entrée dans ce champ : si elle termine une rafale de douchette, le code lu (le champ reprend alors `before`) ; sinon
+ * null, et l'Entrée garde son sens habituel (valider la quantité tapée à la main).
+ */
+export function redirectEnter<F>(
+  current: Redirected<F> | null, field: F, now: number, isKnown: (text: string) => boolean,
+): string | null {
+  if (!current || current.field !== field || !isBurst(current.strokes)) return null;
+  if (now - current.strokes[current.strokes.length - 1].time > MAX_GAP_MS * 2) return null;
+  return readScan(current.strokes, "", isKnown);
+}
+
+/**
+ * Après un toucher sur l'écran de caisse, le curseur retourne-t-il au champ de scan ? Oui s'il est resté sur un bouton
+ * (− / +, catégorie, frais…) ou nulle part : sinon l'« Entrée » de la douchette réappuierait ce bouton (quantité +1).
+ * Non s'il est dans un champ que le caissier vient de toucher pour y écrire.
+ */
+export function returnsToScan(active: { tagName: string } | null, body: unknown): boolean {
+  if (!active || active === body) return true;
+  return ["BUTTON", "A", "SUMMARY", "LABEL"].includes(active.tagName.toUpperCase());
+}

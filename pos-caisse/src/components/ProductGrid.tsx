@@ -130,10 +130,10 @@ export function ProductGrid({ products: catalog, categories, brands, onAdd, onNe
           onScanCode(code);
         }}>
           <Icon name="search" />
-          <input type="search" placeholder="Rechercher ou scanner…" aria-label="Rechercher un article par nom, code ou code-barres"
+          <input type="search" inputMode="none" data-vkb-tap placeholder="Rechercher ou scanner…" aria-label="Rechercher un article par nom, code ou code-barres"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </form>
-        {brands.length > 0 && <select className="brand-filter" value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="Marque">
+        {brands.length > 0 && <select className="brand-filter" value={brandId} onChange={(e) => { setBrandId(e.target.value); document.getElementById('scan')?.focus(); }} aria-label="Marque">
           <option value="">Marque</option>
           {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>}

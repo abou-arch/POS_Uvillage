@@ -24,6 +24,8 @@ describe('clavier à l’écran', () => {
     expect(wantsKeyboard({ tagName: 'INPUT', type: 'number' })).toBe(true);
     expect(wantsKeyboard({ tagName: 'TEXTAREA' })).toBe(true);
     expect(wantsKeyboard({ tagName: 'INPUT', type: 'text', inputMode: 'none' })).toBe(false);
+    // Champ de scan et recherche : pas de clavier du système, celui de la caisse quand on les touche.
+    expect(wantsKeyboard({ tagName: 'INPUT', type: 'search', inputMode: 'none', dataset: { vkbTap: '' } })).toBe(true);
     expect(wantsKeyboard({ tagName: 'INPUT', type: 'checkbox' })).toBe(false);
     expect(wantsKeyboard({ tagName: 'INPUT', type: 'text', readOnly: true })).toBe(false);
     expect(wantsKeyboard({ tagName: 'INPUT', type: 'text', dataset: { noVkb: '' } })).toBe(false);

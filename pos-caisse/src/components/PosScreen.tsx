@@ -70,6 +70,7 @@ import { useBreaklineOrders } from '../db/breaklineOrders';
 import { OrdersModal } from './OrdersModal';
 import { reservedConflict, type ReservedConflict } from '../state/reserved';
 import { ProductGrid } from './ProductGrid';
+import { returnsToScan } from '../lib/scanKeys';
 import { SessionModal } from './SessionModal';
 import { PrintSheet } from './Ticket';
 import { SyncBanners, TopBar } from './TopBar';
@@ -781,6 +782,11 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       </div>
       <SyncBanners sync={sync} unreadable={unreadable} />
       <main ref={mainRef}
+        // Bouton touché (− / +, catégorie, frais, tuile…) : le curseur retourne au champ de scan, prêt pour la douchette.
+        // À la capture : certains boutons arrêtent la propagation du clic (ligne du panier).
+        onClickCapture={() => setTimeout(() => {
+          if (!document.querySelector('dialog[open]') && returnsToScan(document.activeElement, document.body)) document.getElementById('scan')?.focus();
+        }, 0)}
         style={cartWidth !== null ? ({ '--cart-w': `${cartWidth}px` } as CSSProperties) : undefined}>
         <Cart cart={cart} dispatch={cartDispatch} products={products.value} categories={categories} barcodeRules={barcodeRules} onPick={pick}
           canAddSpecial={hasRight(role, 'customer.special', (r) => r !== 'cashier')}

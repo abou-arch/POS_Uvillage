@@ -78,7 +78,9 @@ export function vkBackspace(value: string, start: number | null, end: number | n
 /** Champs servis par le clavier à l'écran : ceux qui ont déjà un pavé (inputMode « none ») sont laissés. */
 const TEXT_TYPES = new Set(['', 'text', 'search', 'tel', 'email', 'password', 'number', 'url']);
 export function wantsKeyboard(el: { tagName: string; type?: string; inputMode?: string; readOnly?: boolean; disabled?: boolean; dataset?: Record<string, string | undefined> }): boolean {
-  if (el.disabled || el.readOnly || el.inputMode === 'none' || el.dataset?.noVkb !== undefined) return false;
+  if (el.disabled || el.readOnly || el.dataset?.noVkb !== undefined) return false;
+  // inputMode « none » : pas de clavier du système ; celui de la caisse seulement si le champ le demande (data-vkb-tap).
+  if (el.inputMode === 'none' && el.dataset?.vkbTap === undefined) return false;
   if (el.tagName === 'TEXTAREA') return true;
   return el.tagName === 'INPUT' && TEXT_TYPES.has((el.type ?? '').toLowerCase());
 }
