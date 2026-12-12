@@ -798,3 +798,4 @@ button.who.has-news .who-badge { background:var(--ok); border-color:var(--ok); c
 /* Code couleur constant : vert encaisser, orange attendre, rouge retirer, bleu client et crédit. */
 .action.hold { background:hsl(36 95% 93%); border-color:hsl(36 80% 72%); color:hsl(28 80% 28%); }
 .action.hold:hover:not(:disabled) { background:hsl(36 95% 88%); }
+.grid-more { grid-column:1 / -1; height:1px; }

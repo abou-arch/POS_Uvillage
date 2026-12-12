@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, api } from '../api/client';
 import { db } from '../db/db';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
@@ -21,6 +21,9 @@ interface Props {
   storeId: string;
   online: boolean;
 }
+
+/** Tuiles affichées d'un coup ; la suite vient au défilement. */
+const GRID_PAGE = 60;
 
 // Une teinte par catégorie (variable CSS --hue) : les familles d'articles se repèrent d'un coup d'œil.
 const hueStyle = (categoryId: string | null) => {
@@ -74,6 +77,26 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
       inSection(p, section) &&
       (!brandId || p.brand_id === brandId)), query);
   }, [products, section, brandId, query]);
+
+  // Grille par paquets (lot 4) : 60 tuiles d'abord, la suite quand on approche du bas. Un changement de catégorie,
+  // de marque ou de recherche repart du début, sans recréer les tuiles déjà là (plus de clignotement ni de lenteur).
+  const filterKey = `${section}|${brandId}|${query}`;
+  const [paging, setPaging] = useState({ key: filterKey, limit: GRID_PAGE });
+  const limit = paging.key === filterKey ? paging.limit : GRID_PAGE;
+  if (paging.key !== filterKey) setPaging({ key: filterKey, limit: GRID_PAGE });
+  const gridRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { gridRef.current?.scrollTo?.({ top: 0 }); }, [filterKey]);
+  const hasMore = visible.length > limit;
+  useEffect(() => {
+    const sentinel = moreRef.current;
+    if (!hasMore || !sentinel || typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setPaging((p) => ({ ...p, limit: p.limit + GRID_PAGE }));
+    }, { root: gridRef.current, rootMargin: '400px' });
+    watch.observe(sentinel);
+    return () => watch.disconnect();
+  }, [hasMore, limit]);
 
   return (
     <section className="panel grid-panel">
@@ -135,9 +158,8 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           </button>
         ))}
       </div>
-      {/* La clé change avec le filtre : les vignettes réapparaissent en cascade à chaque catégorie. */}
-      <div className="grid" key={`${section}|${brandId}`}>
-        {visible.map((p) => {
+      <div className="grid" ref={gridRef}>
+        {visible.slice(0, limit).map((p) => {
           const tracked = p.stock_tracked !== false;
           const level = !tracked ? '' : p.stock <= 0 ? 'out' : p.stock <= p.stock_alert ? 'low' : '';
           const stock = tracked ? formatQuantity(p.stock, p.unit) : 'Sans stock'; // au poids : en kg
@@ -148,7 +170,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
               aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined} disabled={pinBusy === p.id}
               onClick={() => (pinMode ? void togglePin(p) : onAdd(p))}>
               <span className={`thumb ${p.image_url ? 'photo' : p.category_id ? '' : 'plain'}`} style={hueStyle(p.category_id)}>
-                {p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
+                {p.image_url ? <img src={p.image_url} alt="" loading="lazy" decoding="async" /> : <Icon name={categoryPictogram(category?.name)} size={30} />}
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
                 {promoActive(p) && <span className="promo-tag">-{promoPercent(p)} %</span>}
                 {p.pinned_at && <span className="pin-tag" title="Épinglé en tête de la grille"><Icon name="pin" size={14} /></span>}
@@ -172,6 +194,7 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
             </button>
           );
         })}
+        {hasMore && <div className="grid-more" ref={moreRef} aria-hidden="true" />}
         {visible.length === 0 && (
           <p className="muted grid-empty">
             {section === NO_BARCODE_SECTION
