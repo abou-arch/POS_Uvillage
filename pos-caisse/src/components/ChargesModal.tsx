@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { madInput, parseMad } from '../lib/money';
 import { formatMad } from '../lib/totals.js';
+import { MONEY_FORMAT } from '../lib/keypad';
 import { chargesError, chargesHint } from '../state/cart';
+import { Keypad } from './Keypad';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
@@ -25,7 +27,7 @@ export function ChargesModal({ current, onSave, onClose }: { current: number; on
         <label className="pay-field">
           <span>Montant des frais</span>
           <span className="money big">
-            <input data-autofocus inputMode="decimal" autoComplete="off" placeholder="0,00" aria-invalid={!!error}
+            <input data-autofocus inputMode="none" autoComplete="off" placeholder="0,00" aria-invalid={!!error}
               value={text} onChange={(e) => setText(e.target.value)} />
             DH
           </span>
@@ -35,6 +37,7 @@ export function ChargesModal({ current, onSave, onClose }: { current: number; on
             <button type="button" key={c} onClick={() => setText(madInput((cents ?? 0) + c))}>+{formatMad(c)}</button>
           ))}
         </div>
+        <Keypad value={text} onChange={setText} label="Pavé numérique des frais" format={MONEY_FORMAT} />
         <p className="muted small">Livraison, sachet, service… Ils s’ajoutent au total du ticket. Fruits et légumes : vendez l’article au kg.</p>
         {hint && <p className="notice-inline" role="status">{hint}</p>}
         {error && <p className="field-error" role="alert">{error}</p>}

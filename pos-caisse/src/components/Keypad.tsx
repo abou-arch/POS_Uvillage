@@ -1,9 +1,11 @@
-import { KEYPAD_KEYS, pressKey, type KeypadKey } from '../lib/keypad';
+import { KEYPAD_KEYS, pressKey, WEIGHT_FORMAT, type KeypadFormat, type KeypadKey } from '../lib/keypad';
 import { Icon } from './ui';
 
 // Pavé numérique pour l'écran tactile de la caisse : touches de 56 px au moins, virgule, effacement.
-export function Keypad({ value, onChange, label }: { value: string; onChange: (text: string) => void; label: string }) {
-  const press = (key: KeypadKey) => onChange(pressKey(value, key));
+export function Keypad({ value, onChange, label, format = WEIGHT_FORMAT }: {
+  value: string; onChange: (text: string) => void; label: string; format?: KeypadFormat;
+}) {
+  const press = (key: KeypadKey) => onChange(pressKey(value, key, format));
   return (
     <div className="keypad" role="group" aria-label={label}>
       {KEYPAD_KEYS.map((k) => (

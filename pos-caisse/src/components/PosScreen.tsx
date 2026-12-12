@@ -30,7 +30,7 @@ import { METHOD_LABELS } from '../state/payment';
 import { uuidv4 } from '../lib/uuid';
 import { actionStockError, cartReducer, cartStockError, emptyCart, pickupError, type CartAction } from '../state/cart';
 import { api, ApiError } from '../api/client';
-import { holdCart, refreshFromCatalog } from '../state/held';
+import { cleanNote, holdCart, refreshFromCatalog } from '../state/held';
 import { loadLastReceipt, saveLastReceipt } from '../state/lastReceipt';
 import {
   closingNeedsApproval, discountNeedsApproval, discountsOverLimit, hasRight, limitLabel, needsApproval, type GuardedAction,
@@ -45,6 +45,7 @@ import { markRotatingDone, rotatingDone, rotatingQueue, rotatingText, type Rotat
 import { RightMark } from './rights';
 import { useRight } from './rightsContext';
 import { useHeldSales } from '../state/useHeldSales';
+import { TOAST_MS, useAutoDismiss } from '../state/useAutoDismiss';
 import { usePrint } from '../state/usePrint';
 import type { SyncState } from '../sync/useSync';
 import type { Approver, CashCountLine, CashMovementType, CreatedProduct, Payment, Product, Sale, Session } from '../types';
@@ -190,6 +191,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const [creatingProduct, setCreatingProduct] = useState<{ barcode: string } | null>(null);
   const [rightDone, setRightDone] = useState<{ text: string; ok: boolean } | null>(null); // droit donné depuis la caisse (0.21)
   const [productDone, setProductDone] = useState<CreatedProduct | null>(null); // article créé : stock de départ annoncé
+  // Notifications qui disparaissent seules : réussite 8 s, erreur 10 s, prix changés à la reprise 15 s.
+  useAutoDismiss(error, () => setError(null), TOAST_MS.error);
+  useAutoDismiss(resumeNotice, () => setResumeNotice(null), TOAST_MS.notice);
+  useAutoDismiss(refundDone, () => setRefundDone(null), TOAST_MS.done);
+  useAutoDismiss(cancelDone, () => setCancelDone(null), TOAST_MS.done);
+  useAutoDismiss(rightDone, () => setRightDone(null), TOAST_MS.done);
+  useAutoDismiss(productDone, () => setProductDone(null), TOAST_MS.done);
+  useAutoDismiss(paymentDone, () => setPaymentDone(null), TOAST_MS.done);
   const [weighing, setWeighing] = useState<Product | null>(null); // article au poids dont le caissier tape le poids
   const limits = discountLimits(session);
   const role = rights;
@@ -678,12 +687,6 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <Icon name="printer" size={18} /><span className="label optional">{receipt?.printed === false ? 'Imprimer' : 'Réimprimer'}</span>
         </button>
       </TopBar>
-      {error && (
-        <p className="banner" role="alert">
-          <Icon name="alert" size={18} />{error}
-          <button type="button" className="link" onClick={() => setError(null)}>Fermer</button>
-        </p>
-      )}
       {clockWrong && (
         <p className="banner" role="alert">
           <Icon name="alert" size={18} />
@@ -693,48 +696,6 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       )}
       {products.loaded && products.value.length === 0 && sync.connection === 'offline' && (
         <p className="banner"><Icon name="alert" size={18} />Catalogue vide sur ce poste : connectez la caisse au serveur une première fois.</p>
-      )}
-      {resumeNotice && (
-        <p className="banner notice" role="status">
-          <Icon name="alert" size={18} />{resumeNotice}
-          <button type="button" className="link" onClick={() => setResumeNotice(null)}>Compris</button>
-        </p>
-      )}
-      {refundDone && (
-        <p className="banner notice" role="status">
-          <Icon name="check" size={18} />
-          Retour {refundDone.refund.number} enregistré : {formatMad(refundDone.refund.totals.ttc)} rendus
-          ({refundDone.refund.payments.map((p) => `${METHOD_LABELS[p.method].toLowerCase()} ${formatMad(p.amount)}`).join(', ')}).
-          <button type="button" className="link" onClick={() => printRefund(refundDone, true)}>Réimprimer le ticket</button>
-          <button type="button" className="link" onClick={() => setRefundDone(null)}>Fermer</button>
-        </p>
-      )}
-      {cancelDone && (
-        <p className="banner notice" role="status">
-          <Icon name="check" size={18} />
-          Vente {cancelDone.sale.number} annulée, articles remis en stock. À rendre au client :{' '}
-          {cancelGiveBack(cancelDone.sale.payments).filter((g) => g.method !== 'credit')
-            .map((g) => `${METHOD_LABELS[g.method].toLowerCase()} ${formatMad(g.amount)}`).join(', ') || 'rien (vente à crédit, dette effacée)'}.
-          <button type="button" className="link" onClick={() => printSale(cancelDone, false)}>Imprimer le ticket annulé</button>
-          <button type="button" className="link" onClick={() => setCancelDone(null)}>Fermer</button>
-        </p>
-      )}
-      {rightDone && (
-        <p className={`banner notice${rightDone.ok ? ' ok' : ''}`} role="status">
-          <Icon name={rightDone.ok ? 'check' : 'lock'} size={18} />
-          {rightDone.text}
-          <button type="button" className="link" onClick={() => setRightDone(null)}>Fermer</button>
-        </p>
-      )}
-      {productDone && (
-        <p className="banner notice ok" role="status">
-          <Icon name="check" size={18} />
-          Article {productDone.name} créé ({productDone.code})
-          {productDone.reception
-            ? ` avec ${formatQuantity(productDone.stock, productDone.unit)} en stock : arrivage ${productDone.reception.number}, que le responsable rattachera à la facture.`
-            : reception.visible ? ' sans stock : faites un « Arrivage » quand il est livré.' : ' sans stock : un responsable saisira son arrivage.'}
-          <button type="button" className="link" onClick={() => setProductDone(null)}>Fermer</button>
-        </p>
       )}
       {rotating.length > 0 && rotatingQueue(rotating, products.value).length > 0 && (
         <p className="banner notice" role="status">
@@ -757,20 +718,72 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <button type="button" className="link" onClick={() => setRecountAsk([])}>{inventory.visible ? 'Plus tard' : 'Compris'}</button>
         </p>
       )}
-      {paymentDone && (
-        <p className="banner notice" role="status">
-          <Icon name="check" size={18} />
-          Règlement de {paymentDone.customer_name} enregistré : {formatMad(paymentDone.amount)} en {METHOD_LABELS[paymentDone.method].toLowerCase()}
-          {paymentDone.balance_before !== null ? `, reste dû ${formatMad(Math.max(paymentDone.balance_before - paymentDone.amount, 0))}` : ''}.
-          <button type="button" className="link" onClick={() => printPayment(paymentDone, true)}>Réimprimer le reçu</button>
-          <button type="button" className="link" onClick={() => setPaymentDone(null)}>Fermer</button>
-        </p>
-      )}
       {(sync.storageError || !held.saved) && (
         <p className="banner">
           <Icon name="alert" size={18} />Base locale indisponible : la caisse ne peut ni vendre hors ligne ni garder de vente en attente.
         </p>
       )}
+      {/* Messages de réussite et erreurs d'un geste : en notifications flottantes qui ne poussent pas l'écran et
+          disparaissent seules (useAutoDismiss) ; « Fermer » reste possible. */}
+      <div className="toasts">
+        {error && (
+          <p className="toast bad" role="alert">
+            <Icon name="alert" size={18} />{error}
+            <button type="button" className="link" onClick={() => setError(null)}>Fermer</button>
+          </p>
+        )}
+        {resumeNotice && (
+          <p className="toast notice" role="status">
+            <Icon name="alert" size={18} />{resumeNotice}
+            <button type="button" className="link" onClick={() => setResumeNotice(null)}>Compris</button>
+          </p>
+        )}
+        {refundDone && (
+          <p className="toast ok" role="status">
+            <Icon name="check" size={18} />
+            Retour {refundDone.refund.number} enregistré : {formatMad(refundDone.refund.totals.ttc)} rendus
+            ({refundDone.refund.payments.map((p) => `${METHOD_LABELS[p.method].toLowerCase()} ${formatMad(p.amount)}`).join(', ')}).
+            <button type="button" className="link" onClick={() => printRefund(refundDone, true)}>Réimprimer le ticket</button>
+            <button type="button" className="link" onClick={() => setRefundDone(null)}>Fermer</button>
+          </p>
+        )}
+        {cancelDone && (
+          <p className="toast ok" role="status">
+            <Icon name="check" size={18} />
+            Vente {cancelDone.sale.number} annulée, articles remis en stock. À rendre au client :{' '}
+            {cancelGiveBack(cancelDone.sale.payments).filter((g) => g.method !== 'credit')
+              .map((g) => `${METHOD_LABELS[g.method].toLowerCase()} ${formatMad(g.amount)}`).join(', ') || 'rien (vente à crédit, dette effacée)'}.
+            <button type="button" className="link" onClick={() => printSale(cancelDone, false)}>Imprimer le ticket annulé</button>
+            <button type="button" className="link" onClick={() => setCancelDone(null)}>Fermer</button>
+          </p>
+        )}
+        {rightDone && (
+          <p className={`toast${rightDone.ok ? ' ok' : ' notice'}`} role="status">
+            <Icon name={rightDone.ok ? 'check' : 'lock'} size={18} />
+            {rightDone.text}
+            <button type="button" className="link" onClick={() => setRightDone(null)}>Fermer</button>
+          </p>
+        )}
+        {productDone && (
+          <p className="toast ok" role="status">
+            <Icon name="check" size={18} />
+            Article {productDone.name} créé ({productDone.code})
+            {productDone.reception
+              ? ` avec ${formatQuantity(productDone.stock, productDone.unit)} en stock : arrivage ${productDone.reception.number}, que le responsable rattachera à la facture.`
+              : reception.visible ? ' sans stock : faites un « Arrivage » quand il est livré.' : ' sans stock : un responsable saisira son arrivage.'}
+            <button type="button" className="link" onClick={() => setProductDone(null)}>Fermer</button>
+          </p>
+        )}
+        {paymentDone && (
+          <p className="toast ok" role="status">
+            <Icon name="check" size={18} />
+            Règlement de {paymentDone.customer_name} enregistré : {formatMad(paymentDone.amount)} en {METHOD_LABELS[paymentDone.method].toLowerCase()}
+            {paymentDone.balance_before !== null ? `, reste dû ${formatMad(Math.max(paymentDone.balance_before - paymentDone.amount, 0))}` : ''}.
+            <button type="button" className="link" onClick={() => printPayment(paymentDone, true)}>Réimprimer le reçu</button>
+            <button type="button" className="link" onClick={() => setPaymentDone(null)}>Fermer</button>
+          </p>
+        )}
+      </div>
       <SyncBanners sync={sync} unreadable={unreadable} />
       <main ref={mainRef}
         style={cartWidth !== null ? ({ '--cart-w': `${cartWidth}px` } as CSSProperties) : undefined}>
@@ -830,6 +843,7 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       {showHeld && (
         <HeldListModal list={held.list} cartEmpty={cart.lines.length === 0} onResume={resume}
           onDelete={(id) => void deleteHeld(id)}
+          onNote={(sale, note) => held.add({ ...sale, note: cleanNote(note) }).catch(() => setError('Note non enregistrée : stockage local indisponible.'))}
           onClose={() => { setShowHeld(false); document.getElementById('scan')?.focus(); }} />
       )}
       {sessionReady && sessionView === 'menu' && (

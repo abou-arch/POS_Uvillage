@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { MAX_TEXT_LENGTH } from '../lib/cashSession';
 import { paymentError } from '../lib/customerPayment';
+import { MONEY_FORMAT } from '../lib/keypad';
 import { madInput, parseMad } from '../lib/money';
 import { formatMad } from '../lib/totals.js';
 import { METHOD_LABELS } from '../state/payment';
 import type { CountedMethod, Customer } from '../types';
 import { CustomerPicker } from './CustomerPicker';
+import { Keypad } from './Keypad';
 import { Modal } from './Modal';
 import { Icon } from './ui';
 
@@ -82,11 +84,12 @@ export function CustomerPaymentModal({ onSave, onClose }: {
         <label className="pay-field">
           <span>Montant reçu</span>
           <span className="money big">
-            <input id="payment-amount" inputMode="decimal" autoComplete="off" placeholder="0,00"
+            <input id="payment-amount" inputMode="none" autoComplete="off" placeholder="0,00"
               aria-invalid={!!shown && !!customer} value={text} onChange={(e) => { setText(e.target.value); setSaveError(null); }} />
             DH
           </span>
         </label>
+        <Keypad value={text} onChange={(t) => { setText(t); setSaveError(null); }} label="Pavé numérique du montant reçu" format={MONEY_FORMAT} />
         <label>
           <span>Note <small>(facultative)</small></span>
           <input value={note} maxLength={MAX_TEXT_LENGTH} autoComplete="off" placeholder="Ex. : règlement de la facture d’octobre"

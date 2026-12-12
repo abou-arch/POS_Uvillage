@@ -19,7 +19,6 @@ import { ChargesModal } from './ChargesModal';
 import { CustomerPicker } from './CustomerPicker';
 import { RightMark } from './rights';
 import { useRight, useRightsValue } from './rightsContext';
-import { HoldModal } from './HoldModal';
 import { LastSalePanel } from './LastSalePanel';
 import { MultiPaymentModal } from './MultiPaymentModal';
 import { QrPaymentModal } from './QrPaymentModal';
@@ -48,6 +47,7 @@ interface Props {
 
 export function Cart({ cart, dispatch, products, categories, barcodeRules, onPick, lastSale, onPrintLast, overLimit, onCheckout, onHold, canAddSpecial, storeId, rounding, online, onNewProduct, onOrderCode }: Props) {
   const [editingCharges, setEditingCharges] = useState(false);
+  const [showOptions, setShowOptions] = useState(false); // frais, remise, SMS : repliés, ils servent rarement
   const special = isSpecialCustomer(cart.customer);
   const scanRef = useRef<HTMLInputElement>(null);
   const strokes = useRef<Stroke[]>([]); // touches physiques du scan en cours (voir lib/scanKeys.ts)
@@ -62,7 +62,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   const discountRight = useRight('sale.discount');
   const { discountLimit } = useRightsValue();
   const stockPin = stockRight.state === 'pin';
-  const [paying, setPaying] = useState<'cash' | 'qr' | 'multiple' | 'hold' | null>(null);
+  const [paying, setPaying] = useState<'cash' | 'qr' | 'multiple' | null>(null);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const articles = articleCount(cart.lines);
   const payable = cart.lines.length > 0 && totals.ttc > 0;
@@ -342,7 +342,25 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       </div>
 
       <div className="summary">
-        <div className="adjust">
+        {/* Options repliées : ce qui est réglé reste visible en pastilles (frais, remise, SMS). */}
+        <div className="options-bar">
+          <button type="button" className={`btn secondary options-toggle ${showOptions ? 'on' : ''}`} aria-expanded={showOptions}
+            onClick={() => setShowOptions((v) => !v)} title="Frais, remise, SMS">
+            <Icon name={showOptions ? 'chevron' : 'plus'} size={16} />Options
+          </button>
+          {!showOptions && (
+            <span className="option-pills">
+              {cart.otherCharges > 0 && <button type="button" className="pill" onClick={() => setShowOptions(true)}>Frais {formatMad(cart.otherCharges)}</button>}
+              {cart.globalDiscount > 0 && (
+                <button type="button" className={`pill ${overLimit?.global ? 'bad' : ''}`} onClick={() => setShowOptions(true)}>
+                  {overLimit?.global && <Icon name="lock" size={12} />}Remise −{formatMad(cart.globalDiscount)}
+                </button>
+              )}
+              {cart.sendSms && <button type="button" className="pill" onClick={() => setShowOptions(true)}>SMS</button>}
+            </span>
+          )}
+        </div>
+        {showOptions && <div className="adjust">
           <div className="charges">
             <button type="button" className="btn secondary" onClick={() => setEditingCharges(true)} title="Frais supplémentaires (sachet, livraison…)">
               <Icon name="plus" size={16} />{cart.otherCharges > 0 ? `Frais ${formatMad(cart.otherCharges)}` : 'Frais'}
@@ -363,7 +381,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
             <input type="checkbox" checked={cart.sendSms} disabled={!canSendSms(cart)} onChange={() => dispatch({ type: 'toggleSms' })} />
             SMS
           </label>
-        </div>
+        </div>}
         <div className="total">
           <span className="label">Total à payer</span>
           <strong className="amount">{formatMad(cashDue)}</strong>
@@ -378,7 +396,8 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
 
       {/* Même ordre que Falcon POS. */}
       <div className="actions">
-        <button className="action hold" disabled={cart.lines.length === 0} onClick={() => setPaying('hold')}><strong><Icon name="pause" size={22} />Mise en attente</strong><small>Reprendre plus tard</small></button>
+        {/* Une touche : le panier part en attente tout de suite ; une note s'ajoute ensuite dans la liste d'attente. */}
+        <button className="action hold" disabled={cart.lines.length === 0} onClick={() => { onHold(''); focusScan(); }}><strong><Icon name="pause" size={22} />Mise en attente</strong><small>Reprendre plus tard</small></button>
         {/* « Multiple » de Falcon POS : plusieurs moyens de paiement pour une vente. */}
         <button className="action multiple" disabled={!payable} onClick={() => setPaying('multiple')}>
           <strong><Icon name="card" size={22} />Paiement mixte</strong><small>Carte, mobile, QR, crédit…</small>
@@ -416,11 +435,6 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       {paying === 'multiple' && (
         <MultiPaymentModal total={totals.ttc} hasCustomer={cart.customer !== null} rounding={rounding}
           onPay={(payments) => pay(payments, payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amount, 0))}
-          onClose={() => { setPaying(null); focusScan(); }} />
-      )}
-      {paying === 'hold' && (
-        <HoldModal total={totals.ttc} articles={articles}
-          onHold={(note) => { setPaying(null); onHold(note); focusScan(); }}
           onClose={() => { setPaying(null); focusScan(); }} />
       )}
     </section>

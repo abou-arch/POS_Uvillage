@@ -1,9 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { MONEY_FORMAT } from '../lib/keypad';
 import { madInput, parseMad } from '../lib/money';
 import { roundingLabel } from '../lib/roundingRule';
 import { cashRounding, formatMad, roundCash, type RoundingRule } from '../lib/totals.js';
 import { METHOD_LABELS, paymentsError } from '../state/payment';
 import type { Payment, PaymentMethod } from '../types';
+import { Keypad } from './Keypad';
 import { Modal } from './Modal';
 import { useRight } from './rightsContext';
 import { Icon } from './ui';
@@ -45,6 +47,11 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
   const gap = payments.every((p) => Number.isFinite(p.amount)) ? cashRounding(total, payments, rounding, direction) : 0;
 
   const update = (key: number, change: Partial<Row>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
+  // Pavé à l'écran : il tape dans la ligne touchée ; le premier chiffre remplace le montant proposé.
+  const [activeKey, setActiveKey] = useState<number | null>(null);
+  const [fresh, setFresh] = useState(true);
+  const active = rows.find((r) => r.key === activeKey) ?? rows[0];
+  const activate = (key: number) => { setActiveKey(key); setFresh(true); };
 
   // Une nouvelle ligne propose un autre moyen de paiement et ce qui reste à payer.
   function addRow() {
@@ -52,7 +59,9 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
     const method = methods.find((m) => !used.has(m) && (m !== 'credit' || creditAllowed)) ?? 'card';
     const rest = total - paid;
     const amount = method === 'cash' ? roundCash(rest, rounding, direction) : rest; // espèces : à la pièce près (0.26)
-    setRows([...rows, { key: nextKey.current++, method, text: rest > 0 ? madInput(amount) : '' }]);
+    const key = nextKey.current++;
+    setRows([...rows, { key, method, text: rest > 0 ? madInput(amount) : '' }]);
+    activate(key);
   }
 
   function submit(e: FormEvent) {
@@ -67,7 +76,7 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
         {gap !== 0 && <p className="pay-rounding">Espèces : {roundingLabel(gap)}, soit {formatMad(total + gap)} en tout.</p>}
         <div className="pay-rows">
           {rows.map((r, i) => (
-            <div className="pay-row" key={r.key}>
+            <div className={`pay-row ${r.key === active?.key ? 'active' : ''}`} key={r.key} onClick={() => { if (r.key !== active?.key) activate(r.key); }}>
               <select value={r.method} aria-label={refund ? 'Moyen de remboursement' : 'Moyen de paiement'}
                 onChange={(e) => update(r.key, { method: e.target.value as PaymentMethod })}>
                 {methods.map((m) => (
@@ -77,8 +86,8 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
                 ))}
               </select>
               <span className="money">
-                <input inputMode="decimal" autoComplete="off" aria-label={`Montant ${METHOD_LABELS[r.method]}`}
-                  data-autofocus={i === 0 ? true : undefined} value={r.text} onFocus={(e) => e.target.select()}
+                <input inputMode="none" autoComplete="off" aria-label={`Montant ${METHOD_LABELS[r.method]}`}
+                  data-autofocus={i === 0 ? true : undefined} value={r.text} onFocus={(e) => { e.target.select(); if (r.key !== active?.key) activate(r.key); }}
                   onChange={(e) => update(r.key, { text: e.target.value })} />
                 DH
               </span>
@@ -90,6 +99,10 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
         <button type="button" className="link add-payment" onClick={addRow}>
           <Icon name="plus" size={16} />{refund ? 'Ajouter un moyen de remboursement' : 'Ajouter un moyen de paiement'}
         </button>
+        {active && (
+          <Keypad value={fresh ? '' : active.text} label={`Pavé numérique : montant ${METHOD_LABELS[active.method]}`} format={MONEY_FORMAT}
+            onChange={(text) => { update(active.key, { text }); setFresh(false); }} />
+        )}
         <p className={`pay-status ${error ? 'pending' : 'ok'}`} role="status">{error ?? 'Le compte est bon.'}</p>
         <div className="modal-actions">
           <button type="button" className="btn secondary" onClick={onClose}>{refund ? 'Retour aux articles' : 'Annuler'}</button>

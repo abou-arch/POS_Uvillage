@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readQuantity } from '../state/cart';
-import { pressKey, type KeypadKey } from './keypad';
+import { MONEY_FORMAT, pressKey, type KeypadKey } from './keypad';
 
 const type = (...keys: KeypadKey[]) => keys.reduce((t, k) => pressKey(t, k), '');
 
@@ -20,5 +20,15 @@ describe('pavé numérique du poids', () => {
     expect(pressKey('1.2', '5')).toBe('1,25');
     expect(type('1', ',', '5', 'back')).toBe('1,');
     expect(type('1', ',', '5', 'clear')).toBe('');
+  });
+});
+
+describe('pavé numérique des montants', () => {
+  const money = (...keys: KeypadKey[]) => keys.reduce((t, k) => pressKey(t, k, MONEY_FORMAT), '');
+  it('jusqu’à 99 999 DH, au centime', () => {
+    expect(money('2', '5', '0')).toBe('250');
+    expect(money('1', '2', '3', '4', '5', '6')).toBe('12345');
+    expect(money('3', '7', ',', '5', '0', '9')).toBe('37,50');
+    expect(money(',', '5')).toBe('0,5');
   });
 });
