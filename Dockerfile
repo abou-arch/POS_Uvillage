@@ -11,6 +11,10 @@ RUN npm --prefix back-office ci
 COPY pos-caisse pos-caisse
 COPY back-office back-office
 RUN npm --prefix pos-caisse run build:tunnel && npm --prefix back-office run build:tunnel
+# Versions brotli et gzip de chaque fichier, faites une fois ici : le serveur les envoie sans rien calculer.
+COPY server/package.json server/
+COPY server/src/precompress.js server/src/
+RUN node server/src/precompress.js pos-caisse/dist back-office/dist
 
 # 2. Serveur.
 FROM node:24-bookworm-slim
