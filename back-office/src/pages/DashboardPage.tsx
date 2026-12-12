@@ -9,7 +9,8 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat, type IconName } from '../components/ui'
 import { compactMad, EXPENSE_COLORS, METHOD_COLORS, monthLabel } from '../lib/charts'
 import { formatDateTime, formatDay, formatMad, formatQuantity, plural, variation } from '../lib/format'
-import { useApp, useLoad } from '../lib/hooks'
+import { NEW_LINK, useApp, useLoad } from '../lib/hooks'
+import { pageAllowed } from '../lib/permissions'
 import { periodLabel, periodRange } from '../lib/period'
 const SERIES = { sales: { label: 'Ventes', color: 'var(--s1)' }, purchases: { label: 'Achats', color: 'var(--s2)' }, expenses: { label: 'Dépenses', color: 'var(--s3)' } }
 
@@ -49,6 +50,35 @@ function IconTile({ icon, family, label, value, href }: { icon: IconName; family
   return href ? <a className={`tile fam-${family}`} href={href}>{body}</a> : <div className={`tile fam-${family}`}>{body}</div>
 }
 
+/**
+ * Raccourcis : les gestes quotidiens à une touche (la fenêtre de création s'ouvre directement), et ce qui attend une
+ * vérification. Seulement les pages ouvertes à cet utilisateur.
+ */
+function Shortcuts({ warnings }: { warnings: number }) {
+  const { me } = useApp()
+  const items: { page: string; href: string; icon: IconName; label: string; family: Family; count?: number }[] = [
+    { page: 'ventes', href: '#/ventes', icon: 'receipt', label: 'Ventes du jour', family: 'sales' },
+    { page: 'articles', href: `#/articles/${NEW_LINK}`, icon: 'plus', label: 'Nouvel article', family: 'invoices' },
+    { page: 'stock', href: `#/stock/${NEW_LINK}`, icon: 'truck', label: 'Réception', family: 'suppliers' },
+    { page: 'achats', href: `#/achats/${NEW_LINK}`, icon: 'invoice', label: 'Facture d’achat', family: 'buy' },
+    { page: 'depenses', href: `#/depenses/${NEW_LINK}`, icon: 'minus', label: 'Dépense', family: 'expenses' },
+    { page: 'a-verifier', href: '#/a-verifier', icon: 'alert', label: 'À vérifier', family: 'due', count: warnings },
+  ]
+  const shown = items.filter((i) => pageAllowed(me.permissions, me.user.role, i.page))
+  if (shown.length === 0) return null
+  return (
+    <nav className="shortcuts" aria-label="Raccourcis">
+      {shown.map((i) => (
+        <a key={i.page} className={`shortcut fam-${i.family}`} href={i.href}>
+          <span className="tile-icon"><Icon name={i.icon} size={22} /></span>
+          <span>{i.label}</span>
+          {i.count ? <span className="shortcut-count">{i.count}</span> : null}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
 function CountTile({ icon, family, label, value, href, more }: { icon: IconName; family: Family; label: string; value: number; href: string; more: string }) {
   return (
     <a className={`count-tile fam-${family}`} href={href}>
@@ -86,19 +116,20 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
 
   return (
     <>
-      <h2 className="section-title">Depuis le début</h2>
-      <div className="tiles">
-        <IconTile icon="bag" family="buy" label="Achats à payer" value={formatMad(o.totals.purchases_due)} href="#/achats" />
-        <IconTile icon="wallet" family="due" label="Crédit clients à encaisser" value={formatMad(o.totals.sales_due)} href="#/clients" />
-        <IconTile icon="cart" family="sales" label="Ventes nettes" value={formatMad(o.totals.sales)} href="#/ventes" />
-        <IconTile icon="minus" family="expenses" label="Dépenses" value={formatMad(o.totals.expenses)} href="#/depenses" />
-      </div>
+      <Shortcuts warnings={warnings} />
       <h2 className="section-title">Aujourd’hui</h2>
       <div className="tiles">
         <IconTile icon="bag" family="buy" label="Achats facturés" value={formatMad(o.today_totals.purchases)} />
         <IconTile icon="wallet" family="due" label="Argent encaissé" value={formatMad(o.today_totals.received)} />
         <IconTile icon="cart" family="sales" label="Ventes nettes" value={formatMad(o.today_totals.sales)} />
         <IconTile icon="minus" family="expenses" label="Dépenses" value={formatMad(o.today_totals.expenses)} />
+      </div>
+      <h2 className="section-title">Depuis le début</h2>
+      <div className="tiles">
+        <IconTile icon="bag" family="buy" label="Achats à payer" value={formatMad(o.totals.purchases_due)} href="#/achats" />
+        <IconTile icon="wallet" family="due" label="Crédit clients à encaisser" value={formatMad(o.totals.sales_due)} href="#/clients" />
+        <IconTile icon="cart" family="sales" label="Ventes nettes" value={formatMad(o.totals.sales)} href="#/ventes" />
+        <IconTile icon="minus" family="expenses" label="Dépenses" value={formatMad(o.totals.expenses)} href="#/depenses" />
       </div>
       <div className="tiles">
         <CountTile icon="users" family="customers" label="Clients" value={o.counts.customers} href="#/clients" more="Voir les clients" />

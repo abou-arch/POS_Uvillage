@@ -7,7 +7,7 @@ import { OutOfStockPanel } from '../components/OutOfStockPanel'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { formatDateTime, formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
-import { useApp, useLoad, useRight } from '../lib/hooks'
+import { leaveNewLink, newFromLink, useApp, useLoad, useRight } from '../lib/hooks'
 import { periodRange } from '../lib/period'
 
 type Kind = 'receipt' | 'adjustment' | 'inventory'
@@ -20,7 +20,7 @@ const KINDS: { kind: Kind; label: string; help: string }[] = [
 export function StockPage() {
   const { storeId, period, timeZone } = useApp()
   const [kind, setKind] = useState<'' | MoveKind>('')
-  const [form, setForm] = useState<Kind | null>(null)
+  const [form, setForm] = useState<Kind | null>(() => (newFromLink('stock') ? 'receipt' : null)) // raccourci : réception
   const range = periodRange(period, timeZone)
   const { data, error, loading, reload } = useLoad(
     () => api.get<StockMove[]>(`/admin/stock-moves${qs({ store_id: storeId, kind, ...range, limit: PAGE_SIZE * 4 })}`),
@@ -63,7 +63,7 @@ export function StockPage() {
           </div>
         )}
       </Panel>
-      {form && <MoveForm kind={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); reload() }} />}
+      {form && <MoveForm kind={form} onClose={() => { setForm(null); leaveNewLink('stock') }} onSaved={() => { setForm(null); leaveNewLink('stock'); reload() }} />}
     </>
   )
 }

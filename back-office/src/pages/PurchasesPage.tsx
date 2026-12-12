@@ -8,7 +8,7 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { centsToInput, formatDateTime, formatDay, formatMad, formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
-import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
+import { go, leaveNewLink, newFromLink, useApp, useDebounced, useLoad } from '../lib/hooks'
 import { dayIn, periodRange } from '../lib/period'
 import { dueAfter, lineTotal, purchaseTotal } from '../lib/purchase'
 
@@ -19,7 +19,7 @@ export function PurchasesPage() {
   const [search, setSearch] = useState('')
   const [due, setDue] = useState(false)
   const [offset, setOffset] = useState(0)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => newFromLink('achats')) // raccourci du tableau de bord
   const [linking, setLinking] = useState<Reception | null>(null) // arrivage de la caisse à rattacher à une facture
   const [closing, setClosing] = useState<Reception | null>(null) // arrivage à clôturer sans facture
   const q = useDebounced(search)
@@ -93,7 +93,7 @@ export function PurchasesPage() {
           </>
         )}
       </Panel>
-      {creating && <PurchaseForm onClose={() => setCreating(false)} onSaved={(id) => { setCreating(false); go(`/achats/${id}`) }} />}
+      {creating && <PurchaseForm onClose={() => { setCreating(false); leaveNewLink('achats') }} onSaved={(id) => { setCreating(false); go(`/achats/${id}`) }} />}
       {linking && <PurchaseForm reception={linking} onClose={() => setLinking(null)} onSaved={(id) => { setLinking(null); go(`/achats/${id}`) }} />}
       {closing && <CloseReceptionForm reception={closing} onClose={() => setClosing(null)} onSaved={() => { setClosing(null); receptions.reload() }} />}
     </>

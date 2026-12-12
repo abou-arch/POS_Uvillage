@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import type { Printing, Rounding, Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
-import { Badge, Button, Field, Icon, PageHeader, Panel } from '../components/ui'
+import { Badge, Button, Field, Icon, PageHeader, Panel, type IconName } from '../components/ui'
 import { centsToInput, formatMad, parseMad } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
 import { roundCash, ROUNDING_STEPS } from '../lib/rounding'
@@ -36,12 +36,24 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Réglages" />
-      <StockPolicyPanel />
-      <TestResetPanel />
+      {/* Sommaire : chaque réglage à une touche (l'adresse #/… sert à la navigation, on fait défiler sans la changer). */}
+      {isAdmin && (
+        <nav className="settings-index" aria-label="Sommaire des réglages">
+          {SECTIONS.map((x) => (
+            <button key={x.id} type="button" className={`chip${x.id === 'reglage-danger' ? ' danger' : ''}`}
+              onClick={() => document.getElementById(x.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              <Icon name={x.icon} size={14} />{x.label}
+            </button>
+          ))}
+        </nav>
+      )}
       {isAdmin && <>
-      <PrintingPanel />
-      <RoundingPanel />
-      <form onSubmit={submit} className="grid">
+      <div id="reglage-impression" className="settings-anchor"><PrintingPanel /></div>
+      <div id="reglage-arrondi" className="settings-anchor"><RoundingPanel /></div>
+      </>}
+      <div id="reglage-stock" className="settings-anchor"><StockPolicyPanel /></div>
+      {isAdmin && <>
+      <form id="reglage-general" onSubmit={submit} className="grid settings-anchor">
         <Panel title="Taux de TVA">
           <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
             <p className="notice"><Icon name="info" />Liste provisoire (20, 14, 10, 7, 0 %) : faites-la valider par votre comptable.</p>
@@ -71,11 +83,22 @@ export function SettingsPage() {
           <Button type="submit" variant="primary" icon="check" busy={busy} disabled={rates.length === 0 || !timeZone.trim()}>Enregistrer</Button>
         </div>
       </form>
-      <BreaklinePanel />
+      <div id="reglage-breakline" className="settings-anchor"><BreaklinePanel /></div>
       </>}
+      {/* Tout en bas, à part : l'action qui efface. */}
+      <div id="reglage-danger" className="settings-anchor danger-zone"><TestResetPanel /></div>
     </>
   )
 }
+
+const SECTIONS: { id: string; label: string; icon: IconName }[] = [
+  { id: 'reglage-impression', label: 'Impression du ticket', icon: 'print' },
+  { id: 'reglage-arrondi', label: 'Arrondi des espèces', icon: 'coins' },
+  { id: 'reglage-stock', label: 'Vente hors stock', icon: 'box' },
+  { id: 'reglage-general', label: 'TVA et fuseau horaire', icon: 'settings' },
+  { id: 'reglage-breakline', label: 'BreakLine', icon: 'merge' },
+  { id: 'reglage-danger', label: 'Remise à zéro', icon: 'trash' },
+]
 
 const DEFAULT_ROUNDING: Rounding = { step: 50, tie: 'customer' }
 

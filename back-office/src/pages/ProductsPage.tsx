@@ -10,7 +10,7 @@ import { shrinkPhoto } from '../lib/photos'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { autoCodeHint, codeMissing, codeToSend } from '../lib/productCode'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
-import { go, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
+import { go, leaveNewLink, newFromLink, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
 
 type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophoto'
 
@@ -18,10 +18,10 @@ type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophot
 const barcodeShape = (v: string) => /^[\x21-\x7E]{3,128}$/.test(v.replace(/\s+/g, ''))
 
 /** Origine de l'article par rapport à BreakLine (site de précommande). */
-function SourceBadge({ p }: { p: Product }) {
+function SourceBadge({ p, quiet = false }: { p: Product; quiet?: boolean }) {
   if (p.source === 'breakline') return <Badge tone="blue">BreakLine</Badge>
   if (p.source === 'linked') return <Badge tone="blue">Relié</Badge>
-  return <Badge>Caisse seulement</Badge>
+  return quiet ? null : <Badge>Caisse seulement</Badge> // dans la liste : le cas courant ne s'affiche pas
 }
 
 /** Corps complet attendu par PUT /admin/products/:id, à partir d'un article déjà chargé. */
@@ -40,7 +40,7 @@ export function ProductsPage() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<Status>('active')
   const [category, setCategory] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => newFromLink('articles')) // raccourci du tableau de bord
   const [importingPhotos, setImportingPhotos] = useState(false)
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -145,7 +145,12 @@ export function ProductsPage() {
                         <input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Sélectionner ${p.code}`} />
                       </td>
                       <td className="nowrap"><a href={`#/articles/${p.id}`} onClick={(e) => e.stopPropagation()}>{p.code}</a><span className="sub">{p.barcode}</span></td>
-                      <td>{p.name}{p.name_ar && <span className="sub" dir="rtl">{p.name_ar}</span>}</td>
+                      <td>
+                        <span className="product-cell">
+                          <span className="product-thumb" aria-hidden="true">{p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name="image" size={16} />}</span>
+                          <span>{p.name}{p.name_ar && <span className="sub" dir="rtl">{p.name_ar}</span>}</span>
+                        </span>
+                      </td>
                       <td>{p.category_name ?? <span className="muted">—</span>}</td>
                       <td>{p.unit === 'kg' ? 'kg' : 'pièce'}</td>
                       <td className="num">{stock <= 0 ? <Badge tone="red">{formatQuantity(stock, p.unit)}</Badge>
@@ -159,7 +164,8 @@ export function ProductsPage() {
                         ) : <>{formatMad(p.price_ttc)}{p.unit === 'kg' && <span className="sub">le kg</span>}</>}
                       </td>
                       <td className="num">{p.tva_rate} %</td>
-                      <td className="nowrap">{p.active ? <Badge tone="green">Actif</Badge> : <Badge>Inactif</Badge>} <SourceBadge p={p} /></td>
+                      {/* Liste épurée : seuls les cas à remarquer (inactif, relié à BreakLine) ont une pastille. */}
+                      <td className="nowrap">{!p.active && <Badge>Inactif</Badge>} <SourceBadge p={p} quiet /></td>
                     </tr>
                   )
                 })}
@@ -169,7 +175,7 @@ export function ProductsPage() {
         )}
         <Pager offset={offset} total={rows.length} onChange={setOffset} />
       </Panel>
-      {creating && <ProductForm onClose={() => setCreating(false)} onSaved={(p) => { setCreating(false); go(`/articles/${p.id}`) }} />}
+      {creating && <ProductForm onClose={() => { setCreating(false); leaveNewLink('articles') }} onSaved={(p) => { setCreating(false); go(`/articles/${p.id}`) }} />}
       {importingPhotos && <PhotoImport onClose={() => setImportingPhotos(false)} onDone={reload} />}
       {bulk && <BulkEdit ids={[...selected]} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSelected(new Set()); reload() }} />}
     </>

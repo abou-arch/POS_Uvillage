@@ -426,3 +426,20 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 /* Nouvel article : code attribué automatiquement, modifiable */
 .auto-code-value { display: flex; align-items: center; gap: 12px; min-height: 40px; }
 .auto-code-value strong { font-variant-numeric: tabular-nums; font-size: 15px; }
+/* Raccourcis du tableau de bord : les gestes quotidiens à une touche. */
+.shortcuts { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:var(--sp-3); margin-bottom:var(--sp-2); }
+.shortcut { position:relative; display:flex; align-items:center; gap:var(--sp-3); min-height:64px; padding:var(--sp-3) var(--sp-4); background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); color:var(--ink); font-weight:600; text-decoration:none; }
+.shortcut:hover { border-color:var(--fam, var(--accent)); }
+.shortcut-count { margin-left:auto; min-width:24px; padding:2px 8px; border-radius:var(--r-full); background:var(--bad); color:#fff; font-size:12px; font-weight:700; text-align:center; }
+.shortcut .tile-icon { background:var(--fam-soft, var(--surface-2)); }
+/* Liste des articles : la photo à côté du nom (la même que sur la caisse). */
+.product-cell { display:flex; align-items:center; gap:var(--sp-2); }
+.product-thumb { flex:none; display:grid; place-items:center; width:36px; height:36px; overflow:hidden; border-radius:var(--r-sm); background:var(--surface-2); color:var(--faint); }
+.product-thumb img { width:100%; height:100%; object-fit:cover; }
+.dates-error { color:var(--bad); font-size:12px; }
+/* Réglages : sommaire en haut, remise à zéro tout en bas, à part. */
+.settings-index { display:flex; flex-wrap:wrap; gap:var(--sp-2); margin-bottom:var(--sp-3); }
+.settings-index .chip { display:inline-flex; align-items:center; gap:6px; }
+.settings-index .chip.danger { color:var(--bad); }
+.settings-anchor { scroll-margin-top:72px; }
+.danger-zone { margin-top:var(--sp-5); padding-top:var(--sp-4); border-top:2px dashed var(--bad-soft); }

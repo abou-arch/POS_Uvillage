@@ -75,6 +75,14 @@ export function useRoute(): string[] {
 
 export const go = (path: string) => { window.location.hash = path }
 
+/** Raccourci « #/articles/nouveau » (tableau de bord) : la page s'ouvre directement sur sa fenêtre de création. */
+export const NEW_LINK = 'nouveau'
+export const newFromLink = (section: string) => window.location.hash === `#/${section}/${NEW_LINK}`
+/** Fenêtre de création fermée : l'adresse redevient celle de la liste, « Retour » du navigateur ne la rouvre pas. */
+export function leaveNewLink(section: string) {
+  if (newFromLink(section)) history.replaceState(null, '', `#/${section}`)
+}
+
 /** Droit de l'utilisateur sur un code (contrat 0.18) ; sans permissions (API plus ancienne) : responsables et admin. */
 export function useRight(code: string): boolean {
   const { me } = useApp()

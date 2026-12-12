@@ -8,7 +8,7 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDay, formatMad, parseMad, plural } from '../lib/format'
-import { useApp, useLoad } from '../lib/hooks'
+import { leaveNewLink, newFromLink, useApp, useLoad } from '../lib/hooks'
 import { dayIn, periodLabel, periodRange } from '../lib/period'
 
 const EXPENSE_CATEGORIES = Object.keys(EXPENSE_LABELS) as ExpenseCategory[]
@@ -17,7 +17,7 @@ const PAY_METHODS = Object.keys(PAY_METHOD_LABELS) as PayMethod[]
 export function ExpensesPage() {
   const { storeId, period, timeZone, notify } = useApp()
   const [category, setCategory] = useState<'' | ExpenseCategory>('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => newFromLink('depenses')) // raccourci du tableau de bord
   const range = periodRange(period, timeZone)
   const { data, error, loading, reload } = useLoad(
     () => api.get<ExpenseList>(`/admin/expenses${qs({ store_id: storeId, ...range, category })}`), JSON.stringify([storeId, range, category]))
@@ -90,7 +90,7 @@ export function ExpensesPage() {
           </Panel>
         </>
       )}
-      {creating && <ExpenseForm onClose={() => setCreating(false)} onSaved={() => { setCreating(false); reload() }} />}
+      {creating && <ExpenseForm onClose={() => { setCreating(false); leaveNewLink('depenses') }} onSaved={() => { setCreating(false); leaveNewLink('depenses'); reload() }} />}
     </>
   )
 }

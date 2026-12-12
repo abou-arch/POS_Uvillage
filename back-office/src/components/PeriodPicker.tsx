@@ -1,4 +1,4 @@
-// Choix de la période : préréglages, ou deux dates (366 jours au plus).
+// Choix de la période : préréglages, ou deux dates (366 jours au plus), appliquées dès qu'elles sont valides.
 import { useState } from 'react'
 import { useApp } from '../lib/hooks'
 import { customPeriod, PRESET_LABELS, presetPeriod, type Preset } from '../lib/period'
@@ -10,6 +10,12 @@ export function PeriodPicker() {
   const [start, setStart] = useState(period.start)
   const [end, setEnd] = useState(period.end)
   const custom = customPeriod(start, end)
+  function pick(nextStart: string, nextEnd: string) {
+    setStart(nextStart)
+    setEnd(nextEnd)
+    const next = customPeriod(nextStart, nextEnd)
+    if (next) setPeriod(next)
+  }
   return (
     <div className="period">
       <div className="chips" role="group" aria-label="Période">
@@ -25,15 +31,13 @@ export function PeriodPicker() {
           </button>
         ))}
       </div>
-      <form className="dates" onSubmit={(e) => { e.preventDefault(); if (custom) setPeriod(custom) }}>
-        <input type="date" value={start} aria-label="Du" onChange={(e) => setStart(e.target.value)} />
+      {/* Plus de bouton « Appliquer » : la période change dès que les deux dates sont valides. */}
+      <div className={`dates${period.preset === 'custom' ? ' on' : ''}`}>
+        <input type="date" value={start} aria-label="Du" onChange={(e) => pick(e.target.value, end)} />
         <span className="muted">au</span>
-        <input type="date" value={end} aria-label="Au" onChange={(e) => setEnd(e.target.value)} />
-        <button type="submit" className={`chip${period.preset === 'custom' ? ' on' : ''}`} disabled={!custom}
-          title={custom ? undefined : 'Dates dans l’ordre, 366 jours au plus'}>
-          Appliquer
-        </button>
-      </form>
+        <input type="date" value={end} aria-label="Au" onChange={(e) => pick(start, e.target.value)} />
+        {!custom && <small className="dates-error">Dates dans l’ordre, 366 jours au plus</small>}
+      </div>
     </div>
   )
 }

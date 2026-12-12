@@ -7,7 +7,7 @@ import { Login } from './components/Login'
 import { ClockBanner } from './components/ClockBanner'
 import { OverdueBanner } from './components/OverdueBanner'
 import { Button, ErrorBox, Icon, Loading, type IconName } from './components/ui'
-import { AppContext, type AppState, useRoute } from './lib/hooks'
+import { AppContext, type AppState, NEW_LINK, useRoute } from './lib/hooks'
 import { presetPeriod, type Period } from './lib/period'
 import { BreaklinePage } from './pages/BreaklinePage'
 import { CategoriesPage } from './pages/CategoriesPage'
@@ -36,9 +36,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Pilotage', items: [
     { path: 'tableau-de-bord', label: 'Tableau de bord', icon: 'dashboard' },
     { path: 'rapports', label: 'Rapports', icon: 'chart' },
-    { path: 'ventes-par-article', label: 'Ventes par article', icon: 'tag' },
-    { path: 'breakline', label: 'Apport de BreakLine', icon: 'chart' },
-    { path: 'a-verifier', label: 'À vérifier', icon: 'check' },
+    { path: 'ventes-par-article', label: 'Ventes par article', icon: 'cart' },
+    { path: 'breakline', label: 'Apport de BreakLine', icon: 'merge' },
+    { path: 'a-verifier', label: 'À vérifier', icon: 'alert' },
   ] },
   { group: 'Ventes', items: [
     { path: 'ventes', label: 'Ventes', icon: 'receipt' },
@@ -197,13 +197,13 @@ function page([section = 'tableau-de-bord', id]: string[]): ReactNode {
     case 'ventes': return id ? <SalePage id={id} /> : <SalesPage />
     case 'retours': return <RefundsPage />
     case 'sessions': return id ? <SessionPage id={id} /> : <SessionsPage />
-    case 'articles': return id ? <ProductPage id={id} /> : <ProductsPage />
+    case 'articles': return id && id !== NEW_LINK ? <ProductPage id={id} /> : <ProductsPage />
     case 'categories': return <CategoriesPage />
     case 'stock': return <StockPage />
     case 'inventaires': return id ? <InventorySheetPage id={id} /> : <InventoriesPage />
     case 'clients': return id ? <CustomerPage id={id} /> : <CustomersPage />
     case 'fournisseurs': return id ? <SupplierPage id={id} /> : <SuppliersPage />
-    case 'achats': return id ? <PurchasePage id={id} /> : <PurchasesPage />
+    case 'achats': return id && id !== NEW_LINK ? <PurchasePage id={id} /> : <PurchasesPage />
     case 'depenses': return <ExpensesPage />
     case 'utilisateurs': return <UsersPage /> // responsable : ses caissiers, pour les codes de mot de passe oublié
     case 'magasins': return <StoresPage />
