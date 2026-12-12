@@ -67,6 +67,13 @@ export function roleChanges(current: Permissions, edited: Record<string, Permiss
   return out
 }
 
+/** Tableau rôle × droit : pour chaque rôle modifié, ses seuls changements (ordre des rôles gardé, rôles sans changement omis). */
+export function matrixChanges(roles: { id: string; permissions: Permissions }[],
+  edited: Record<string, Record<string, PermissionLevel>>): { roleId: string; permissions: Permissions }[] {
+  return roles.map((r) => ({ roleId: r.id, permissions: roleChanges(r.permissions, edited[r.id] ?? {}) }))
+    .filter((c) => Object.keys(c.permissions).length > 0)
+}
+
 /**
  * Exceptions d'une personne après modification d'une portée (tous ses magasins : storeId null, ou un magasin) :
  * celles des autres portées sont gardées ; dans cette portée, un choix vide retire l'exception, un niveau la pose

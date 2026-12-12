@@ -11,6 +11,7 @@ import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { autoCodeHint, codeMissing, codeToSend } from '../lib/productCode'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, leaveNewLink, newFromLink, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
+import { bigChange, priceEdit } from '../lib/priceEdit'
 
 type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophoto'
 
@@ -45,7 +46,8 @@ export function ProductsPage() {
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [bulk, setBulk] = useState(false)
-  const [prices, setPrices] = useState<Record<string, string>>({})
+  const canPrice = useRight('catalog.price') // prix modifiable dans la liste : permission catalog.price
+  const [editingPrice, setEditingPrice] = useState<string | null>(null)
   const q = useDebounced(search)
   const apiStatus = status === 'low' || status === 'kg' || status === 'nophoto' ? 'active' : status === 'noprice' ? 'all' : status
   const { data, error, loading, reload } = useLoad(
@@ -68,20 +70,28 @@ export function ProductsPage() {
     setSelected((s) => { const n = new Set(s); page.forEach((p) => (allOnPage ? n.delete(p.id) : n.add(p.id))); return n })
   }
 
-  // « Sans prix » : on saisit le prix dans la liste ; Entrée enregistre et rend l'article actif (proposé aux caisses).
-  async function savePrice(p: Product) {
-    const text = prices[p.id]?.trim()
-    if (!text) return
-    const price = parseMad(text)
-    if (price === null || price <= 0) { notify('Prix invalide : un montant en DH, 2 décimales au plus.', 'error'); return }
+  // Prix modifié dans la liste : Entrée enregistre (et passe à la ligne suivante), Échap annule.
+  // « Sans prix » : le champ est ouvert sur chaque ligne et l'article devient actif (proposé aux caisses).
+  async function savePrice(p: Product, text: string): Promise<boolean> {
+    const edit = priceEdit(text, p.price_ttc)
+    if (edit.kind === 'none') return true
+    if (edit.kind === 'invalid') { notify('Prix invalide : un montant en DH supérieur à 0, 2 décimales au plus.', 'error'); return false }
+    if (bigChange(edit) && !window.confirm(`${p.name} : passer de ${formatMad(p.price_ttc)} à ${formatMad(edit.price)} (${edit.change > 0 ? '+' : ''}${edit.change} %) ?`)) return false
+    const activate = status === 'noprice'
     try {
-      await api.put<Product>(`/admin/products/${p.id}`, productBody(p, { price_ttc: price, active: true }))
-      setPrices((x) => { const { [p.id]: _done, ...rest } = x; return rest })
-      notify(`${p.code} : ${formatMad(price)}, article actif.`)
+      await api.put<Product>(`/admin/products/${p.id}`, productBody(p, { price_ttc: edit.price, ...(activate ? { active: true } : {}) }))
+      notify(`${p.code} : ${formatMad(edit.price)}${activate ? ', article actif.' : '. Les caisses le recevront à leur prochaine synchronisation.'}`)
       reload()
+      return true
     } catch (e) {
       notify(e instanceof ApiError ? e.message : 'Prix non enregistré.', 'error')
+      return false
     }
+  }
+  function priceDone(p: Product, how: PriceDone) {
+    if (how !== 'next') { setEditingPrice(null); return }
+    const i = page.findIndex((x) => x.id === p.id)
+    setEditingPrice(page[i + 1]?.id ?? null)
   }
 
   function exportCsv() {
@@ -156,12 +166,15 @@ export function ProductsPage() {
                       <td className="num">{stock <= 0 ? <Badge tone="red">{formatQuantity(stock, p.unit)}</Badge>
                         : stock <= alertOf(p) ? <Badge tone="amber">{formatQuantity(stock, p.unit)}</Badge> : formatQuantity(stock, p.unit)}</td>
                       {seesCost && <td className="num">{p.cost_price == null ? <span className="muted">—</span> : formatMad(p.cost_price)}</td>}
-                      <td className="num" onClick={status === 'noprice' ? (e) => e.stopPropagation() : undefined}>
-                        {status === 'noprice' ? (
-                          <input className="price-input" value={prices[p.id] ?? ''} inputMode="decimal" placeholder="DH TTC" aria-label={`Prix de vente : ${p.name}`}
-                            onChange={(e) => setPrices((x) => ({ ...x, [p.id]: e.target.value }))}
-                            onKeyDown={(e) => { if (e.key === 'Enter') void savePrice(p) }} onBlur={() => void savePrice(p)} />
-                        ) : <>{formatMad(p.price_ttc)}{p.unit === 'kg' && <span className="sub">le kg</span>}</>}
+                      <td className="num" onClick={canPrice ? (e) => e.stopPropagation() : undefined}>
+                        {canPrice && status === 'noprice' ? <PriceInput p={p} save={savePrice} />
+                          : canPrice && editingPrice === p.id ? <PriceInput p={p} initial={centsToInput(p.price_ttc)} save={savePrice} onDone={(how) => priceDone(p, how)} />
+                          : canPrice ? (
+                            <button type="button" className="price-edit" title="Modifier le prix" aria-label={`Modifier le prix : ${p.name}`} onClick={() => setEditingPrice(p.id)}>
+                              {formatMad(p.price_ttc)}<Icon name="edit" size={14} />
+                            </button>
+                          ) : formatMad(p.price_ttc)}
+                        {p.unit === 'kg' && <span className="sub">le kg</span>}
                       </td>
                       <td className="num">{p.tva_rate} %</td>
                       {/* Liste épurée : seuls les cas à remarquer (inactif, relié à BreakLine) ont une pastille. */}
@@ -179,6 +192,32 @@ export function ProductsPage() {
       {importingPhotos && <PhotoImport onClose={() => setImportingPhotos(false)} onDone={reload} />}
       {bulk && <BulkEdit ids={[...selected]} onClose={() => setBulk(false)} onDone={() => { setBulk(false); setSelected(new Set()); reload() }} />}
     </>
+  )
+}
+
+type PriceDone = 'saved' | 'next' | 'cancel'
+
+/** Champ de prix dans la liste : prix actuel sélectionné, Entrée enregistre, Échap ou sortie sans changement referme. */
+function PriceInput({ p, initial = '', save, onDone }: {
+  p: Product; initial?: string; save: (p: Product, text: string) => Promise<boolean>; onDone?: (how: PriceDone) => void
+}) {
+  const [text, setText] = useState(initial)
+  const busy = useRef(false) // Entrée puis perte du focus (fenêtre de confirmation) : un seul envoi
+  async function commit(how: PriceDone) {
+    if (busy.current) return
+    busy.current = true
+    const ok = await save(p, text)
+    busy.current = false
+    if (ok) onDone?.(how)
+    else if (how === 'saved' && onDone) { setText(initial); onDone('cancel') } // sortie du champ sur une erreur : on referme
+  }
+  return (
+    <input className="price-input" value={text} inputMode="decimal" placeholder="DH TTC" aria-label={`Prix de vente : ${p.name}`} autoFocus={!!onDone}
+      onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={() => void commit('saved')}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); void commit('next') }
+        if (e.key === 'Escape' && onDone) { busy.current = true; onDone('cancel') }
+      }} />
   )
 }
 

@@ -5,6 +5,10 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.28 (proposé le 12 décembre 2026)** : compteurs du menu du back-office. Ajouts seulement.
+  - §12 : `GET /api/admin/counters?store_id` → `{ review, stock_alerts, out_of_stock, receptions_open,
+    permission_requests, account_requests }`, nombres de ce qui attend une action, quelle que soit la date
+    (`account_requests` : 0 sauf pour l'administrateur). La caisse ne l'appelle pas.
 - **0.27 (proposé le 12 décembre 2026)** : photo des catégories (caisse en images). Ajouts seulement.
   - §3 : `image_url` (ou `null`) dans chaque catégorie de `GET /api/categories` : grande tuile de la caisse ; `null` :
     pictogramme deviné du nom. Réglée au back-office : `PUT /api/admin/categories/{id}/photo` (corps = la photo JPEG,
@@ -1180,6 +1184,7 @@ Révoque le token envoyé. Réponse `204`. Ouvert à tous les rôles.
 | Route | Rôle |
 |---|---|
 | `GET /api/admin/dashboard?store_id&from&to&year` | Rapport de la période, résumé de la période précédente de même durée, alertes de stock, sessions ouvertes avec leurs attendus, nombre d'opérations signalées (prix différent du catalogue, autorisation douteuse, vente reçue après la clôture, attendus différents à la clôture), clients qui doivent de l'argent, et `overview` (ci-dessous). |
+| `GET /api/admin/counters?store_id` (0.28) | Compteurs du menu, sans période : opérations à vérifier, alertes de stock, ventes hors stock à régulariser, arrivages à rattacher, droits demandés depuis la caisse, demandes de compte (administrateur). |
 | `GET /api/admin/reports?store_id&from&to` | Rapport : résumé (ventes, retours, net HT/TVA/TTC, panier moyen, annulations, remises, crédit accordé, marge si chaque article a un prix d'achat), par jour et par heure (fuseau des réglages), par moyen de paiement, article, catégorie, caissier, magasin, et par taux de TVA (retours déduits). |
 
 Les ventes annulées sont comptées à part. Le montant d'un article vendu est son payé (§7, remise globale répartie).

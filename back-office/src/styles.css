@@ -443,3 +443,62 @@ td.pick input, th.pick input { width:16px; height:16px; cursor:pointer; }
 .settings-index .chip.danger { color:var(--bad); }
 .settings-anchor { scroll-margin-top:72px; }
 .danger-zone { margin-top:var(--sp-5); padding-top:var(--sp-4); border-top:2px dashed var(--bad-soft); }
+
+/* Prix modifiable dans la liste des articles : le prix est un bouton discret, le crayon apparaît au survol. */
+.price-edit { display:inline-flex; align-items:center; gap:6px; border:1px dashed transparent; background:none; padding:4px 6px;
+  margin:-4px -6px; border-radius:6px; font:inherit; color:inherit; cursor:text; }
+.price-edit svg { opacity:0; color:var(--muted); transition:opacity .12s; }
+tr:hover .price-edit svg, .price-edit:focus-visible svg { opacity:1; }
+.price-edit:hover, .price-edit:focus-visible { border-color:var(--field); background:var(--surface); }
+
+/* Compteurs du menu de gauche : ce qui attend une action (à vérifier, stock, arrivages, demandes). */
+.nav-count { margin-left:auto; min-width:22px; height:20px; padding:0 6px; border-radius:var(--r-full); display:inline-grid; place-items:center;
+  font-size:var(--fs-xs); font-weight:700; font-variant-numeric:tabular-nums; line-height:1; }
+.nav-count.amber { background:var(--warn-soft); color:var(--warn); }
+.nav-count.red { background:var(--bad); color:var(--on-accent); }
+.menu-btn { position:relative; }
+.menu-dot { position:absolute; top:3px; right:3px; width:8px; height:8px; border-radius:50%; background:var(--bad); box-shadow:0 0 0 2px var(--surface); }
+
+/* Recherche rapide (Ctrl+K) : bouton dans la barre du haut, fenêtre en haut de l'écran, résultats groupés. */
+.quick-search-btn { display:inline-flex; align-items:center; gap:var(--sp-2); height:var(--control); min-width:260px; padding:0 var(--sp-2) 0 var(--sp-3);
+  border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface-2); color:var(--muted); font:inherit; font-size:var(--fs-md); cursor:pointer; }
+.quick-search-btn:hover { border-color:var(--field); color:var(--ink-2); }
+.quick-search-btn span { flex:1; text-align:left; }
+kbd { padding:1px 6px; border:1px solid var(--line); border-bottom-width:2px; border-radius:6px; background:var(--surface); color:var(--muted);
+  font:600 11px/1.5 var(--font); white-space:nowrap; }
+@media (max-width: 900px) { .quick-search-btn { min-width:0; } .quick-search-btn span, .quick-search-btn kbd { display:none; } }
+.quick-search { width:min(640px, calc(100vw - var(--sp-5))); margin:12vh auto auto; padding:0; border:0; border-radius:var(--r-lg);
+  box-shadow:var(--shadow-pop); color:var(--ink); overflow:hidden; }
+.quick-search::backdrop { background:var(--scrim); }
+.qs-field { display:flex; align-items:center; gap:var(--sp-2); padding:var(--sp-3) var(--sp-4); border-bottom:1px solid var(--line); color:var(--muted); }
+.qs-field input { flex:1; border:0; outline:0; height:36px; font:inherit; font-size:var(--fs-lg); color:var(--ink); background:none; box-shadow:none; }
+.qs-list { list-style:none; margin:0; padding:var(--sp-2); max-height:min(56vh, 480px); overflow:auto; }
+.qs-list:empty { display:none; }
+.qs-group { display:block; padding:var(--sp-2) var(--sp-2) var(--sp-1); color:var(--muted); font-size:var(--fs-xs); font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+.qs-list a { display:flex; align-items:center; gap:var(--sp-3); padding:var(--sp-2); border-radius:var(--r-sm); color:var(--ink); text-decoration:none; }
+.qs-list a.on { background:var(--accent-soft); color:var(--accent); }
+.qs-icon { flex:none; width:32px; height:32px; display:grid; place-items:center; border-radius:8px; background:var(--surface-2); color:var(--ink-2); overflow:hidden; }
+.qs-icon img { width:100%; height:100%; object-fit:cover; }
+.qs-text { flex:1; min-width:0; display:flex; flex-direction:column; }
+.qs-text strong { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.qs-text small { color:var(--muted); font-size:var(--fs-sm); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.qs-state { margin:0; padding:var(--sp-4); color:var(--muted); font-size:var(--fs-md); }
+
+/* Permissions : légende des quatre niveaux et sélecteur à quatre boutons dans chaque case du tableau rôle × droit. */
+.level-legend { list-style:none; display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:var(--sp-2) var(--sp-4);
+  margin:0 0 var(--sp-2); padding:var(--sp-3) var(--sp-4); background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); }
+.level-legend li { display:grid; grid-template-columns:auto 1fr; column-gap:var(--sp-2); align-items:center; font-size:var(--fs-sm); }
+.level-legend li .muted { grid-column:2; font-size:var(--fs-xs); }
+.level-dot { grid-row:span 2; width:26px; height:26px; border-radius:50%; display:grid; place-items:center; }
+.level-dot.deny, .level-switch .on.deny { background:var(--slate-soft); color:var(--ink-2); }
+.level-dot.approval, .level-switch .on.approval { background:var(--warn-soft); color:var(--warn); }
+.level-dot.allow, .level-switch .on.allow { background:var(--ok-soft); color:var(--ok); }
+.level-dot.allow_review, .level-switch .on.allow_review { background:var(--accent-soft); color:var(--accent); }
+.level-col { text-align:center; white-space:nowrap; }
+.level-switch { display:inline-flex; gap:2px; padding:2px; border:1px solid var(--line); border-radius:var(--r-full); background:var(--surface-2); }
+.level-switch.changed { border-color:var(--accent); box-shadow:var(--ring); }
+.level-switch button { width:30px; height:26px; display:grid; place-items:center; border:0; border-radius:var(--r-full); background:none;
+  color:var(--faint); cursor:pointer; transition:background-color var(--dur-fast) var(--ease); }
+.level-switch button:hover:not(.on) { background:var(--surface); color:var(--ink-2); }
+.level-switch .on { box-shadow:0 1px 2px rgb(17 19 24 / .12); }
+.level-col .sub { display:block; margin-top:2px; }

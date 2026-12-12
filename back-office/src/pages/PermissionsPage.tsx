@@ -6,10 +6,10 @@ import {
   ROLE_LABELS, type AdminUser, type Grant, type PermissionCatalog, type PermissionInfo, type PermissionLevel, type PermissionRequest,
   type RoleInfo, type UserPermissions,
 } from '../api/types'
-import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel } from '../components/ui'
+import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, type IconName } from '../components/ui'
 import { formatDateTime } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
-import { LEVEL_LABELS, LEVELS, mergeExceptions, roleChanges } from '../lib/permissions'
+import { LEVEL_LABELS, LEVELS, matrixChanges, mergeExceptions } from '../lib/permissions'
 
 const LIMIT_LABELS: Record<string, (n: number) => string> = {
   max_percent: (n) => `${n} % au plus`,
@@ -30,20 +30,18 @@ function byDomain(catalog: PermissionCatalog): [string, PermissionInfo[]][] {
 }
 
 export function PermissionsPage() {
-  const [tab, setTab] = useState<'roles' | 'people'>('people')
+  const [tab, setTab] = useState<'roles' | 'people'>('roles')
   const [version, setVersion] = useState(0) // une demande acceptée change les droits affichés « Par personne »
   const catalog = useLoad(() => api.get<PermissionCatalog>('/admin/permissions/catalog'), 'permission-catalog')
   return (
     <>
       <PageHeader title="Permissions" subtitle="Donnez les droits une fois : caissiers et responsables font ensuite seuls, à la caisse et au back-office." />
-      <p className="notice"><Icon name="info" />
-        « Avec l’accord d’un responsable » : la caisse demande le PIN d’un responsable. « Permis, à vérifier » : permis, l’opération
-        sera listée pour contrôle. Les caisses reçoivent les changements à leur synchronisation suivante, sans reconnexion :
-        la personne voit un bandeau « nouveau droit » qui lui dit où le trouver, et le bouton apparaît (cadenas : PIN d’un responsable).
-      </p>
+      <LevelLegend />
+      <p className="muted small">Les caisses reçoivent les changements à leur synchronisation suivante, sans reconnexion : la personne voit
+        un bandeau « nouveau droit » qui lui dit où le trouver.</p>
       <div className="row" style={{ display: 'flex', gap: 'var(--sp-2)', marginBottom: 'var(--sp-3)' }}>
-        <Button variant={tab === 'people' ? 'primary' : 'default'} icon="user" onClick={() => setTab('people')}>Par personne</Button>
         <Button variant={tab === 'roles' ? 'primary' : 'default'} icon="users" onClick={() => setTab('roles')}>Par rôle</Button>
+        <Button variant={tab === 'people' ? 'primary' : 'default'} icon="user" onClick={() => setTab('people')}>Par personne (exceptions)</Button>
       </div>
       <RequestsPanel onDecided={() => setVersion((v) => v + 1)} />
       {catalog.error ? <ErrorBox error={catalog.error} onRetry={catalog.reload} /> : null}
@@ -52,55 +50,92 @@ export function PermissionsPage() {
   )
 }
 
+/** Les quatre niveaux, chacun avec son icône : même légende en haut de page et dans chaque case du tableau. */
+const LEVEL_ICONS: Record<PermissionLevel, IconName> = { deny: 'x', approval: 'lock', allow: 'check', allow_review: 'eye' }
+const LEVEL_HINTS: Record<PermissionLevel, string> = {
+  deny: 'Le bouton n’apparaît pas.',
+  approval: 'La caisse demande le PIN d’un responsable.',
+  allow: 'La personne le fait seule.',
+  allow_review: 'Seule, et l’opération est listée dans « À vérifier ».',
+}
+
+function LevelLegend() {
+  return (
+    <ul className="level-legend" aria-label="Niveaux">
+      {LEVELS.map((l) => (
+        <li key={l}><span className={`level-dot ${l}`}><Icon name={LEVEL_ICONS[l]} size={14} /></span><strong>{LEVEL_LABELS[l]}</strong>
+          <span className="muted">{LEVEL_HINTS[l]}</span></li>
+      ))}
+    </ul>
+  )
+}
+
+/** Choix du niveau d'un droit pour un rôle : quatre boutons, celui choisi en couleur. */
+function LevelSwitch({ value, label, changed, onChange }: { value: PermissionLevel; label: string; changed: boolean; onChange: (l: PermissionLevel) => void }) {
+  return (
+    <div className={`level-switch${changed ? ' changed' : ''}`} role="radiogroup" aria-label={label}>
+      {LEVELS.map((l) => (
+        <button key={l} type="button" role="radio" aria-checked={value === l} className={value === l ? `on ${l}` : undefined}
+          title={`${LEVEL_LABELS[l]} : ${LEVEL_HINTS[l]}`} aria-label={LEVEL_LABELS[l]} onClick={() => onChange(l)}>
+          <Icon name={LEVEL_ICONS[l]} size={14} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Tableau rôle × droit : une colonne par rôle (l'administrateur a toujours tout), un seul « Enregistrer » pour tout. */
 function RolesTab({ catalog }: { catalog: PermissionCatalog }) {
   const { notify, reloadMe } = useApp()
   const roles = useLoad(() => api.get<RoleInfo[]>('/admin/roles'), 'roles')
-  const [roleId, setRoleId] = useState('cashier')
-  const [edited, setEdited] = useState<Record<string, PermissionLevel>>({})
+  const [edited, setEdited] = useState<Record<string, Record<string, PermissionLevel>>>({})
   const [busy, setBusy] = useState(false)
-  const role = roles.data?.find((r) => r.id === roleId)
-  const changes = role ? roleChanges(role.permissions, edited) : {}
-  const count = Object.keys(changes).length
+  const columns = (roles.data ?? []).filter((r) => r.id !== 'admin')
+  const changes = matrixChanges(columns, edited)
+  const count = changes.reduce((n, c) => n + Object.keys(c.permissions).length, 0)
 
   async function save() {
     setBusy(true)
     try {
-      await api.put(`/admin/roles/${roleId}/permissions`, { permissions: changes })
-      notify(`Rôle ${role?.name ?? roleId} enregistré.`)
+      for (const c of changes) await api.put(`/admin/roles/${c.roleId}/permissions`, { permissions: c.permissions })
+      notify(`${changes.map((c) => columns.find((r) => r.id === c.roleId)?.name ?? c.roleId).join(' et ')} : droits enregistrés. Les caisses les reçoivent à leur prochaine synchronisation.`)
       setEdited({})
-      roles.reload()
-      void reloadMe()
     } catch (err) {
       notify(err instanceof ApiError ? err.message : 'Enregistrement impossible.', 'error')
     } finally {
       setBusy(false)
+      roles.reload() // aussi après un échec en cours de route : on montre ce qui est vraiment enregistré
+      void reloadMe()
     }
   }
 
   if (roles.error) return <ErrorBox error={roles.error} onRetry={roles.reload} />
   if (!roles.data) return <Loading />
   return (
-    <Panel title="Droits d’un rôle" actions={<>
-      <select value={roleId} onChange={(e) => { setRoleId(e.target.value); setEdited({}) }} aria-label="Rôle">
-        {roles.data.filter((r) => r.id !== 'admin').map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-      </select>
+    <Panel title="Ce que chaque rôle peut faire" actions={<>
+      {count > 0 && <Button onClick={() => setEdited({})}>Annuler</Button>}
       <Button variant="primary" icon="check" busy={busy} disabled={count === 0} onClick={() => void save()}>
         {count ? `Enregistrer (${count})` : 'Enregistrer'}
       </Button>
     </>}>
-      <p className="muted small panel-body">Ce rôle s’applique à tous ceux qui l’ont, sauf exception par personne. L’administrateur a toujours tout ;
-        les utilisateurs, les permissions et la remise à zéro restent réservés à l’administrateur.</p>
-      {role && <PermissionTable catalog={catalog} render={(p) => {
-        const level = edited[p.code] ?? role.permissions[p.code]?.level ?? 'deny'
-        return (
-          <td>
-            <select value={level} aria-label={p.label} onChange={(e) => setEdited((x) => ({ ...x, [p.code]: e.target.value as PermissionLevel }))}>
-              {LEVELS.map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
-            </select>
-            {limitsText(role.permissions[p.code]) && <span className="muted small"> · {limitsText(role.permissions[p.code])}</span>}
-          </td>
-        )
-      }} head={<th>Niveau</th>} />}
+      <p className="muted small panel-body">S’applique à tous ceux qui ont ce rôle, sauf exception « Par personne ». L’administrateur a toujours tout ;
+        les utilisateurs, les permissions et la remise à zéro lui restent réservés.</p>
+      <PermissionTable catalog={catalog} head={<>{columns.map((r) => <th key={r.id} className="level-col">{r.name}</th>)}</>} render={(p) => (
+        <>
+          {columns.map((r) => {
+            const saved = r.permissions[p.code]?.level ?? 'deny'
+            const level = edited[r.id]?.[p.code] ?? saved
+            const limits = limitsText(r.permissions[p.code])
+            return (
+              <td key={r.id} className="level-col">
+                <LevelSwitch value={level} label={`${p.label} : ${r.name}`} changed={level !== saved}
+                  onChange={(l) => setEdited((x) => ({ ...x, [r.id]: { ...x[r.id], [p.code]: l } }))} />
+                {limits && <span className="sub muted small">{limits}</span>}
+              </td>
+            )
+          })}
+        </>
+      )} />
     </Panel>
   )
 }
@@ -194,10 +229,10 @@ function PermissionTable({ catalog, head, render }: {
         <thead><tr><th>Permission</th>{head}</tr></thead>
         <tbody>
           {byDomain(catalog).map(([domain, list]) => [
-            <tr key={`d-${domain}`} className="group-row"><th colSpan={4}>{catalog.domains[domain] ?? domain}</th></tr>,
+            <tr key={`d-${domain}`} className="group-row"><th colSpan={99}>{catalog.domains[domain] ?? domain}</th></tr>,
             ...list.map((p) => (
               <tr key={p.code}>
-                <td>{p.label}<span className="sub muted small"> · {p.code}</span>
+                <td title={p.code}>{p.label}
                   {p.pos && <span className="sub small pos-where">À la caisse : {p.pos}</span>}</td>
                 {render(p)}
               </tr>

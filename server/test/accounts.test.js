@@ -36,6 +36,9 @@ describe('demande de compte', () => {
     const pending = (await admin.get('/admin/users')).body.find((u) => u.username === 'yassine');
     assert.deepEqual([pending.pending, pending.active, pending.store_ids], [true, false, []]);
     assert.ok(!(await manager.get('/admin/users')).body.some((u) => u.username === 'yassine'));
+    // Compteur du menu (0.28) : la demande attend l'administrateur, le responsable ne la voit pas.
+    assert.equal((await admin.get('/admin/counters')).body.account_requests, 1);
+    assert.equal((await manager.get('/admin/counters')).body.account_requests, 0);
   });
 
   test('identifiant pris, mot de passe faible ou identifiant invalide : refusés', async () => {

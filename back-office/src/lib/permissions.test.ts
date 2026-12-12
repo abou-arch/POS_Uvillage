@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { UserException } from '../api/types'
-import { backofficeAllowed, mergeExceptions, pageAllowed, roleChanges } from './permissions'
+import { backofficeAllowed, matrixChanges, mergeExceptions, pageAllowed, roleChanges } from './permissions'
 
 const g = (level: 'deny' | 'approval' | 'allow' | 'allow_review', limits = {}) => ({ level, limits })
 
@@ -43,6 +43,19 @@ describe('modifications de la page Permissions', () => {
     expect(roleChanges(current, { 'stock.adjust': 'deny', 'sale.cancel': 'allow' }))
       .toEqual({ 'sale.cancel': { level: 'allow', limits: { max_amount: 5000 } } })
     expect(roleChanges(current, { 'stock.adjust': 'deny' })).toEqual({})
+  })
+
+  it('tableau rôle × droit : seulement les rôles et les codes changés, limites gardées', () => {
+    const roles = [
+      { id: 'cashier', permissions: { 'sale.cancel': g('approval', { max_amount: 5000 }), 'stock.adjust': g('deny') } },
+      { id: 'manager', permissions: { 'sale.cancel': g('allow'), 'stock.adjust': g('allow') } },
+    ]
+    expect(matrixChanges(roles, {})).toEqual([])
+    expect(matrixChanges(roles, { cashier: { 'stock.adjust': 'deny' }, manager: { 'stock.adjust': 'allow' } })).toEqual([])
+    expect(matrixChanges(roles, { manager: { 'stock.adjust': 'allow_review' }, cashier: { 'sale.cancel': 'allow' } })).toEqual([
+      { roleId: 'cashier', permissions: { 'sale.cancel': { level: 'allow', limits: { max_amount: 5000 } } } },
+      { roleId: 'manager', permissions: { 'stock.adjust': { level: 'allow_review', limits: {} } } },
+    ])
   })
 
   it('exceptions : la portée modifiée seulement ; vide retire ; limites gardées si le niveau ne change pas', () => {

@@ -149,6 +149,23 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     });
   });
 
+  // Compteurs du menu (contrat 0.28) : ce qui attend une action, quelle que soit la date. Léger : le back-office le
+  // redemande à chaque changement de page.
+  r.get('/counters', (req, res) => {
+    const storeIds = storesOf(req);
+    const count = (sql) => get(db, sql, ...storeIds).n;
+    res.json({
+      review: count(`SELECT COUNT(*) AS n FROM review_items WHERE (store_id IS NULL OR store_id IN (${inList(storeIds)})) AND reviewed_at IS NULL`),
+      stock_alerts: stockAlerts(db, storeIds).length,
+      out_of_stock: count(`SELECT COUNT(*) AS n FROM out_of_stock_lines WHERE store_id IN (${inList(storeIds)}) AND resolved_at IS NULL`),
+      receptions_open: count(`SELECT COUNT(*) AS n FROM receptions WHERE store_id IN (${inList(storeIds)})
+        AND purchase_id IS NULL AND closed_at IS NULL`),
+      permission_requests: count(`SELECT COUNT(*) AS n FROM permission_requests WHERE store_id IN (${inList(storeIds)}) AND status = 'pending'`),
+      // Demandes de compte : traitées par l'administrateur seul (page Utilisateurs).
+      account_requests: req.user.role === 'admin' ? get(db, 'SELECT COUNT(*) AS n FROM users WHERE pending = 1').n : 0,
+    });
+  });
+
   r.get('/reports', (req, res) => {
     const storeIds = storesOf(req);
     const period = periodOf(req);

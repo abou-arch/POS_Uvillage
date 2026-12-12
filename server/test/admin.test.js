@@ -135,6 +135,17 @@ describe('ventes, tableau de bord, clients', () => {
     assert.equal(d.customers_due.total, 1000);
   });
 
+  test('compteurs du menu (0.28) : les mêmes nombres que le tableau de bord, sans période ; caissier refusé', async () => {
+    const d = (await manager.get('/admin/dashboard?store_id=st_2')).body;
+    const c = (await manager.get('/admin/counters?store_id=st_2')).body;
+    assert.deepEqual(c, {
+      review: d.warnings.review, stock_alerts: d.stock_alerts.count, out_of_stock: d.warnings.out_of_stock,
+      receptions_open: d.warnings.receptions_open, permission_requests: d.warnings.permission_requests, account_requests: 0,
+    });
+    assert.ok(c.stock_alerts > 0); // démo : des articles sous leur seuil d'alerte
+    assert.equal((await cashier.get('/admin/counters')).status, 403);
+  });
+
   test('règlement d’une dette : jamais plus que le reste dû, idempotent', async () => {
     assert.equal((await manager.get('/admin/customers?due=1')).body[0].balance, 1000);
     const over = await manager.post('/admin/customers/c_1/payments', { store_id: 'st_2', method: 'cash', amount: 1500 });

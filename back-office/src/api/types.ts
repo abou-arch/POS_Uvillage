@@ -192,6 +192,11 @@ export interface ProductSales {
 export interface StockAlert {
   product_id: string; code: string; name: string; unit: Unit; stock_alert: number; store_id: string; store_name: string; stock: number
 }
+/** Compteurs du menu (contrat 0.28) : ce qui attend une action, sans période. */
+export interface Counters {
+  review: number; stock_alerts: number; out_of_stock: number; receptions_open: number; permission_requests: number; account_requests: number
+}
+
 export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
