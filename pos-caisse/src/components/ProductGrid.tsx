@@ -149,11 +149,11 @@ export function ProductGrid({ products, categories, brands, onAdd, onNewProduct,
           <span className="cat-pic"><Icon name="grid" size={28} /></span><span className="cat-name">Tout</span>
         </button>
         {categories.map((c) => (
-          <button key={c.id} type="button" className={`chip cat-tile ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
+          <button key={c.id} type="button" className={`chip cat-tile ${c.image_url ? 'has-photo' : ''} ${categoryId === c.id ? 'active' : ''}`} style={hueStyle(c.id)}
             aria-pressed={categoryId === c.id} onClick={() => setCategoryId(c.id)} title={c.name}>
-            <span className="cat-pic">
-              {c.image_url ? <img src={c.image_url} alt="" loading="lazy" /> : <Icon name={categoryPictogram(c.name)} size={28} />}
-            </span>
+            {/* Photo : fond de toute la tuile, recadrée (cover) ; sans photo : pictogramme en couleur. */}
+            {c.image_url ? <img className="cat-cover" src={c.image_url} alt="" loading="lazy" decoding="async" />
+              : <span className="cat-pic"><Icon name={categoryPictogram(c.name)} size={28} /></span>}
             <span className="cat-name">{c.name}</span>
           </button>
         ))}
