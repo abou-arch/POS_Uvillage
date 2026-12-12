@@ -6,6 +6,7 @@ import { api, qs } from '../api/client'
 import { EXPENSE_LABELS, METHOD_LABELS, type BreaklineCheck, type Dashboard } from '../api/types'
 import { AreaLine, Donut, GroupedBars, HBars, SignedBars } from '../components/charts'
 import { PeriodPicker } from '../components/PeriodPicker'
+import { StockVerificationPanel } from '../components/StockVerification'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat, type IconName } from '../components/ui'
 import { compactMad, EXPENSE_COLORS, METHOD_COLORS, monthLabel } from '../lib/charts'
 import { formatDateTime, formatDay, formatMad, formatQuantity, plural, variation } from '../lib/format'
@@ -29,6 +30,7 @@ export function DashboardPage() {
       <PageHeader title="Tableau de bord" subtitle={`${storeName} · ${periodLabel(period)}`}
         actions={<Button icon="refresh" small onClick={reload} busy={loading && !!data}>Actualiser</Button>} />
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
+      {pageAllowed(me.permissions, me.user.role, 'stock') && <StockVerificationPanel />}
       {!data ? (loading && <Loading />) : (
         <DashboardBody d={data} timeZone={timeZone} multiStore={!storeId && me.stores.length > 1}
           periodText={periodLabel(period)} onYear={(y) => setYear(y)} />
