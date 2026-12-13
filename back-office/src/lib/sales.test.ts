@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cashGap, distinctMethods, saleState } from './sales'
+import { cashGap, distinctMethods, per100, saleState } from './sales'
 
 const mad = (c: number) => `${(c / 100).toFixed(2)} DH`
 
@@ -16,5 +16,9 @@ describe('ventes en images', () => {
     expect(cashGap(0, mad).label).toBe('Juste')
     expect(cashGap(-2000, mad)).toMatchObject({ tone: 'red', label: 'Manque 20.00 DH' })
     expect(cashGap(500, mad)).toMatchObject({ tone: 'amber', label: 'En trop 5.00 DH' })
+  })
+  it('taux en dirhams', () => {
+    expect(per100(22.4)).toBe('22 DH sur 100 DH')
+    expect(per100(0)).toBe('0 DH sur 100 DH')
   })
 })

@@ -40,7 +40,7 @@ export function UsersPage() {
 
   return (
     <>
-      <PageHeader title="Utilisateurs" subtitle={isAdmin ? 'Caissiers, responsables et administrateurs.' : 'Les caissiers de vos magasins : donnez-leur un code s’ils ont oublié leur mot de passe.'}
+      <PageHeader title="Utilisateurs"
         actions={isAdmin && <Button icon="plus" variant="primary" onClick={() => setEditing('new')}>Nouvel utilisateur</Button>} />
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       {isAdmin && pending.length > 0 && (
@@ -96,11 +96,10 @@ export function UsersPage() {
       {approving && <ApproveForm user={approving} onClose={() => setApproving(null)} onSaved={() => { setApproving(null); reload() }} />}
       {code && (
         <Modal title={`Code pour ${code.user.name}`} onClose={() => setCode(null)} footer={<Button variant="primary" onClick={() => setCode(null)}>J’ai transmis le code</Button>}>
-          <p>Donnez ce code de vive voix à <strong>{code.user.name}</strong> (identifiant <strong>{code.user.username}</strong>).
-            Sur l’écran de connexion, il choisit « Mot de passe oublié ? », saisit ce code et son nouveau mot de passe.</p>
+          <ol className="steps-row"><li><Icon name="user" size={16} />Dites le code à {code.user.name}</li><li><Icon name="lock" size={16} />« Mot de passe oublié ? »</li><li><Icon name="check" size={16} />Code + nouveau mot de passe</li></ol>
           <p className="reset-code" aria-label={`Code ${code.code.split('').join(' ')}`}>{code.code}</p>
-          <p className="muted">Valable jusqu’à {new Date(code.expires_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} (15 minutes),
-            5 essais. Il ne sera plus jamais affiché : en cas de perte, créez-en un nouveau.</p>
+          <ul className="tip-chips"><li><Icon name="calendar" size={16} />Jusqu’à {new Date(code.expires_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</li>
+            <li><Icon name="alert" size={16} />5 essais</li><li><Icon name="eyeOff" size={16} />Affiché une seule fois</li><li><Icon name="user" size={16} />Identifiant : {code.user.username}</li></ul>
         </Modal>
       )}
     </>
@@ -270,7 +269,7 @@ function UserForm({ user, onClose, onSaved }: { user: AdminUser | null; onClose:
         {role !== 'admin' && <StoreChecks stores={stores} setStores={setStores} />}
         {role !== 'cashier' && (
           <Field label={user?.has_pin ? 'Nouveau PIN (facultatif)' : 'PIN d’autorisation'} error={pinProblem}
-            hint="6 chiffres, à taper en caisse pour autoriser une remise, un retour ou un écart. Différent du mot de passe.">
+            hint="6 chiffres, pour autoriser en caisse (remise, retour…)">
             <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} disabled={removePin} onChange={(e) => setPin(e.target.value)} />
           </Field>
         )}

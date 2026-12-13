@@ -10,7 +10,7 @@ import { PeriodPicker } from '../components/PeriodPicker'
 import { StockVerificationPanel } from '../components/StockVerification'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat, type IconName } from '../components/ui'
 import { compactMad, EXPENSE_COLORS, METHOD_COLORS, monthLabel } from '../lib/charts'
-import { formatDateTime, formatDay, formatMad, formatQuantity, plural, variation } from '../lib/format'
+import { formatDateTime, formatDay, formatMad, formatQuantity, plural } from '../lib/format'
 import { NEW_LINK, useApp, useLoad } from '../lib/hooks'
 import type { TermKey } from '../lib/glossary'
 import { pageAllowed } from '../lib/permissions'
@@ -246,12 +246,12 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
 
       <h2 className="section-title">Sur la période : {periodText}</h2>
       <div className="stats">
-        <Stat label="Chiffre d’affaires net (TTC)" value={formatMad(s.net_ttc)} delta={variation(s.net_ttc, p.net_ttc)} />
-        <Stat label="Tickets" value={s.sales_count.toLocaleString('fr-FR')} delta={variation(s.sales_count, p.sales_count)} />
-        <Stat label="Panier moyen" value={formatMad(s.average_basket)} delta={variation(s.average_basket, p.average_basket)} />
+        <Stat label="Ventes (après retours)" value={formatMad(s.net_ttc)} trend={trend(s.net_ttc, p.net_ttc)} />
+        <Stat label="Tickets" value={s.sales_count.toLocaleString('fr-FR')} trend={trend(s.sales_count, p.sales_count)} />
+        <Stat label={<>Par client <Explain term="moyenne" /></>} value={formatMad(s.average_basket)} trend={trend(s.average_basket, p.average_basket)} />
         <Stat label="Achats" value={formatMad(o.period.purchases)} hint="factures datées de la période" />
         <Stat label="Dépenses" value={formatMad(o.period.expenses)} tone={o.period.expenses ? 'red' : undefined} />
-        <Stat label="Marge brute" value={s.margin === null ? '—' : formatMad(s.margin)}
+        <Stat label={<>Gagné <Explain term="gagne" /></>} value={s.margin === null ? '—' : formatMad(s.margin)}
           hint={s.margin === null ? 'Prix d’achat manquant pour certains articles' : `TVA collectée : ${formatMad(s.net_tva)}`} />
       </div>
 

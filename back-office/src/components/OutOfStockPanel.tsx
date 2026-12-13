@@ -35,7 +35,7 @@ export function OutOfStockPanel() {
   return (
     <Panel title="Ventes hors stock à régulariser" className="out-of-stock"
       actions={<Badge tone="amber">{plural(data.total, 'ligne')}</Badge>}>
-      <p className="notice"><Icon name="info" />Vendues au-delà du stock connu. « Recompter » : comptez l’étagère, le stock devient ce nombre et toutes les lignes de l’article sont régularisées.</p>
+      <ol className="steps-row panel-body"><li><Icon name="cart" size={16} />Vendu à 0 en stock</li><li><Icon name="check" size={16} />« Recompter » l’étagère</li><li><Icon name="box" size={16} />Stock corrigé</li></ol>
       <div className="table-wrap">
         <table>
           <thead>

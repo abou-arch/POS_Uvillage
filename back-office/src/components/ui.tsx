@@ -178,13 +178,18 @@ export function PageHeader({ title, subtitle, actions, back }: { title: string; 
 }
 
 /** Indicateur clé : valeur, libellé, variation facultative. */
-export function Stat({ label, value, delta, tone, hint }: { label: string; value: ReactNode; delta?: number | null; tone?: 'green' | 'amber' | 'red'; hint?: ReactNode }) {
+/** Chiffre clé ; `trend` : l'évolution dite en mots (lib/trend.ts), jamais « +2 234 % ». */
+export function Stat({ label, value, trend, tone, hint }: {
+  label: ReactNode; value: ReactNode; trend?: { tone: 'up' | 'down' | 'same' | 'new'; text: string } | null; tone?: 'green' | 'amber' | 'red'; hint?: ReactNode
+}) {
   return (
     <div className={`stat${tone ? ` ${tone}` : ''}`}>
       <span className="stat-label">{label}</span>
       <strong className="stat-value">{value}</strong>
-      {delta !== undefined && delta !== null && (
-        <span className={`delta ${delta >= 0 ? 'up' : 'down'}`}>{delta > 0 ? '+' : ''}{delta.toLocaleString('fr-FR')} % vs période précédente</span>
+      {trend && (
+        <span className={`trend ${trend.tone}`}>
+          <Icon name={trend.tone === 'up' ? 'arrowUp' : trend.tone === 'down' ? 'arrowDown' : trend.tone === 'new' ? 'plus' : 'equal'} size={14} />{trend.text}
+        </span>
       )}
       {hint && <span className="stat-hint">{hint}</span>}
     </div>

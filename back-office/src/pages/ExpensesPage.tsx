@@ -9,7 +9,7 @@ import { Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDay, formatMad, parseMad, plural } from '../lib/format'
 import { leaveNewLink, newFromLink, useApp, useLoad } from '../lib/hooks'
-import { dayIn, periodLabel, periodRange } from '../lib/period'
+import { dayIn, periodRange } from '../lib/period'
 
 const EXPENSE_CATEGORIES = Object.keys(EXPENSE_LABELS) as ExpenseCategory[]
 const PAY_METHODS = Object.keys(PAY_METHOD_LABELS) as PayMethod[]
@@ -40,7 +40,7 @@ export function ExpensesPage() {
 
   return (
     <>
-      <PageHeader title="Dépenses" subtitle={`Charges du magasin · ${periodLabel(period)}`} actions={<>
+      <PageHeader title="Dépenses" actions={<>
         <Button icon="download" disabled={!data?.items.length} onClick={exportCsv}>Exporter</Button>
         <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvelle dépense</Button>
       </>} />

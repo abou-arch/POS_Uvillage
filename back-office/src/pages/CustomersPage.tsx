@@ -4,7 +4,7 @@ import { api, ApiError, qs } from '../api/client'
 import { METHOD_LABELS, type Customer, type CustomerDetail } from '../api/types'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
-import { formatDateTime, formatMad, parseMad, plural } from '../lib/format'
+import { formatDateTime, formatMad, parseMad } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 import { SaleHead, SaleTr } from './SalesPage'
 
@@ -24,10 +24,16 @@ export function CustomersPage() {
 
   return (
     <>
-      <PageHeader title="Clients" subtitle={data ? `${plural(data.length, 'client')} · reste dû ${formatMad(totalDue)}` : undefined} actions={<>
+      <PageHeader title="Clients" actions={<>
         <Button icon="download" disabled={!data?.length} onClick={exportCsv}>Exporter</Button>
         <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouveau client</Button>
       </>} />
+      {data && (
+        <div className="sale-sums">
+          <div><Icon name="users" size={20} /><b>{data.length.toLocaleString('fr-FR')}</b><span>{data.length > 1 ? 'clients' : 'client'}</span></div>
+          <div className={totalDue > 0 ? 'warn' : 'ok'}><Icon name="wallet" size={20} /><b>{formatMad(totalDue)}</b><span>ils vous doivent</span></div>
+        </div>
+      )}
       <div className="toolbar">
         <SearchInput value={search} onChange={setSearch} placeholder="Nom, téléphone ou matricule" />
         <div className="chips">
@@ -77,7 +83,7 @@ export function CustomerPage({ id }: { id: string }) {
           <Button icon="edit" onClick={() => setEditing(true)}>Modifier</Button>
           <Button icon="wallet" variant="primary" disabled={data.balance <= 0} onClick={() => setPaying(true)}>Encaisser un règlement</Button>
         </>} />
-      {data.balance < 0 && <p className="notice"><Icon name="info" />Ce client a un avoir de {formatMad(-data.balance)} : un article a été rendu à crédit après qu’il a réglé sa dette.</p>}
+      {data.balance < 0 && <ul className="tip-chips"><li><Icon name="wallet" size={16} />Avoir de {formatMad(-data.balance)} : à déduire de son prochain achat</li></ul>}
       <div className="stats">
         <Stat label="Reste dû" value={formatMad(Math.max(0, data.balance))} tone={data.balance > 0 ? 'amber' : 'green'} />
         <Stat label="Achats" value={data.sales.filter((s) => s.status === 'completed').length} hint={formatMad(bought)} />
@@ -204,7 +210,7 @@ function PaymentForm({ customerId, balance, onClose, onSaved }: { customerId: st
         <div className="form-actions"><Button small onClick={() => setAmount((balance / 100).toFixed(2).replace('.', ','))}>Tout le reste dû</Button></div>
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </form>
-      <p className="muted small">Un règlement en espèces reçu au back-office n’entre pas dans le tiroir d’une caisse : rangez-le à part.</p>
+      <ul className="tip-chips"><li><Icon name="coins" size={16} />Espèces reçues ici : hors tiroir de caisse</li></ul>
     </Modal>
   )
 }

@@ -24,3 +24,6 @@ export function cashGap(value: number, formatMad: (c: number) => string): SaleSt
   if (value < 0) return { tone: 'red', icon: 'arrowDown', label: `Manque ${formatMad(-value)}` }
   return { tone: 'amber', icon: 'arrowUp', label: `En trop ${formatMad(value)}` }
 }
+
+/** Un taux dit en dirhams plutôt qu'en % : 22,4 → « 22 DH sur 100 DH ». */
+export const per100 = (rate: number) => `${Math.round(rate).toLocaleString('fr-FR')} DH sur 100 DH`

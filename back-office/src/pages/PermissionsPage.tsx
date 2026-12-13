@@ -35,10 +35,8 @@ export function PermissionsPage() {
   const catalog = useLoad(() => api.get<PermissionCatalog>('/admin/permissions/catalog'), 'permission-catalog')
   return (
     <>
-      <PageHeader title="Permissions" subtitle="Donnez les droits une fois : caissiers et responsables font ensuite seuls, à la caisse et au back-office." />
+      <PageHeader title="Permissions" />
       <LevelLegend />
-      <p className="muted small">Les caisses reçoivent les changements à leur synchronisation suivante, sans reconnexion : la personne voit
-        un bandeau « nouveau droit » qui lui dit où le trouver.</p>
       <div className="row" style={{ display: 'flex', gap: 'var(--sp-2)', marginBottom: 'var(--sp-3)' }}>
         <Button variant={tab === 'roles' ? 'primary' : 'default'} icon="users" onClick={() => setTab('roles')}>Par rôle</Button>
         <Button variant={tab === 'people' ? 'primary' : 'default'} icon="user" onClick={() => setTab('people')}>Par personne (exceptions)</Button>
@@ -118,8 +116,7 @@ function RolesTab({ catalog }: { catalog: PermissionCatalog }) {
         {count ? `Enregistrer (${count})` : 'Enregistrer'}
       </Button>
     </>}>
-      <p className="muted small panel-body">S’applique à tous ceux qui ont ce rôle, sauf exception « Par personne ». L’administrateur a toujours tout ;
-        les utilisateurs, les permissions et la remise à zéro lui restent réservés.</p>
+      <ul className="tip-chips panel-body"><li><Icon name="users" size={16} />Pour tout le rôle</li><li><Icon name="lock" size={16} />L’administrateur a toujours tout</li></ul>
       <PermissionTable catalog={catalog} head={<>{columns.map((r) => <th key={r.id} className="level-col">{r.name}</th>)}</>} render={(p) => (
         <>
           {columns.map((r) => {
@@ -194,8 +191,7 @@ function PeopleTab({ catalog }: { catalog: PermissionCatalog }) {
         {changed ? `Enregistrer (${changed})` : 'Enregistrer'}
       </Button>
     </>}>
-      <p className="muted small panel-body">« Comme son rôle » : rien de particulier pour cette personne. Une exception pour un magasin passe avant
-        celle de tous ses magasins, qui passe avant le rôle.</p>
+      <ol className="steps-row panel-body"><li><Icon name="store" size={16} />Exception du magasin</li><li><Icon name="user" size={16} />puis de la personne</li><li><Icon name="users" size={16} />puis son rôle</li></ol>
       {detail.error ? <ErrorBox error={detail.error} onRetry={detail.reload} /> : !detail.data ? <Loading /> : (
         <PermissionTable catalog={catalog} head={<><th>Son rôle</th><th>Exception</th><th>Résultat</th></>} render={(p) => {
           const own = exceptionOf(p.code)

@@ -4,7 +4,7 @@ import { api, ApiError, qs } from '../api/client'
 import type { Supplier, SupplierDetail } from '../api/types'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
-import { formatDay, formatMad, plural } from '../lib/format'
+import { formatDay, formatMad } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 import { PurchaseForm, PurchaseTr } from './PurchasesPage'
 
@@ -24,10 +24,16 @@ export function SuppliersPage() {
 
   return (
     <>
-      <PageHeader title="Fournisseurs" subtitle={data ? `${plural(data.length, 'fournisseur')} · reste à payer ${formatMad(totalDue)}` : undefined} actions={<>
+      <PageHeader title="Fournisseurs" actions={<>
         <Button icon="download" disabled={!data?.length} onClick={exportCsv}>Exporter</Button>
         <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouveau fournisseur</Button>
       </>} />
+      {data && (
+        <div className="sale-sums">
+          <div><Icon name="truck" size={20} /><b>{data.length.toLocaleString('fr-FR')}</b><span>{data.length > 1 ? 'fournisseurs' : 'fournisseur'}</span></div>
+          <div className={totalDue > 0 ? 'warn' : 'ok'}><Icon name="invoice" size={20} /><b>{formatMad(totalDue)}</b><span>à leur payer</span></div>
+        </div>
+      )}
       <div className="toolbar">
         <SearchInput value={search} onChange={setSearch} placeholder="Nom, téléphone, e-mail ou ICE" />
         <div className="chips">

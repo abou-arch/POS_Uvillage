@@ -203,7 +203,7 @@ export function InventorySheetPage({ id }: { id: string }) {
         <Stat label="En trop" value={summary.surplus.toLocaleString('fr-FR')} tone={summary.surplus ? 'amber' : undefined} hint="compté > stock" />
         <Stat label="Valeur des écarts" value={formatMad(summary.value)} tone={summary.value < 0 ? 'red' : undefined} hint="au prix d’achat" />
         <Stat label="Codes-barres" value={`${coverage.withBarcode.toLocaleString('fr-FR')} / ${coverage.pieces.toLocaleString('fr-FR')}`}
-          tone={coverage.withBarcode < coverage.pieces ? 'amber' : 'green'} hint="articles à la pièce reconnus au scan et par BreakLine" />
+          tone={coverage.withBarcode < coverage.pieces ? 'amber' : 'green'} hint={<><Icon name="scan" size={12} /> reconnus au scan</>} />
       </div>
       {open && <InventoryScanner inventoryId={inv.id} rows={all}
         onCounted={(row) => setRows((rs) => rs && (rs.some((x) => x.product_id === row.product_id) ? rs.map((x) => (x.product_id === row.product_id ? row : x)) : [...rs, row]))} />}

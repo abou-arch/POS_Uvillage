@@ -19,10 +19,9 @@ export function StoresPage() {
   const done = () => { setEditing(null); setRules(null); setRegister(null); reload(); void reloadMe() }
   return (
     <>
-      <PageHeader title="Magasins et caisses" subtitle="Les caisses reçoivent ces réglages à la connexion." actions={
+      <PageHeader title="Magasins et caisses" actions={
         <Button icon="plus" variant="primary" onClick={() => setEditing('new')}>Nouveau magasin</Button>
       } />
-      <p className="notice"><Icon name="info" />Adresses, ICE et format de la balance sont des valeurs de démonstration : remplacez-les par les vôtres.</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       {!data ? loading && <Loading /> : data.length === 0 ? <Empty>Aucun magasin. Créez le premier avec « Nouveau magasin ».</Empty> : (
         <div className="grid">
@@ -183,7 +182,8 @@ function RulesForm({ store, onClose, onSaved }: { store: Store; onClose: () => v
       <Button onClick={onClose}>Annuler</Button>
       <Button variant="primary" busy={busy} onClick={submit}>Enregistrer</Button>
     </>}>
-      <p className="muted">La balance imprime des codes EAN-13 : préfixe, code article, valeur (poids en kg ou prix en DH) et chiffre de contrôle. Relevez le format exact sur une étiquette de votre balance.</p>
+      <ol className="steps-row"><li><Icon name="scan" size={16} />Préfixe</li><li><Icon name="tag" size={16} />code article</li><li><Icon name="scale" size={16} />poids ou prix</li><li><Icon name="check" size={16} />contrôle</li></ol>
+      <p className="muted small"><Icon name="info" size={14} /> Relevez le format sur une étiquette de votre balance.</p>
       {rules.length === 0 ? <Empty>Aucune règle : le magasin n’a pas de balance.</Empty> : (
         <div className="table-wrap">
           <table className="lines-editor">

@@ -6,15 +6,16 @@ import { api, qs } from '../api/client'
 import type { Category, ProductSales, ProductSalesRow } from '../api/types'
 import { AreaLine } from '../components/charts'
 import { PeriodPicker } from '../components/PeriodPicker'
-import { Button, Empty, ErrorBox, Loading, PageHeader, Panel, Stat } from '../components/ui'
+import { Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat } from '../components/ui'
 import { downloadCsv, toCsv } from '../lib/csv'
-import { formatDay, formatMad, formatQuantity, percent, plural, variation } from '../lib/format'
+import { formatDay, formatMad, formatQuantity, plural } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
-import { periodLabel, periodRange } from '../lib/period'
-import { CSV_HEAD, csvRows, evolution, rankRows, shareLabel, type Ranking } from '../lib/productSales'
+import { periodRange } from '../lib/period'
+import { trend } from '../lib/trend'
+import { CSV_HEAD, csvRows, rankRows, shareLabel, type Ranking } from '../lib/productSales'
 
 export function ProductSalesPage() {
-  const { storeId, period, timeZone, me } = useApp()
+  const { storeId, period, timeZone } = useApp()
   const range = periodRange(period, timeZone)
   const [category, setCategory] = useState('')
   const [ranking, setRanking] = useState<Ranking>('best')
@@ -24,14 +25,12 @@ export function ProductSalesPage() {
     JSON.stringify([storeId, range.from, range.to, category, selected]),
   )
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
-  const storeName = storeId ? me.stores.find((s) => s.id === storeId)?.name : me.stores.length === 1 ? me.stores[0].name : 'Tous les magasins'
   const rows = data ? rankRows(data.rows, ranking) : []
   const chosen = selected ? data?.rows.find((r) => r.product_id === selected) ?? null : null
 
   return (
     <>
       <PageHeader title="Ventes par article"
-        subtitle={`${storeName} · ${periodLabel(period)} · retours déduits le jour du retour, ventes annulées exclues`}
         actions={<Button icon="download" disabled={!rows.length}
           onClick={() => downloadCsv(`ventes-par-article-${period.start}-${period.end}.csv`, toCsv(CSV_HEAD, csvRows(rows)))}>CSV</Button>} />
       <PeriodPicker />
@@ -40,9 +39,9 @@ export function ProductSalesPage() {
           <option value="">Toutes les catégories</option>
           {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <div className="chips" role="group" aria-label="Classement">
-          {([['best', 'Meilleures ventes'], ['worst', 'Moins bonnes ventes']] as const).map(([k, label]) => (
-            <button key={k} type="button" className={`chip${ranking === k ? ' on' : ''}`} aria-pressed={ranking === k} onClick={() => setRanking(k)}>{label}</button>
+        <div className="chips icon-chips" role="group" aria-label="Classement">
+          {([['best', 'arrowUp', 'Meilleures ventes'], ['worst', 'arrowDown', 'Moins bonnes ventes']] as const).map(([k, icon, label]) => (
+            <button key={k} type="button" className={`chip${ranking === k ? ' on' : ''}`} aria-pressed={ranking === k} onClick={() => setRanking(k)}><Icon name={icon} size={14} />{label}</button>
           ))}
         </div>
       </div>
@@ -50,7 +49,7 @@ export function ProductSalesPage() {
       {!data ? loading && <Loading /> : (
         <>
           <div className="stats">
-            <Stat label="CA TTC" value={formatMad(data.totals.ttc)} delta={variation(data.totals.ttc, data.previous.totals.ttc)}
+            <Stat label="Ventes" value={formatMad(data.totals.ttc)} trend={trend(data.totals.ttc, data.previous.totals.ttc)}
               hint={plural(data.totals.tickets, 'ticket')} />
             <Stat label="Pièces vendues" value={formatQuantity(data.totals.quantity_unit)} hint={`avant : ${formatQuantity(data.previous.totals.quantity_unit)}`} />
             <Stat label="Vendu au kg" value={formatQuantity(data.totals.quantity_kg, 'kg')} hint={`avant : ${formatQuantity(data.previous.totals.quantity_kg, 'kg')}`} />
@@ -63,8 +62,8 @@ export function ProductSalesPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Article</th><th>Catégorie</th><th className="num">Pièces</th><th className="num">Kg</th><th className="num">CA TTC</th>
-                      <th className="num">Tickets</th><th className="num">Part du CA</th><th className="num">Évolution</th>
+                      <th>Article</th><th>Catégorie</th><th className="num">Pièces</th><th className="num">Kg</th><th className="num">Ventes</th>
+                      <th className="num">Tickets</th><th>Part des ventes</th><th>Tendance</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -74,7 +73,7 @@ export function ProductSalesPage() {
                 </table>
               </div>
             )}
-            <p className="muted small">Articles vendus sur la période ou la période précédente de même durée. Cliquez un article pour voir ses ventes jour par jour.</p>
+            <ul className="tip-chips panel-body"><li><Icon name="chart" size={16} />Touchez un article : ses ventes jour par jour</li><li><Icon name="undo" size={16} />Retours déduits</li></ul>
           </Panel>
         </>
       )}
@@ -83,7 +82,7 @@ export function ProductSalesPage() {
 }
 
 function Line({ r, on, onPick }: { r: ProductSalesRow; on: boolean; onPick: () => void }) {
-  const ev = evolution(r)
+  const ev = trend(r.ttc, r.previous_ttc)
   const qty = formatQuantity(r.quantity, r.unit)
   return (
     <tr className={`clickable${on ? ' on' : ''}`} onClick={onPick} aria-selected={on}>
@@ -93,8 +92,8 @@ function Line({ r, on, onPick }: { r: ProductSalesRow; on: boolean; onPick: () =
       <td className="num">{r.unit === 'kg' ? qty : ''}</td>
       <td className="num">{formatMad(r.ttc)}</td>
       <td className="num">{r.tickets}</td>
-      <td className="num">{shareLabel(r.share)}</td>
-      <td className="num">{ev === null ? <span className="muted">nouveau</span> : <span className={`delta ${ev >= 0 ? 'up' : 'down'}`}>{percent(ev)}</span>}</td>
+      <td><span className="share-bar" title={`${shareLabel(r.share)} des ventes`}><span style={{ width: `${Math.min(100, r.share / 10)}%` }} /></span></td>
+      <td className="nowrap">{ev ? <span className={`trend ${ev.tone}`}><Icon name={ev.tone === 'up' ? 'arrowUp' : ev.tone === 'down' ? 'arrowDown' : ev.tone === 'new' ? 'plus' : 'equal'} size={14} />{ev.text}</span> : <span className="muted">—</span>}</td>
     </tr>
   )
 }

@@ -3,13 +3,15 @@
 // peut pas connaître seul.
 import { api, qs } from '../api/client'
 import { Donut, GroupedBars } from '../components/charts'
+import { Explain } from '../components/Explain'
 import { PeriodPicker } from '../components/PeriodPicker'
-import { Button, Empty, ErrorBox, Loading, PageHeader, Panel, Stat } from '../components/ui'
+import { Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat } from '../components/ui'
 import { compactMad } from '../lib/charts'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDay, formatMad, formatQuantity, plural } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
-import { periodLabel, periodRange } from '../lib/period'
+import { periodRange } from '../lib/period'
+import { per100 } from '../lib/sales'
 
 interface Channel { net_ttc: number; margin: number; margin_rate: number; cost_coverage: number }
 export interface BreaklineContribution {
@@ -27,16 +29,15 @@ const BL_COLOR = 'var(--s1)'
 const COUNTER_COLOR = 'var(--s2)'
 
 export function BreaklinePage() {
-  const { storeId, period, timeZone, me } = useApp()
+  const { storeId, period, timeZone } = useApp()
   const range = periodRange(period, timeZone)
   const { data, error, loading, reload } = useLoad(
     () => api.get<BreaklineContribution>(`/admin/reports/breakline${qs({ store_id: storeId, ...range })}`),
     `${storeId}|${range.from}|${range.to}`,
   )
-  const storeName = storeId ? me.stores.find((s) => s.id === storeId)?.name : 'Tous les magasins'
   return (
     <>
-      <PageHeader title="Apport de BreakLine" subtitle={`${storeName} · ${periodLabel(period)} · précommandes encaissées à la caisse, retours déduits`}
+      <PageHeader title="Apport de BreakLine"
         actions={data && data.breakline.orders > 0 && <Button icon="download" onClick={() => exportCsv(data, period.start, period.end)}>Exporter</Button>} />
       <PeriodPicker />
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
@@ -47,9 +48,9 @@ export function BreaklinePage() {
 
 /** Marge affichée honnêtement : exacte, partielle (articles sans prix d'achat) ou inconnue. */
 function marginHint(c: Channel) {
-  if (c.cost_coverage === 0) return 'Prix d’achat manquants : marge inconnue'
-  const rate = `${c.margin_rate.toLocaleString('fr-FR')} % des articles`
-  return c.cost_coverage >= 100 ? rate : `${rate} · calculée sur ${c.cost_coverage.toLocaleString('fr-FR')} % du CA (prix d’achat manquants)`
+  if (c.cost_coverage === 0) return 'Prix d’achat manquants'
+  const rate = `${per100(c.margin_rate)} vendus`
+  return c.cost_coverage >= 100 ? rate : `${rate} · prix d’achat manquants pour une partie`
 }
 
 function Body({ d }: { d: BreaklineContribution }) {
@@ -60,9 +61,9 @@ function Body({ d }: { d: BreaklineContribution }) {
   return (
     <>
       <div className="stats">
-        <Stat label="Encaissé grâce à BreakLine" value={formatMad(b.net_ttc)} hint={`${b.share.toLocaleString('fr-FR')} % du chiffre d’affaires du magasin`} />
+        <Stat label="Encaissé grâce à BreakLine" value={formatMad(b.net_ttc)} hint={`${per100(b.share)} vendus au magasin`} />
         <Stat label="Commandes retirées" value={b.orders} hint={`${formatMad(b.average_per_order)} en moyenne par commande`} />
-        <Stat label="Marge sur les commandes" value={b.cost_coverage ? formatMad(b.margin) : '—'} tone={b.cost_coverage ? 'green' : undefined} hint={marginHint(b)} />
+        <Stat label={<>Gagné sur les commandes <Explain term="gagne" /></>} value={b.cost_coverage ? formatMad(b.margin) : '—'} tone={b.cost_coverage ? 'green' : undefined} hint={marginHint(b)} />
         <Stat label="Achats ajoutés au retrait" value={formatMad(b.extra_ttc)}
           hint={`${plural(b.orders_with_extra, 'client')} sur ${b.orders} ont acheté en plus au comptoir`} />
         <Stat label="Frais de livraison encaissés" value={formatMad(b.fees_ttc)} />
@@ -94,19 +95,19 @@ function Body({ d }: { d: BreaklineContribution }) {
       <Panel title="Comparaison avec le comptoir">
         <div className="table-wrap">
           <table>
-            <thead><tr><th /><th className="num">Encaissé</th><th className="num">Ventes</th><th className="num">Moyenne</th><th className="num">Marge</th><th className="num">Taux de marge</th></tr></thead>
+            <thead><tr><th /><th className="num">Encaissé</th><th className="num">Ventes</th><th className="num">Par client</th><th className="num">Gagné</th><th className="num">Gagné pour 100 DH</th></tr></thead>
             <tbody>
               <tr><td>BreakLine (retraits)</td><td className="num">{formatMad(b.net_ttc)}</td><td className="num">{b.orders}</td>
                 <td className="num">{formatMad(b.average_per_order)}</td><td className="num">{b.cost_coverage ? formatMad(b.margin) : '—'}</td>
-                <td className="num">{b.cost_coverage ? `${b.margin_rate.toLocaleString('fr-FR')} %` : '—'}</td></tr>
+                <td className="num">{b.cost_coverage ? `${Math.round(b.margin_rate)} DH` : '—'}</td></tr>
               <tr><td>Comptoir</td><td className="num">{formatMad(c.net_ttc)}</td><td className="num">{c.sales_count}</td>
                 <td className="num">{formatMad(c.average_basket)}</td><td className="num">{c.cost_coverage ? formatMad(c.margin) : '—'}</td>
-                <td className="num">{c.cost_coverage ? `${c.margin_rate.toLocaleString('fr-FR')} %` : '—'}</td></tr>
+                <td className="num">{c.cost_coverage ? `${Math.round(c.margin_rate)} DH` : '—'}</td></tr>
             </tbody>
           </table>
         </div>
         {(b.cost_coverage < 100 || c.cost_coverage < 100) && (
-          <p className="muted small">Marges calculées sur les seuls articles qui ont un prix d’achat (fiche article, ou facture d’achat).</p>
+          <ul className="tip-chips panel-body"><li><Icon name="alert" size={16} />Gagné : seulement les articles avec un prix d’achat</li></ul>
         )}
       </Panel>
 
@@ -114,7 +115,7 @@ function Body({ d }: { d: BreaklineContribution }) {
         {d.top_products.length === 0 ? <Empty>Aucune commande retirée sur la période.</Empty> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Article</th><th className="num">Quantité</th><th className="num">Encaissé</th><th className="num">Marge</th></tr></thead>
+              <thead><tr><th>Article</th><th className="num">Quantité</th><th className="num">Encaissé</th><th className="num">Gagné</th></tr></thead>
               <tbody>
                 {d.top_products.map((p) => (
                   <tr key={p.product_id}>

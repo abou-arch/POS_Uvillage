@@ -10,7 +10,8 @@ import { shrinkPhoto } from '../lib/photos'
 export function CategoriesPage() {
   return (
     <>
-      <PageHeader title="Catégories et marques" subtitle="Les caisses classent les articles par catégorie. Une photo par catégorie aide les caissiers qui ne lisent pas : elle s’affiche en grande tuile à la caisse." />
+      <PageHeader title="Catégories et marques" />
+      <ul className="tip-chips"><li><Icon name="image" size={16} />Une photo par catégorie = une grande tuile à la caisse</li></ul>
       <div className="grid">
         <Kind path="categories" title="Catégories" withAr />
         <Kind path="brands" title="Marques" />

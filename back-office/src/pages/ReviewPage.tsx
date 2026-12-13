@@ -42,16 +42,15 @@ export function ReviewPage() {
   return (
     <>
       <PageHeader title="À vérifier"
-        subtitle={data ? (status === 'open' ? plural(data.total, 'opération') + ' à vérifier' : plural(data.total, 'opération') + ' contrôlée' + (data.total > 1 ? 's' : '')) : undefined}
         actions={status === 'open' && <Button icon="check" variant="primary" disabled={rows.length === 0} busy={busy === 'all'}
           onClick={() => void markDone(rows, 'all')}>Tout marquer vu</Button>} />
       <div className="toolbar">
-        <div className="chips">
-          <button type="button" className={`chip${status === 'open' ? ' on' : ''}`} onClick={() => setStatus('open')}>À vérifier</button>
-          <button type="button" className={`chip${status === 'done' ? ' on' : ''}`} onClick={() => setStatus('done')}>Déjà vues</button>
+        <div className="chips icon-chips">
+          <button type="button" className={`chip${status === 'open' ? ' on' : ''}`} onClick={() => setStatus('open')}><Icon name="alert" size={14} />À vérifier{data && status === 'open' ? ` (${data.total})` : ''}</button>
+          <button type="button" className={`chip${status === 'done' ? ' on' : ''}`} onClick={() => setStatus('done')}><Icon name="check" size={14} />Déjà vues</button>
         </div>
       </div>
-      <p className="notice"><Icon name="info" />Opérations faites seul par une personne dont la permission est « permis, à vérifier ». Elles sont déjà enregistrées : il suffit de les regarder.</p>
+      <ul className="tip-chips"><li><Icon name="user" size={16} />Faites seul (« permis, à vérifier »)</li><li><Icon name="check" size={16} />Déjà enregistrées : il suffit de regarder</li></ul>
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <Panel>
         {!data ? loading && <Loading /> : rows.length === 0 ? <Empty>{status === 'open' ? 'Rien à vérifier.' : 'Aucune opération contrôlée.'}</Empty> : (

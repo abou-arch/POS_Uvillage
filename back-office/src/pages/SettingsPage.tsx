@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import type { AdminUser, Printing, Rounding, Settings, Store } from '../api/types'
 import { BreaklinePanel } from '../components/BreaklinePanel'
+import { Explain } from '../components/Explain'
 import { Badge, Button, Field, Icon, PageHeader, Panel, type IconName } from '../components/ui'
 import { centsToInput, formatMad, parseMad } from '../lib/format'
 import { useApp, useLoad } from '../lib/hooks'
@@ -57,7 +58,6 @@ export function SettingsPage() {
       <form id="reglage-general" onSubmit={submit} className="grid settings-anchor">
         <Panel title="Taux de TVA">
           <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
-            <p className="notice"><Icon name="info" />Liste provisoire (20, 14, 10, 7, 0 %) : faites-la valider par votre comptable.</p>
             <div className="checks">
               {rates.map((r) => (
                 <Badge key={r} tone="blue">{r} %
@@ -69,12 +69,12 @@ export function SettingsPage() {
               <input inputMode="numeric" value={newRate} placeholder="Taux en %" aria-label="Nouveau taux" style={{ width: 120 }} onChange={(e) => setNewRate(e.target.value)} />
               <Button small icon="plus" disabled={rate === null || rates.includes(rate)} onClick={() => { if (rate !== null) setRates((x) => [...x, rate].sort((a, b) => b - a)); setNewRate('') }}>Ajouter</Button>
             </div>
-            <p className="muted small">Un taux encore porté par un article ne peut pas être retiré : changez d’abord ces articles.</p>
+            <ul className="tip-chips"><li><Icon name="users" size={16} />À valider avec votre comptable</li><li><Icon name="lock" size={16} />Un taux utilisé par un article reste</li></ul>
           </div>
         </Panel>
         <Panel title="Fuseau horaire">
           <div className="panel-body form">
-            <Field label="Fuseau des rapports et des listes" hint="Une vente à 23h30 UTC compte le lendemain à Casablanca." wide>
+            <Field label="Fuseau des rapports" hint="Maroc : Africa/Casablanca" wide>
               <input value={timeZone} onChange={(e) => setTimeZone(e.target.value)} placeholder="Africa/Casablanca" />
             </Field>
           </div>
@@ -111,13 +111,13 @@ function PinsModelPanel() {
   const { data } = useLoad(() => api.get<AdminUser[]>('/admin/users'), 'users')
   const models = (data ?? []).filter((u) => u.active && !u.pending && u.role !== 'cashier')
   return (
-    <Panel title="Épingles par défaut des caisses">
+    <Panel title="Épingles par défaut des caisses" actions={<Explain term="f_pins" />}>
       <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
-        <p className="muted small">
-          Tant qu’un caissier n’a pas rangé ses propres épingles (articles et catégories en tête de la grille), sa caisse
-          montre celles du compte choisi ici. Pour les préparer : connectez-vous à la caisse avec ce compte, touchez
-          l’épingle « Mes épingles » et rangez articles et catégories. Dès qu’un caissier change les siennes, il garde son choix.
-        </p>
+        <ol className="steps-row">
+          <li><Icon name="register" size={18} />Ouvrez la caisse avec ce compte</li>
+          <li><Icon name="pin" size={18} />Rangez « Mes épingles »</li>
+          <li><Icon name="users" size={18} />Les caissiers les voient</li>
+        </ol>
         {me.stores.map((s) => <PinsModelForm key={s.id} store={s} models={models} />)}
       </div>
     </Panel>
@@ -152,7 +152,7 @@ function PinsModelForm({ store, models }: { store: Store; models: AdminUser[] })
       <legend><strong>{store.name}</strong></legend>
       <Field label="Montrer les épingles de">
         <select value={userId} onChange={(e) => setUserId(e.target.value)}>
-          <option value="">Aucun compte : épingles du magasin</option>
+          <option value="">Personne (épingles du magasin)</option>
           {missing && <option value={saved}>{store.pins_model?.name ?? 'Compte retiré'} (plus disponible)</option>}
           {shown.map((u) => (
             <option key={u.id} value={u.id}>{u.name} — {u.role === 'admin' ? 'administrateur' : 'responsable'}</option>
@@ -173,13 +173,8 @@ const DEFAULT_ROUNDING: Rounding = { step: 50, tie: 'customer' }
 function RoundingPanel() {
   const { me } = useApp()
   return (
-    <Panel title="Arrondi des espèces">
+    <Panel title="Arrondi des espèces" actions={<Explain term="f_rounding" />}>
       <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
-        <p className="muted small">
-          La plus petite pièce est ½ DH : en espèces, le total s’arrondit au plus proche (37,20 → 37,00 ; 37,30 → 37,50).
-          Carte, QR et crédit restent au centime. Le ticket montre le total exact, l’arrondi et le net payé ; le rapport de
-          caisse donne le total des arrondis. Les caisses prennent le changement à leur synchronisation suivante.
-        </p>
         {me.stores.map((s) => <RoundingForm key={s.id} store={s} />)}
       </div>
     </Panel>
@@ -217,11 +212,12 @@ function RoundingForm({ store }: { store: Store }) {
         </select>
       </Field>
       {rule.step > 0 && <>
-        <label className="check"><input type="radio" name={`tie-${store.id}`} checked={rule.tie === 'customer'}
-          onChange={() => setRule({ ...rule, tie: 'customer' })} />Pile au milieu ({formatMad(middle)}) : en faveur du client</label>
-        <label className="check"><input type="radio" name={`tie-${store.id}`} checked={rule.tie === 'store'}
-          onChange={() => setRule({ ...rule, tie: 'store' })} />Pile au milieu ({formatMad(middle)}) : en faveur du magasin</label>
-        <p className="muted small">Exemples quand le client paie : {[3700 + Math.floor(rule.step * 0.4), 3700 + Math.ceil(rule.step * 0.6), middle].map(example).join(' · ')}</p>
+        <span className="label">Pile au milieu ({formatMad(middle)}), on avantage :</span>
+        <div className="choice-tiles two">
+          <ChoiceTile on={rule.tie === 'customer'} icon="user" label="Le client" onClick={() => setRule({ ...rule, tie: 'customer' })} />
+          <ChoiceTile on={rule.tie === 'store'} icon="store" label="Le magasin" onClick={() => setRule({ ...rule, tie: 'store' })} />
+        </div>
+        <ul className="tip-chips">{[3700 + Math.floor(rule.step * 0.4), 3700 + Math.ceil(rule.step * 0.6), middle].map((c) => <li key={c}><Icon name="coins" size={16} />{example(c)}</li>)}</ul>
       </>}
       <div><Button small variant="primary" icon="check" busy={busy} disabled={!changed} onClick={() => void save()}>Enregistrer</Button></div>
     </fieldset>
@@ -237,12 +233,8 @@ const DEFAULT_PRINTING: Printing = { mode: 'threshold', threshold: 5000, documen
 function PrintingPanel() {
   const { me } = useApp()
   return (
-    <Panel title="Impression du ticket de caisse">
+    <Panel title="Impression du ticket de caisse" actions={<Explain term="f_printing" />}>
       <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
-        <p className="muted small">
-          Sous le montant choisi, aucun ticket ne sort : la vente va plus vite. Si le client le demande, le caissier touche
-          le bouton « Ticket » qui s’affiche après la vente. Les caisses prennent le changement à leur synchronisation suivante.
-        </p>
         {me.stores.map((s) => <PrintingForm key={s.id} store={s} />)}
       </div>
     </Panel>
@@ -279,17 +271,21 @@ function PrintingForm({ store }: { store: Store }) {
   return (
     <fieldset className="printing-form" style={{ display: 'grid', gap: 'var(--sp-2)', border: 0, padding: 0, margin: 0 }}>
       <legend><strong>{store.name}</strong></legend>
-      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'threshold'} onChange={() => setMode('threshold')} />
-        Imprimer tout seul à partir de
-        <input inputMode="decimal" value={amount} aria-label="Montant minimum en DH" aria-invalid={invalid} style={{ width: 90 }}
-          onChange={(e) => { setAmount(e.target.value); setMode('threshold') }} /> DH</label>
-      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'always'} onChange={() => setMode('always')} />
-        Imprimer à chaque vente</label>
-      <label className="check"><input type="radio" name={`print-${store.id}`} checked={mode === 'never'} onChange={() => setMode('never')} />
-        Ne jamais imprimer tout seul (seulement à la demande)</label>
-      <label className="check"><input type="checkbox" checked={documents} onChange={(e) => setDocuments(e.target.checked)} />
-        Toujours imprimer les preuves : ventes à crédit, retours, entrées et sorties d’espèces, règlements, rapports de caisse</label>
-      {invalid && <p className="alert"><Icon name="alert" />Montant invalide : par exemple 50 ou 50,00.</p>}
+      <div className="choice-tiles">
+        <ChoiceTile on={mode === 'threshold'} icon="coins" label="À partir d’un montant" onClick={() => setMode('threshold')} />
+        <ChoiceTile on={mode === 'always'} icon="print" label="À chaque vente" onClick={() => setMode('always')} />
+        <ChoiceTile on={mode === 'never'} icon="x" label="Sur demande" onClick={() => setMode('never')} />
+      </div>
+      {mode === 'threshold' && (
+        <label className="check">Ticket tout seul dès
+          <input className="big-input" inputMode="decimal" value={amount} aria-label="Montant minimum en DH" aria-invalid={invalid} style={{ width: 110 }}
+            onChange={(e) => setAmount(e.target.value)} /> DH</label>
+      )}
+      <label className="switch-row">
+        <button type="button" role="switch" aria-checked={documents} className="switch" onClick={() => setDocuments(!documents)}><span /></button>
+        <Icon name="receipt" size={18} /><span>Toujours imprimer les preuves</span><Explain term="preuves" />
+      </label>
+      {invalid && <p className="alert"><Icon name="alert" />Montant invalide (ex. 50)</p>}
       <div><Button small variant="primary" icon="check" busy={busy} disabled={!changed || invalid} onClick={() => void save()}>Enregistrer</Button></div>
     </fieldset>
   )
@@ -317,20 +313,15 @@ function StockPolicyPanel() {
   }
 
   return (
-    <Panel title="Vente d’un article hors stock">
+    <Panel title="Vendre un article à 0 en stock" actions={<Explain term="f_out_of_stock" />}>
       <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
-        <p className="muted small">
-          Désactivée : la caisse refuse une quantité supérieure au stock qu’elle connaît (« Stock insuffisant : 2 restants »).
-          Activée : la vente passe, le stock peut devenir négatif, et la ligne est listée dans Stock → « Ventes hors stock à régulariser ».
-          Un arrivage qui ramène le stock de l’article à zéro ou plus la régularise tout seul.
-          Les caisses prennent le changement à leur synchronisation suivante (30 s au plus en ligne).
-        </p>
         <ul className="list">
           {me.stores.map((s) => (
             <li key={s.id}>
-              <span className="grow"><strong>{s.name}</strong></span>
-              <Badge tone={s.allow_out_of_stock ? 'amber' : 'neutral'}>{s.allow_out_of_stock ? 'Autorisée' : 'Refusée'}</Badge>
-              <Button small busy={busy === s.id} onClick={() => void toggle(s)}>{s.allow_out_of_stock ? 'Refuser' : 'Autoriser'}</Button>
+              <Icon name="store" /><span className="grow"><strong>{s.name}</strong></span>
+              <span className="muted small">{s.allow_out_of_stock ? 'Autorisé, signalé dans Stock' : 'Refusé'}</span>
+              <button type="button" role="switch" aria-checked={s.allow_out_of_stock} aria-label={`${s.name} : vente hors stock`} className="switch"
+                disabled={busy === s.id} onClick={() => void toggle(s)}><span /></button>
             </li>
           ))}
         </ul>
@@ -375,20 +366,24 @@ function TestResetPanel() {
   return (
     <Panel title="Remise à zéro avant ouverture">
       <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-3)' }}>
-        <p className="muted small">
-          Efface les ventes, retours, sessions de caisse, mouvements d’espèces, règlements clients et ventes hors stock à
-          régulariser faits pendant les essais. Articles, prix, photos, clients, utilisateurs et réglages restent. Une
-          sauvegarde de la base est faite juste avant. Chaque caisse efface aussi ses copies à sa synchro suivante :
-          faites-le caisses ouvertes et connectées, sans vente en cours.
-        </p>
+        <ul className="tip-chips">
+          <li><Icon name="tag" size={16} />Articles, clients, réglages : gardés</li>
+          <li><Icon name="download" size={16} />Sauvegarde faite avant</li>
+          <li><Icon name="register" size={16} />Caisses connectées, sans vente en cours</li>
+        </ul>
         {data.locked ? <p className="notice"><Icon name="lock" />{data.locked}</p> : (
           <>
-            <p><strong>Sera effacé :</strong> {data.sales} vente(s), {data.refunds} retour(s), {data.cash_sessions} session(s) de caisse,
-              {' '}{data.cash_movements} mouvement(s) d’espèces, {data.customer_payments} règlement(s), {data.out_of_stock_lines} vente(s) hors stock.</p>
-            <label className="check"><input type="radio" checked={stock === 'restore'} onChange={() => setStock('restore')} />
-              Remettre le stock comme avant les ventes de test ({data.stock_products} article(s) concerné(s))</label>
-            <label className="check"><input type="radio" checked={stock === 'keep'} onChange={() => setStock('keep')} />
-              Laisser le stock tel quel (un inventaire suit)</label>
+            <div className="close-summary erase-summary">
+              <div className="bad"><Icon name="receipt" size={20} /><b>{data.sales}</b><span>ventes</span></div>
+              <div className="bad"><Icon name="undo" size={20} /><b>{data.refunds}</b><span>retours</span></div>
+              <div className="bad"><Icon name="register" size={20} /><b>{data.cash_sessions}</b><span>sessions</span></div>
+              <div className="bad"><Icon name="coins" size={20} /><b>{data.cash_movements + data.customer_payments}</b><span>mouvements d’argent</span></div>
+            </div>
+            <span className="label">Le stock :</span>
+            <div className="choice-tiles two">
+              <ChoiceTile on={stock === 'restore'} icon="undo" label={`Remettre comme avant (${data.stock_products} articles)`} onClick={() => setStock('restore')} />
+              <ChoiceTile on={stock === 'keep'} icon="box" label="Laisser tel quel" onClick={() => setStock('keep')} />
+            </div>
             <Field label="Tapez EFFACER pour confirmer">
               <input value={confirm} autoComplete="off" onChange={(e) => setConfirm(e.target.value)} />
             </Field>
@@ -399,5 +394,14 @@ function TestResetPanel() {
         {data.last_reset_at && <p className="muted small">Dernière remise à zéro : {new Date(data.last_reset_at).toLocaleString('fr-FR')}</p>}
       </div>
     </Panel>
+  )
+}
+
+/** Choix en tuile : une icône, quelques mots, un toucher. */
+function ChoiceTile({ on, icon, label, onClick }: { on: boolean; icon: IconName; label: string; onClick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} className={`scope-tile${on ? ' on' : ''}`} onClick={onClick}>
+      <Icon name={icon} size={22} /><span>{label}</span>
+    </button>
   )
 }

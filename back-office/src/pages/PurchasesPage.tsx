@@ -38,16 +38,13 @@ export function PurchasesPage() {
 
   return (
     <>
-      <PageHeader title="Factures d’achat" subtitle="Marchandise reçue des fournisseurs : entrée en stock et règlements." actions={<>
+      <PageHeader title="Factures d’achat" actions={<>
         <Button icon="download" disabled={!data?.count} onClick={exportCsv}>Exporter</Button>
         <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvelle facture</Button>
       </>} />
       {receptions.data && receptions.data.total > 0 && (
         <Panel title={`Arrivages saisis à la caisse, à rattacher (${receptions.data.total})`}>
-          <p className="muted small">
-            La marchandise est déjà en stock (caisse et BreakLine). Rattachez chaque arrivage à la facture du fournisseur :
-            seuls les écarts que vous saisissez bougent le stock.
-          </p>
+          <ol className="steps-row panel-body"><li><Icon name="truck" size={16} />Déjà en stock</li><li><Icon name="invoice" size={16} />Rattachez la facture</li><li><Icon name="edit" size={16} />Seuls les écarts bougent le stock</li></ol>
           <ul className="list">
             {receptions.data.rows.map((r) => (
               <li key={r.id}>
@@ -162,12 +159,10 @@ export function PurchasePage({ id }: { id: string }) {
           </ul>
         )}
       </Panel>
-      <p className="muted small">
-        Saisie par {p.created_by_name ?? '—'} le {formatDateTime(p.created_at, timeZone)}.{' '}
-        {data.receptions && data.receptions.length > 0
-          ? `Marchandise déjà entrée en stock à la caisse (${data.receptions.map((r) => r.number).join(', ')}) : seuls les écarts ont bougé le stock.`
-          : 'La marchandise est entrée en stock à l’enregistrement.'}
-      </p>
+      <ul className="tip-chips">
+        <li><Icon name="user" size={16} />{p.created_by_name ?? '—'} · {formatDateTime(p.created_at, timeZone)}</li>
+        <li><Icon name="truck" size={16} />{data.receptions && data.receptions.length > 0 ? `Entré en stock à la caisse (${data.receptions.map((r) => r.number).join(', ')})` : 'Entré en stock à l’enregistrement'}</li>
+      </ul>
       {paying && <PaymentForm purchase={p} onClose={() => setPaying(false)} onSaved={() => { setPaying(false); reload() }} />}
     </>
   )
@@ -264,10 +259,10 @@ export function PurchaseForm({ supplierId, reception, onClose, onSaved }: {
       <Button variant="primary" icon="check" busy={busy} disabled={invalid} onClick={submit}>Enregistrer</Button>
     </>}>
       {reception && (
-        <p className="notice"><Icon name="info" />
-          Saisi à la caisse par {reception.created_by_name}{reception.supplier_name ? ` (fournisseur indiqué : ${reception.supplier_name})` : ''}.
-          Ces quantités sont déjà en stock : corrigez-les seulement si la facture dit autre chose, l’écart sera ajusté.
-        </p>
+        <ul className="tip-chips">
+          <li><Icon name="register" size={16} />Caisse · {reception.created_by_name}{reception.supplier_name ? ` · ${reception.supplier_name}` : ''}</li>
+          <li><Icon name="box" size={16} />Déjà en stock</li><li><Icon name="edit" size={16} />Corrigez seulement si la facture diffère</li>
+        </ul>
       )}
       <div className="form">
         <Field label="Fournisseur" hint={suppliers.data && suppliers.data.length === 0 ? 'Créez d’abord un fournisseur.' : undefined}>
@@ -414,7 +409,7 @@ function CloseReceptionForm({ reception, onClose, onSaved }: { reception: Recept
       <Button onClick={onClose}>Annuler</Button>
       <Button variant="primary" icon="check" busy={busy} disabled={!note.trim()} onClick={submit}>Clôturer</Button>
     </>}>
-      <p className="muted small">Le stock ne bouge pas. Une quantité fausse se corrige à part, par un ajustement de stock motivé.</p>
+      <ul className="tip-chips"><li><Icon name="lock" size={16} />Le stock ne bouge pas</li></ul>
       <Field label="Motif (obligatoire)" wide>
         <input autoFocus value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Ex. : bon de livraison seul, facture en fin de mois" />
       </Field>

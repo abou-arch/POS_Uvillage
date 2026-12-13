@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { api, qs } from '../api/client'
 import { METHOD_LABELS, type Report } from '../api/types'
+import { Explain } from '../components/Explain'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Button, Empty, ErrorBox, Loading, PageHeader, Panel, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv, type Cell } from '../lib/csv'
@@ -21,9 +22,10 @@ export function ReportsPage() {
   const file = (name: string) => `${name}-${period.start}-${period.end}.csv`
   return (
     <>
-      <PageHeader title="Rapports" subtitle={`${storeName} · ${periodLabel(period)} · ventes annulées exclues, retours déduits`}
+      <PageHeader title="Rapports"
         actions={<Button icon="print" onClick={() => window.print()}>Imprimer</Button>} />
       <div className="no-print"><PeriodPicker /></div>
+      <p className="print-only">{storeName} · {periodLabel(period)}</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       {!data ? loading && <Loading /> : <Body r={data.report} file={file} />}
     </>
@@ -36,12 +38,13 @@ function Body({ r, file }: { r: Report; file: (name: string) => string }) {
   return (
     <>
       <div className="stats">
-        <Stat label="Ventes TTC" value={formatMad(s.sales_ttc)} hint={`${plural(s.sales_count, 'ticket')} · panier moyen ${formatMad(s.average_basket)}`} />
+        <Stat label="Ventes" value={formatMad(s.sales_ttc)} hint={`${plural(s.sales_count, 'ticket')} · ${formatMad(s.average_basket)} par client`} />
         <Stat label="Retours" value={formatMad(s.refunds_ttc)} tone={s.refunds_ttc ? 'red' : undefined} hint={plural(s.refunds_count, 'retour')} />
-        <Stat label="Net TTC" value={formatMad(s.net_ttc)} hint={`HT ${formatMad(s.net_ht)} · TVA ${formatMad(s.net_tva)}`} />
+        <Stat label="Après retours" value={formatMad(s.net_ttc)} hint={`dont TVA ${formatMad(s.net_tva)}`} />
         <Stat label="Remises accordées" value={formatMad(s.discounts)} />
         <Stat label="Vendu à crédit" value={formatMad(s.credit_given)} tone={s.credit_given ? 'amber' : undefined} />
-        <Stat label="Marge brute" value={s.margin === null ? '—' : formatMad(s.margin)} hint={s.margin === null ? 'Prix d’achat manquant' : 'TTC − prix d’achat'} />
+        <Stat label={<>Gagné <Explain term="gagne" /></>} value={s.margin === null ? '—' : formatMad(s.margin)} tone={s.margin !== null && s.margin < 0 ? 'red' : 'green'}
+          hint={s.margin === null ? 'Prix d’achat manquants' : undefined} />
         {s.cancelled_count > 0 && <Stat label="Ventes annulées" value={s.cancelled_count} tone="red" hint={formatMad(s.cancelled_ttc)} />}
       </div>
 
@@ -66,7 +69,7 @@ function Body({ r, file }: { r: Report; file: (name: string) => string }) {
           rows={r.by_store.map((x) => [x.name, x.sales_count, x.sales_ttc, x.refunds_ttc])} />}
       </div>
 
-      <Table title="Par article (net des retours)" file={file('articles')} head={['Code', 'Article', 'Pièces', 'Kg', 'Net TTC', 'Coût', 'Marge']} num={[2, 3, 4, 5, 6]} money={[4, 5, 6]}
+      <Table title="Par article" file={file('articles')} head={['Code', 'Article', 'Pièces', 'Kg', 'Ventes', 'Acheté', 'Gagné']} num={[2, 3, 4, 5, 6]} money={[4, 5, 6]}
         rows={r.by_product.map((p) => [p.code, p.name, p.unit === 'kg' ? '' : p.quantity, p.unit === 'kg' ? p.quantity : '', p.ttc, p.cost, p.margin])} quantity={[2, 3]} />
     </>
   )

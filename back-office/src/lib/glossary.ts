@@ -102,6 +102,11 @@ export const GLOSSARY = {
     title: 'Écart de caisse',
     steps: [{ icon: 'register', text: 'Prévu : 500 DH' }, { icon: 'coins', text: 'Compté : 480 DH' }, { icon: 'arrowDown', text: 'Manque 20 DH' }],
   },
+  preuves: {
+    title: 'Preuves',
+    steps: [{ icon: 'user', text: 'Ventes à crédit, règlements' }, { icon: 'undo', text: 'Retours' }, { icon: 'coins', text: 'Entrées et sorties d’espèces' }, { icon: 'register', text: 'Rapports de caisse' }],
+    note: 'Imprimées même si le ticket automatique est coupé.',
+  },
 } satisfies Record<string, Term>
 
 export type TermKey = keyof typeof GLOSSARY
