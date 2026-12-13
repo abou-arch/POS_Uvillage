@@ -4,7 +4,7 @@ import { useStoreSettings } from '../db/storeSettings';
 import { autoPrintsDocuments, cleanPrinting } from '../lib/printing';
 import { claimCashSession, openCashSession, sessionReceipt, unknownServerSession } from '../db/cashSessions';
 import { buildOpening, MAX_TEXT_LENGTH, openingError, type LocalCashSession } from '../lib/cashSession';
-import { receiptDate, signedMad } from '../lib/receipt';
+import { receiptDate } from '../lib/receipt';
 import { METHOD_LABELS } from '../state/payment';
 import { uuidv4 } from '../lib/uuid';
 import { placeOf } from '../state/session';
@@ -16,12 +16,13 @@ import { CashInput } from './CashInput';
 import { PrintSheet } from './Ticket';
 import { SyncBanners, TopBar } from './TopBar';
 import { Icon } from './ui';
+import { gapWords } from '../lib/words';
 
-/** « aucun écart », ou les écarts de la dernière clôture : « écart espèces -10,00 DH ». */
+/** « tout était juste », ou les écarts de la dernière clôture : « espèces : manque 10,00 DH ». */
 function gapsText(session: LocalCashSession): string {
   const gaps = (session.counts ?? []).filter((c) => c.difference !== 0);
-  if (gaps.length === 0) return 'aucun écart';
-  return gaps.map((c) => `écart ${METHOD_LABELS[c.method].toLowerCase()} ${signedMad(c.difference)}`).join(', ');
+  if (gaps.length === 0) return 'tout était juste';
+  return gaps.map((c) => `${METHOD_LABELS[c.method].toLowerCase()} : ${gapWords(c.difference).toLowerCase()}`).join(', ');
 }
 
 type ServerCheck =
@@ -177,7 +178,7 @@ export function OpeningScreen({ session, sync, lastClosed, closedNow, unreadable
             <p className="notice">
               <Icon name="alert" size={18} />
               <span>
-                Serveur injoignable : la caisse s’ouvre quand même, l’ouverture sera envoyée au retour du réseau.{' '}
+                Hors ligne : la caisse s’ouvre quand même.{' '}
                 <button type="button" className="link" onClick={recheck}>Vérifier à nouveau</button>
               </span>
             </p>

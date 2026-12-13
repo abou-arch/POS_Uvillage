@@ -54,7 +54,7 @@ export function CustomersPage({ session, data }: PageProps) {
           <div className="m-table-wrap">
             <table className="m-table clickable">
               <thead>
-                <tr><th>Client</th><th className="num">Achats</th><th className="num">CA net</th><th className="num">Reste dû</th>
+                <tr><th>Client</th><th className="num">Achats</th><th className="num">Ventes</th><th className="num">Reste dû</th>
                   <th className="hide-sm">Dernier achat</th></tr>
               </thead>
               <tbody>
@@ -79,7 +79,7 @@ export function CustomersPage({ session, data }: PageProps) {
           <div className="modal-body">
             <dl className="facts">
               <div><dt>Achats</dt><dd>{open.purchases}</dd></div>
-              <div><dt>CA net</dt><dd>{formatMad(open.net)}</dd></div>
+              <div><dt>Ventes</dt><dd>{formatMad(open.net)}</dd></div>
               <div><dt>Reste dû à crédit</dt><dd>{formatMad(open.credit)}</dd></div>
             </dl>
             <ul className="m-list">

@@ -42,10 +42,7 @@ export function CancelSaleModal({ data, blocker, onConfirm, onClose }: {
             <ul className="give-back" aria-label="À rendre au client">
               {giveBack.map((g) => <li key={g.label}><span>{g.label}</span><strong>{formatMad(g.amount)}</strong></li>)}
             </ul>
-            <p className="muted small">
-              La vente reste dans le journal, marquée « annulée » : elle ne compte plus dans le chiffre ni dans les montants
-              attendus à la clôture.
-            </p>
+            <ul className="tip-chips"><li><Icon name="receipt" size={16} />Gardée, marquée « annulée »</li><li><Icon name="box" size={16} />Articles remis en stock</li></ul>
           </>
         )}
         {error && <p className="field-error" role="alert">{error}</p>}

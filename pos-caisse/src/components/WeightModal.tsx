@@ -39,7 +39,7 @@ export function WeightModal({ product, onAdd, onClose }: {
           ))}
         </div>
         <Keypad value={text} label="Pavé numérique du poids" onChange={(t) => { setText(t); setTried(false); }} />
-        <p className="muted small">Poids lu sur la balance, en kg (ex. 1,250 pour 1 kg 250 g) ; {MAX_WEIGHT_KG} kg au plus.</p>
+        <p className="muted small"><Icon name="weight" size={14} /> En kg : 1,250 = 1 kg 250 g · {MAX_WEIGHT_KG} kg au plus</p>
         {tried && read.error && <p className="field-error" role="alert">{read.error}</p>}
         {read.quantity !== null && (
           <p className="muted small">

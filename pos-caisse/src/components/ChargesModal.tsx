@@ -36,7 +36,7 @@ export function ChargesModal({ current, onSave, onClose }: { current: number; on
           ))}
         </div>
         <Keypad value={text} onChange={setText} label="Pavé numérique des frais" format={MONEY_FORMAT} />
-        <p className="muted small">Livraison, sachet, service… Ils s’ajoutent au total du ticket. Fruits et légumes : vendez l’article au kg.</p>
+        <ul className="tip-chips"><li><Icon name="truck" size={16} />Livraison</li><li><Icon name="cart" size={16} />Sachet</li><li><Icon name="plus" size={16} />Ajouté au total</li></ul>
         {hint && <p className="notice-inline" role="status">{hint}</p>}
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="modal-actions">

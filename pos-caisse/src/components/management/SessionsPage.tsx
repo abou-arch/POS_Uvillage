@@ -11,6 +11,7 @@ import { Modal } from '../Modal';
 import { Icon } from '../ui';
 import { Empty, ExportButton, Stat } from './common';
 import { downloadCsv, TZ, type PageProps } from './shared';
+import { gapWords } from '../../lib/words';
 
 // Sessions de la caisse : ouverture, clôture, tickets, chiffre d'affaires, espèces attendues et écart de clôture ;
 // détail par moyen de paiement, mouvements d'espèces, notes ; réimpression du rapport X ou de clôture.
@@ -53,8 +54,8 @@ export function SessionsPage({ session, data, print }: PageProps) {
       <div className="stats">
         <Stat icon="cash" label="Sessions sur le poste" value={rows.length}
           hint={rows.some((r) => r.session.status === 'open') ? '1 ouverte' : 'aucune ouverte'} />
-        <Stat icon="trend" label="CA net des sessions" value={formatMad(rows.reduce((s, r) => s + r.net, 0))} tone="green" />
-        <Stat icon="alert" label="Écart cumulé des clôtures" value={signedMad(totalGap)} tone={totalGap === 0 ? 'green' : 'amber'}
+        <Stat icon="trend" label="Ventes des sessions" value={formatMad(rows.reduce((s, r) => s + r.net, 0))} tone="green" />
+        <Stat icon="alert" label="Écarts des clôtures" value={gapWords(totalGap)} tone={totalGap === 0 ? 'green' : 'amber'}
           hint={`${overThreshold} clôture${overThreshold > 1 ? 's' : ''} au-delà du seuil (${formatMad(threshold)})`} />
       </div>
       <div className="m-toolbar"><span className="spacer" /><ExportButton onClick={exportCsv} disabled={rows.length === 0} /></div>
@@ -65,7 +66,7 @@ export function SessionsPage({ session, data, print }: PageProps) {
           <table className="m-table clickable">
             <thead>
               <tr><th>Ouverture</th><th className="hide-sm">Par</th><th>Clôture</th><th className="num">Tickets</th>
-                <th className="num">CA net</th><th className="num hide-sm">Espèces attendues</th><th className="num">Écart</th></tr>
+                <th className="num">Ventes</th><th className="num hide-sm">Espèces prévues</th><th className="num">Écart</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -96,7 +97,7 @@ export function SessionsPage({ session, data, print }: PageProps) {
 
 function GapBadge({ value, threshold }: { value: number; threshold: number }) {
   const tone = value === 0 ? 'sent' : Math.abs(value) > threshold ? 'red' : 'amber';
-  return <span className={`badge ${tone}`}>{value === 0 ? 'Aucun' : signedMad(value)}</span>;
+  return <span className={`badge ${tone}`}>{gapWords(value)}</span>;
 }
 
 function SessionDetail({ row, threshold, movements, onPrint, onClose }: {
@@ -111,12 +112,12 @@ function SessionDetail({ row, threshold, movements, onPrint, onClose }: {
           <div><dt>Clôture</dt><dd>{s.closed_at ? `${receiptDate(s.closed_at, TZ)} · ${s.closed_by_name ?? ''}` : 'Pas encore'}</dd></div>
           {s.approved_by_name && <div><dt>Autorisée par</dt><dd>{s.approved_by_name}</dd></div>}
           <div><dt>Fond de caisse</dt><dd>{formatMad(s.opening_cash)}</dd></div>
-          <div><dt>Tickets · CA net</dt><dd>{row.tickets} · {formatMad(row.net)}</dd></div>
+          <div><dt>Tickets · ventes</dt><dd>{row.tickets} · {formatMad(row.net)}</dd></div>
           <div><dt>Entrées · sorties</dt><dd>+{formatMad(row.cashIn)} · −{formatMad(row.cashOut)}</dd></div>
         </dl>
         {s.counts ? (
           <table className="m-table compact">
-            <thead><tr><th>Moyen</th><th className="num">Attendu</th><th className="num">Compté</th><th className="num">Écart</th></tr></thead>
+            <thead><tr><th>Moyen</th><th className="num">Prévu</th><th className="num">Compté</th><th className="num">Écart</th></tr></thead>
             <tbody>
               {s.counts.map((c) => (
                 <tr key={c.method}><td>{METHOD_LABELS[c.method]}</td><td className="num">{formatMad(c.expected)}</td>

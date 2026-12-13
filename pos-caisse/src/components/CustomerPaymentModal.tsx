@@ -66,7 +66,7 @@ export function CustomerPaymentModal({ onSave, onClose }: {
         {customer && (
           balance === null ? (
             <p className="notice small" role="status"><Icon name="alert" size={16} />
-              Reste dû inconnu (caisse hors ligne) : vérifiez avec le client. Le serveur signalera un règlement en trop.</p>
+              Hors ligne : reste dû inconnu, vérifiez avec le client.</p>
           ) : (
             <p className={`balance-due${balance > 0 ? '' : ' none'}`} role="status">
               Reste dû : <strong>{formatMad(Math.max(balance, 0))}</strong>{balance < 0 ? ` (avoir de ${formatMad(-balance)})` : ''}

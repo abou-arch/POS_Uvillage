@@ -39,7 +39,7 @@ export function AttachBarcodeModal({ code, storeId, products, online, onAttached
 
   return (
     <Modal title={`Associer le code ${code}`} className="picker" onClose={onClose}>
-      <p className="muted">Choisissez l’article qui porte ce code. Les articles sans code-barres sont en premier.</p>
+      <ul className="tip-chips"><li><Icon name="barcode" size={16} />Touchez l’article qui porte ce code</li></ul>
       <label>
         <span>Nom ou code de l’article</span>
         <input data-autofocus data-scan="search" autoComplete="off" value={query} placeholder="ex. pain, IT0042" onChange={(e) => setQuery(e.target.value)} />

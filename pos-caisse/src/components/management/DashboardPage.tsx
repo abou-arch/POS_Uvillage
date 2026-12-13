@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { receiptDate } from '../../lib/receipt';
 import {
   byCategory, byDay, byHour, byMethod, byProduct, inPeriod, periodRange, previousPeriod, sessionRows, stockStatus, summarize,
-  variation, type PeriodKey,
+  type PeriodKey,
 } from '../../lib/stats';
 import { formatMad } from '../../lib/totals.js';
 import { formatQuantity } from '../../lib/units';
@@ -10,6 +10,7 @@ import { METHOD_LABELS } from '../../state/payment';
 import { Icon } from '../ui';
 import { Columns, Empty, HBars, Panel, PeriodPicker, Stat, type Bar } from './common';
 import { dayLabel, TZ, useNow, type PageProps } from './shared';
+import { trendWords } from '../../lib/words';
 
 const pct = (part: number, total: number) => (total > 0 ? `${Math.round((part * 100) / total)} %` : '');
 
@@ -78,11 +79,11 @@ export function DashboardPage({ data, onNavigate }: PageProps) {
       <div className="m-toolbar"><PeriodPicker value={key} onChange={setKey} /></div>
 
       <div className="stats">
-        <Stat icon="trend" label="Chiffre d’affaires net TTC" value={formatMad(summary.net)} trend={variation(summary.net, previous.net)}
+        <Stat icon="trend" label="Ventes (après retours)" value={formatMad(summary.net)} trend={trendWords(summary.net, previous.net)}
           tone="green" />
-        <Stat icon="receipt" label="Tickets" value={summary.tickets} trend={variation(summary.tickets, previous.tickets)}
+        <Stat icon="receipt" label="Tickets" value={summary.tickets} trend={trendWords(summary.tickets, previous.tickets)}
           hint={summary.cancelled > 0 ? `${summary.cancelled} annulé${summary.cancelled > 1 ? 's' : ''}` : undefined} />
-        <Stat icon="cart" label="Panier moyen" value={formatMad(summary.average)} trend={variation(summary.average, previous.average)} />
+        <Stat icon="cart" label="Par client" value={formatMad(summary.average)} trend={trendWords(summary.average, previous.average)} />
         <Stat icon="swap" label="Retours" value={formatMad(summary.refunded)} tone={summary.refunds > 0 ? 'amber' : 'blue'}
           hint={`${summary.refunds} retour${summary.refunds > 1 ? 's' : ''} · remises ${formatMad(summary.discounts)}`} />
       </div>
@@ -101,7 +102,7 @@ export function DashboardPage({ data, onNavigate }: PageProps) {
               <div><dt>Ouverte</dt><dd>{receiptDate(open.opened_at, TZ)}</dd></div>
               <div><dt>Par</dt><dd>{open.opened_by_name}</dd></div>
               <div><dt>Tickets</dt><dd>{openRow.tickets}</dd></div>
-              <div><dt>CA net</dt><dd>{formatMad(openRow.net)}</dd></div>
+              <div><dt>Ventes</dt><dd>{formatMad(openRow.net)}</dd></div>
               <div><dt>Fond de caisse</dt><dd>{formatMad(open.opening_cash)}</dd></div>
               <div><dt>Espèces attendues</dt><dd><strong>{formatMad(openRow.expectedCash)}</strong></dd></div>
             </dl>

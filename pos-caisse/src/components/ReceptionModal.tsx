@@ -108,10 +108,9 @@ export function ReceptionModal({ storeId, products, categories, barcodeRules, on
 
   return (
     <Modal title="Arrivage d’un fournisseur" className="reception" onClose={onClose}>
-      <p className="muted small">
-        Scannez chaque article rangé en rayon (un scan = une pièce) ou tapez la quantité. Le responsable rattachera
-        l’arrivage à la facture du fournisseur.
-      </p>
+      <ul className="tip-chips">
+        <li><Icon name="barcode" size={16} />1 scan = 1 pièce</li><li><Icon name="edit" size={16} />ou tapez la quantité</li><li><Icon name="truck" size={16} />En stock tout de suite</li>
+      </ul>
       {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne.</p>}
       <form className="reception-search" onSubmit={scan}>
         <label>
@@ -128,7 +127,7 @@ export function ReceptionModal({ storeId, products, categories, barcodeRules, on
           </button>
         </div>
       )}
-      {limit !== null && <p className="muted small">Votre limite : {limit} par article et par arrivage ; au-delà, un responsable le saisit.</p>}
+      {limit !== null && <p className="muted small"><Icon name="lock" size={14} /> {limit} au plus par article ; au-delà : un responsable</p>}
       {matches.length > 0 && (
         <div className="choices reception-matches">
           {matches.map((p) => (

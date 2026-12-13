@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { storeInfo } from '../../config/store';
-import { receiptDate, signedMad } from '../../lib/receipt';
+import { receiptDate } from '../../lib/receipt';
 import {
   byMethod, byProduct, csvMad, customPeriod, dayKey, inPeriod, periodRange, PERIOD_LABELS, sessionRows, summarize, vatSummary,
   type Period, type PeriodKey,
@@ -13,6 +13,7 @@ import type { ManagementData } from '../../db/management';
 import { Icon } from '../ui';
 import { Chips, Empty } from './common';
 import { downloadCsv, shortDay, TZ, useNow, type PageProps } from './shared';
+import { gapWords } from '../../lib/words';
 
 type When = PeriodKey | 'custom';
 const WHEN: When[] = ['today', 'yesterday', 'week', 'month', 'custom'];
@@ -124,7 +125,7 @@ function ReportBody({ report }: { report: Report }) {
             <tr className="strong"><td>Chiffre d’affaires net TTC</td><td className="num">{formatMad(s.net)}</td></tr>
             <tr><td>dont HT</td><td className="num">{formatMad(s.netHt)}</td></tr>
             <tr><td>dont TVA</td><td className="num">{formatMad(s.netTva)}</td></tr>
-            <tr><td>Panier moyen</td><td className="num">{formatMad(s.average)}</td></tr>
+            <tr><td>Par client</td><td className="num">{formatMad(s.average)}</td></tr>
             <tr><td>Remises accordées</td><td className="num">{formatMad(s.discounts)}</td></tr>
             <tr><td>Articles vendus</td><td className="num">{s.units} pièce{s.units > 1 ? 's' : ''}{s.kg > 0 ? ` · ${formatQuantity(s.kg, 'kg')}` : ''}</td></tr>
           </tbody>
@@ -149,7 +150,7 @@ function ReportBody({ report }: { report: Report }) {
       <section className="wide">
         <h3>Articles vendus ({report.products.length})</h3>
         <table className="m-table compact">
-          <thead><tr><th>Article</th><th className="num">Quantité nette</th><th className="num">CA net TTC</th><th className="num">Part</th></tr></thead>
+          <thead><tr><th>Article</th><th className="num">Quantité</th><th className="num">Ventes</th><th className="num">Part</th></tr></thead>
           <tbody>{report.products.map((p) => (
             <tr key={p.product_id}><td>{p.name}</td><td className="num">{formatQuantity(p.quantity, p.unit)}</td><td className="num">{formatMad(p.ttc)}</td>
               <td className="num">{s.net > 0 ? `${((p.ttc * 100) / s.net).toFixed(1).replace('.', ',')} %` : ''}</td></tr>
@@ -160,11 +161,11 @@ function ReportBody({ report }: { report: Report }) {
         <section className="wide">
           <h3>Sessions ouvertes sur la période</h3>
           <table className="m-table compact">
-            <thead><tr><th>Ouverture</th><th>Clôture</th><th className="num">Tickets</th><th className="num">CA net</th><th className="num">Écart</th></tr></thead>
+            <thead><tr><th>Ouverture</th><th>Clôture</th><th className="num">Tickets</th><th className="num">Ventes</th><th className="num">Écart</th></tr></thead>
             <tbody>{report.sessions.map((r) => (
               <tr key={r.session.id}><td>{receiptDate(r.session.opened_at, TZ)} · {r.session.opened_by_name}</td>
                 <td>{r.session.closed_at ? receiptDate(r.session.closed_at, TZ) : 'Ouverte'}</td><td className="num">{r.tickets}</td>
-                <td className="num">{formatMad(r.net)}</td><td className="num">{r.difference === null ? '—' : signedMad(r.difference)}</td></tr>
+                <td className="num">{formatMad(r.net)}</td><td className="num">{r.difference === null ? '—' : gapWords(r.difference)}</td></tr>
             ))}</tbody>
           </table>
         </section>

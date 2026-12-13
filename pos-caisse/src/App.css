@@ -883,3 +883,8 @@ body.vkb-open .auth-screen { padding-bottom:calc(24px + var(--vkb-h, 0px)); }
 .cat-tile.pinning { border-style:dashed; }
 .cat-tile.pinning.pinned { border:2px solid var(--accent); }
 .pin-order.categories li span { display:inline-flex; align-items:center; gap:4px; }
+
+/* Consignes en pastilles à icône plutôt qu'en paragraphe */
+.tip-chips { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
+.tip-chips li { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:var(--surface-2, #f1f3f7); color:var(--ink-2, #475467); font-size:13px; font-weight:600; }
+.tip-chips li.plain { background:none; padding:0; }

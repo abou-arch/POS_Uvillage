@@ -107,11 +107,11 @@ export function StockCountModal({ storeId, products, barcodeRules, online, queue
 
   return (
     <Modal title="Recompter un article" className="reception stock-count" onClose={onClose}>
-      <p className="muted small">
-        Comptez ce qu’il y a vraiment en rayon et en réserve, sans regarder l’écran : le stock enregistré n’est montré
-        qu’après votre comptage. <RightMark code="stock.inventory" />
-      </p>
-      {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne : le comptage se compare au stock du moment.</p>}
+      <ul className="tip-chips">
+        <li><Icon name="barcode" size={16} />Scannez</li><li><Icon name="box" size={16} />Comptez rayon + réserve</li><li><Icon name="eyeOff" size={16} />Stock caché jusqu’au comptage</li>
+        <li className="plain"><RightMark code="stock.inventory" /></li>
+      </ul>
+      {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne</p>}
 
       {product === null ? (
         <>

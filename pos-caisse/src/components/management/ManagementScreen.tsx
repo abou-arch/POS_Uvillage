@@ -91,10 +91,10 @@ export function ManagementScreen({ session, sync, page, openSessionId, onSaleAct
               <Icon name={PAGE_ICONS[p]} size={18} /><span>{PAGE_LABELS[p]}</span>
             </button>
           ))}
-          <p className="m-nav-note">
-            Données enregistrées sur ce poste (31 derniers jours), disponibles hors ligne. Le catalogue et les clients se
-            modifient dans le back-office.
-          </p>
+          <ul className="m-nav-note tip-chips">
+            <li><Icon name="calendar" size={14} />31 derniers jours</li>
+            <li><Icon name="check" size={14} />Marche hors ligne</li>
+          </ul>
         </nav>
         <div className="m-content" ref={content}>
           <h1 className="m-title">{PAGE_LABELS[page]}</h1>

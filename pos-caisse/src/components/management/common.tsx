@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { PERIOD_LABELS, type PeriodKey } from '../../lib/stats';
 import { Icon, type IconName } from '../ui';
+import type { Words } from '../../lib/words';
 
 export function PeriodPicker({ value, onChange, keys = ['today', 'yesterday', 'week', 'month'] }: {
   value: PeriodKey;
@@ -42,7 +43,7 @@ export function Stat({ icon, label, value, trend, hint, tone = 'blue' }: {
   icon: IconName;
   label: string;
   value: ReactNode;
-  trend?: number | null; // évolution en % par rapport à la période d'avant
+  trend?: Words | null; // évolution en mots (lib/words.ts) par rapport à la période d'avant
   hint?: ReactNode;
   tone?: 'blue' | 'green' | 'amber' | 'red';
 }) {
@@ -52,8 +53,8 @@ export function Stat({ icon, label, value, trend, hint, tone = 'blue' }: {
       <span className="stat-label">{label}</span>
       <strong className="stat-value">{value}</strong>
       {trend !== undefined && (
-        <span className={`trend ${trend === null ? '' : trend >= 0 ? 'up' : 'down'}`}>
-          {trend === null ? 'pas de comparaison' : `${trend > 0 ? '▲ +' : trend < 0 ? '▼ ' : ''}${trend} % vs période précédente`}
+        <span className={`trend ${trend === null ? '' : trend.tone === 'up' || trend.tone === 'new' ? 'up' : trend.tone === 'down' ? 'down' : ''}`}>
+          {trend === null ? '—' : `${trend.tone === 'up' ? '▲ ' : trend.tone === 'down' ? '▼ ' : ''}${trend.text}`}
         </span>
       )}
       {hint && <span className="stat-hint">{hint}</span>}

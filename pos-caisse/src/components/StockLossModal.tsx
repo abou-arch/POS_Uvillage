@@ -111,11 +111,11 @@ export function StockLossModal({ storeId, products, barcodeRules, online, limit,
 
   return (
     <Modal title="Perte, casse, périmé" className="reception stock-loss" onClose={onClose}>
-      <p className="muted small">
-        L’article sort du stock avec son motif : le stock reste juste, et le responsable voit pourquoi.{' '}
-        <RightMark code="stock.loss" />
-      </p>
-      {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne : la perte se compare au stock du moment.</p>}
+      <ul className="tip-chips">
+        <li><Icon name="barcode" size={16} />Scannez</li><li><Icon name="loss" size={16} />Motif</li><li><Icon name="check" size={16} />Sorti du stock</li>
+        <li className="plain"><RightMark code="stock.loss" /></li>
+      </ul>
+      {!online && <p className="alert" role="status"><Icon name="alert" size={18} />Disponible une fois en ligne</p>}
 
       {product === null ? (
         <>
@@ -150,7 +150,7 @@ export function StockLossModal({ storeId, products, barcodeRules, online, limit,
               placeholder={product.unit === 'kg' ? 'Ex. : 0,450' : 'Ex. : 2'}
               onChange={(e) => { setText(e.target.value); setFailure(null); setConfirm(null); }} />
           </label>
-          {limit !== null && <p className="muted small">Au-delà de {limit}, un responsable autorise avec son PIN.</p>}
+          {limit !== null && <p className="muted small"><Icon name="lock" size={14} /> Au-delà de {limit} : PIN d’un responsable</p>}
           <fieldset className="reasons">
             <legend>Motif de la perte</legend>
             <div className="reason-chips">

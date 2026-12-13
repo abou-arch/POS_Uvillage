@@ -80,8 +80,7 @@ export function ApprovalModal({ action, detail, approvers, grantFor = null, onAp
           <p className="approval-action"><strong>{ACTION_LABELS[action]}</strong>{detail && <span>{detail}</span>}</p>
           <p className="notice" role="alert">
             <Icon name="alert" size={18} />
-            Aucun responsable avec un code PIN n’est connu de cette caisse. Connectez la caisse au serveur pour télécharger
-            la liste, ou faites l’opération connecté en responsable.
+            Aucun responsable connu sur cette caisse : connectez-la au réseau, ou connectez-vous en responsable.
           </p>
           <div className="modal-actions">
             <button type="button" className="btn secondary" data-autofocus onClick={onCancel}>Fermer</button>
