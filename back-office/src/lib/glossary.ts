@@ -81,6 +81,19 @@ export const GLOSSARY = {
     title: 'Épingles par défaut',
     steps: [{ icon: 'pin', text: 'Vos articles en tête de grille' }, { icon: 'users', text: 'pour les caissiers qui n’ont rien rangé' }],
   },
+  inventaire: {
+    title: 'Inventaire',
+    steps: [{ icon: 'scan', text: 'On compte ce qui est en rayon' }, { icon: 'check', text: 'on valide' }, { icon: 'box', text: 'le stock prend le compte réel' }],
+  },
+  perimetre: {
+    title: 'Que compter ?',
+    steps: [{ icon: 'tag', text: 'Un rayon : vite fait, sans fermer' }, { icon: 'store', text: 'Tout le magasin : l’inventaire de l’année' }],
+  },
+  ecart: {
+    title: 'Écarts',
+    steps: [{ icon: 'box', text: 'Stock prévu 10' }, { icon: 'scan', text: 'compté 8' }, { icon: 'arrowDown', text: '2 manquants × 5 DH = −10 DH' }],
+    note: 'Au prix d’achat.',
+  },
 } satisfies Record<string, Term>
 
 export type TermKey = keyof typeof GLOSSARY

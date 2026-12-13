@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InventoryRow } from '../api/types'
-import { associationCandidates, barcodeCoverage, filterSheet, gapValue, sheetSummary } from './inventory'
+import { associationCandidates, barcodeCoverage, filterSheet, gapValue, inventoryName, sheetSummary } from './inventory'
 
 const row = (code: string, name: string, counted: number | null, stock: number, cost: number | null = 100, extra: Partial<InventoryRow> = {}): InventoryRow => ({
   product_id: code, code, name, name_ar: null, unit: 'unit', cost_price: cost, category_name: 'Boulangerie', active: true, stock,
@@ -50,5 +50,9 @@ describe('codes-barres pendant l’inventaire', () => {
   })
   it('couverture : articles à la pièce qui ont un code', () => {
     expect(barcodeCoverage(SCAN)).toEqual({ pieces: 4, withBarcode: 1 })
+  })
+  it('nom proposé : périmètre et date', () => {
+    expect(inventoryName('Boissons', new Date(2026, 11, 3))).toBe('Boissons 03/12/2026')
+    expect(inventoryName(null, new Date(2026, 0, 15))).toBe('Tout le magasin 15/01/2026')
   })
 })

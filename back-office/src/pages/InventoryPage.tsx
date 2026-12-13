@@ -4,13 +4,14 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { INVENTORY_STATUS, type Category, type Inventory, type InventoryRow } from '../api/types'
+import { Explain } from '../components/Explain'
 import { InventoryScanner } from '../components/InventoryScanner'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput, Stat } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDateTime, formatMad, formatQuantity, parseQuantity, plural } from '../lib/format'
 import { go, useApp, useLoad } from '../lib/hooks'
-import { barcodeCoverage, filterSheet, gapValue, sheetSummary, type SheetFilter } from '../lib/inventory'
+import { barcodeCoverage, filterSheet, gapValue, inventoryName, sheetSummary, type SheetFilter } from '../lib/inventory'
 
 const tone = (s: Inventory['status']) => (s === 'open' ? 'blue' : s === 'validated' ? 'green' : 'neutral')
 
@@ -21,10 +22,10 @@ export function InventoriesPage() {
   const open = data?.find((i) => i.status === 'open')
   return (
     <>
-      <PageHeader title="Inventaires" subtitle="Comptez le stock réel, rayon par rayon ou tout le magasin, puis validez : les écarts corrigent le stock."
-        actions={open
+      <PageHeader title="Inventaires"
+        actions={<><Explain term="inventaire" />{open
           ? <Button variant="primary" icon="clipboard" onClick={() => go(`/inventaires/${open.id}`)}>Reprendre l’inventaire en cours</Button>
-          : <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>Nouvel inventaire</Button>} />
+          : <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>Nouvel inventaire</Button>}</>} />
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <Panel>
         {!data ? loading && <Loading /> : data.length === 0 ? <Empty icon="clipboard">Aucun inventaire pour l’instant. Commencez par « Nouvel inventaire ».</Empty> : (
@@ -58,10 +59,13 @@ export function InventoriesPage() {
 function NewInventory({ onClose }: { onClose: () => void }) {
   const { me, storeId, notify } = useApp()
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
-  const month = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
-  const [name, setName] = useState(`Inventaire ${month}`)
+  const [typed, setTyped] = useState<string | null>(null)
+  const [today] = useState(() => new Date())
   const [store, setStore] = useState(storeId || me.stores[0]?.id || '')
   const [category, setCategory] = useState('')
+  const catName = categories.data?.find((c) => c.id === category)?.name ?? null
+  // Le nom se compose tout seul (périmètre + date) tant qu'on ne l'a pas modifié.
+  const name = typed ?? inventoryName(catName, today)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function submit() {
@@ -82,18 +86,26 @@ function NewInventory({ onClose }: { onClose: () => void }) {
       <Button variant="primary" icon="check" busy={busy} disabled={!name.trim() || !store} onClick={submit}>Ouvrir l’inventaire</Button>
     </>}>
       <div className="form">
-        <Field label="Nom" wide><input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
         {me.stores.length > 1 && (
-          <Field label="Magasin">
-            <select value={store} onChange={(e) => setStore(e.target.value)}>{me.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          </Field>
+          <div className="form-field wide">
+            <span className="label">Magasin</span>
+            <div className="chips">{me.stores.map((s) => (
+              <button key={s.id} type="button" className={`chip${store === s.id ? ' on' : ''}`} onClick={() => setStore(s.id)}><Icon name="store" size={14} /> {s.name}</button>
+            ))}</div>
+          </div>
         )}
-        <Field label="Périmètre" hint="Un rayon à la fois est plus simple à compter ; tout le magasin pour l’inventaire annuel.">
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">Tout le magasin</option>
-            {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </Field>
+        <div className="form-field wide">
+          <span className="label">Que compter ? <Explain term="perimetre" /></span>
+          <div className="scope-tiles">
+            <button type="button" className={`scope-tile${category === '' ? ' on' : ''}`} onClick={() => setCategory('')}>
+              <Icon name="store" size={22} /><span>Tout le magasin</span></button>
+            {categories.data?.map((c) => (
+              <button key={c.id} type="button" className={`scope-tile${category === c.id ? ' on' : ''}`} onClick={() => setCategory(c.id)}>
+                {c.image_url ? <img src={c.image_url} alt="" /> : <Icon name="tag" size={22} />}<span>{c.name}</span></button>
+            ))}
+          </div>
+        </div>
+        <Field label="Nom" wide><input value={name} maxLength={80} onChange={(e) => setTyped(e.target.value)} /></Field>
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </div>
     </Modal>
@@ -195,8 +207,12 @@ export function InventorySheetPage({ id }: { id: string }) {
       </div>
       {open && <InventoryScanner inventoryId={inv.id} rows={all}
         onCounted={(row) => setRows((rs) => rs && (rs.some((x) => x.product_id === row.product_id) ? rs.map((x) => (x.product_id === row.product_id ? row : x)) : [...rs, row]))} />}
-      {open && <p className="notice"><Icon name="info" />Scannez chaque article (une pièce par scan), ou tapez la quantité comptée dans la feuille puis Entrée.
-        Un article sans code-barres : scannez-le, puis choisissez-le dans la liste pour lui associer son code. Rien ne change dans le stock avant « Valider l’inventaire ».</p>}
+      {open && <ul className="tip-chips">
+        <li><Icon name="scan" size={16} />1 scan = 1 pièce</li>
+        <li><Icon name="edit" size={16} />ou quantité + Entrée</li>
+        <li><Icon name="tag" size={16} />sans code-barres : scannez puis choisissez l’article</li>
+        <li><Icon name="lock" size={16} />stock inchangé avant validation</li>
+      </ul>}
       <div className="toolbar">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setOffset(0) }} placeholder="Code, nom ou nom arabe" />
         {!inv.category_id && categories.length > 1 && (
@@ -283,21 +299,26 @@ function CloseInventory({ inventory, summary, kind, onClose, onDone }: {
   return (
     <Modal title={kind === 'validate' ? 'Valider l’inventaire' : 'Annuler l’inventaire'} onClose={onClose} footer={<>
       <Button onClick={onClose}>Retour</Button>
-      <Button variant={kind === 'validate' ? 'primary' : 'danger'} icon="check" busy={busy} onClick={submit}>
-        {kind === 'validate' ? 'Valider et corriger le stock' : 'Annuler l’inventaire'}</Button>
+      <Button variant={kind === 'validate' && !(zero && left > 0) ? 'primary' : 'danger'} icon="check" busy={busy} onClick={submit}>
+        {kind === 'cancel' ? 'Annuler l’inventaire' : zero && left > 0 ? `Valider et mettre ${plural(left, 'article')} à 0` : 'Valider et corriger le stock'}</Button>
     </>}>
       {kind === 'cancel' ? (
         <p>Les {plural(summary.counted, 'comptage')} déjà saisis seront abandonnés. Le stock ne change pas.</p>
       ) : (
         <>
-          <p>{plural(summary.counted, 'article')} compté{summary.counted > 1 ? 's' : ''} : {summary.missing} manquant{summary.missing > 1 ? 's' : ''},
-            {' '}{summary.surplus} en trop, valeur des écarts {formatMad(summary.value)} au prix d’achat. Le stock de ces articles prendra la quantité comptée
-            (les ventes faites depuis le comptage sont gardées).</p>
+          <div className="close-summary">
+            <div><Icon name="check" size={20} /><b>{summary.counted.toLocaleString('fr-FR')}</b><span>comptés</span></div>
+            <div className={summary.missing ? 'bad' : undefined}><Icon name="arrowDown" size={20} /><b>{summary.missing.toLocaleString('fr-FR')}</b><span>manquants</span></div>
+            <div className={summary.surplus ? 'warn' : undefined}><Icon name="arrowUp" size={20} /><b>{summary.surplus.toLocaleString('fr-FR')}</b><span>en trop</span></div>
+            <div className={summary.value < 0 ? 'bad' : undefined}><Icon name="coins" size={20} /><b>{formatMad(summary.value)}</b><span>écarts <Explain term="ecart" /></span></div>
+          </div>
+          <p className="muted small">Le stock compté remplace l’ancien ; les ventes faites depuis sont gardées.</p>
           {left > 0 && (<>
             <label className="check"><input type="checkbox" checked={zero} onChange={(e) => setZero(e.target.checked)} />
-              Mettre à 0 les {plural(left, 'article')} non compté{left > 1 ? 's' : ''}</label>
-            <p className="muted small">À cocher seulement si tout le rayon a été compté : un article non compté est alors considéré absent.
-              Sinon, leur stock ne change pas.</p>
+              {plural(left, 'article')} non compté{left > 1 ? 's' : ''} : les mettre à 0</label>
+            {zero
+              ? <p className="zero-warning"><Icon name="alert" size={20} /><b>{plural(left, 'article')} → 0</b><span>seulement si tout a été compté</span></p>
+              : <p className="muted small">Non cochée : leur stock ne change pas.</p>}
           </>)}
           {inventory.missing_cost > 0 && <p className="muted small">{plural(inventory.missing_cost, 'écart')} sans prix d’achat : non chiffré{inventory.missing_cost > 1 ? 's' : ''} dans la valeur.</p>}
         </>

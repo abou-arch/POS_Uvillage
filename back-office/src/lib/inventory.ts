@@ -54,3 +54,8 @@ export function sheetSummary(rows: InventoryRow[]) {
     value: gaps.reduce((n, r) => n + (gapValue(r) ?? 0), 0),
   }
 }
+
+// Nom proposé à l'ouverture : le périmètre et le jour, ex. « Boissons 13/12/2026 » ou « Tout le magasin 13/12/2026 ».
+export function inventoryName(category: string | null, day: Date): string {
+  return `${category ?? 'Tout le magasin'} ${day.toLocaleDateString('fr-FR')}`
+}
