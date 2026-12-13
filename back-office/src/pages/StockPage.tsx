@@ -2,15 +2,16 @@
 // journal des mouvements en icônes. Pas de signe « moins » à taper : c'est le geste choisi qui dit le sens.
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api, ApiError, qs } from '../api/client'
-import { MOVE_LABELS, type MoveKind, type Product, type StockMove } from '../api/types'
+import { type MoveKind, type Product, type StockMove } from '../api/types'
+import { MoveList } from '../components/MoveList'
 import { PAGE_SIZE } from '../components/Pager'
 import { OutOfStockPanel } from '../components/OutOfStockPanel'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { Button, Empty, ErrorBox, Icon, Loading, Modal, PageHeader, Panel, SearchInput, type IconName } from '../components/ui'
-import { formatDateTime, formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
+import { formatQuantity, parseMad, parseQuantity, plural } from '../lib/format'
 import { go, leaveNewLink, newFromLink, useApp, useLoad, useRight } from '../lib/hooks'
 import { periodRange } from '../lib/period'
-import { OUT_REASONS, outNote } from '../lib/stockMoves'
+import { MOVE_ICONS, OUT_REASONS, outNote } from '../lib/stockMoves'
 
 /** Geste choisi : entrée (réception), sortie (ajustement négatif, motif obligatoire), recomptage (inventaire d'articles). */
 type Gesture = 'in' | 'out' | 'count'
@@ -19,8 +20,6 @@ const GESTURES: { id: Gesture; icon: IconName; label: string; color: string; kin
   { id: 'out', icon: 'trash', label: 'Sortie', color: 'var(--s8)', kind: 'adjustment' },
   { id: 'count', icon: 'check', label: 'Recompter', color: 'var(--s1)', kind: 'inventory' },
 ]
-
-const MOVE_ICONS: Record<MoveKind, IconName> = { sale: 'cart', refund: 'undo', cancel: 'x', receipt: 'truck', adjustment: 'edit', inventory: 'clipboard' }
 
 export function StockPage() {
   const { storeId, period, timeZone, me } = useApp()
@@ -57,20 +56,7 @@ export function StockPage() {
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <Panel>
         {!data ? loading && <Loading /> : data.length === 0 ? <Empty icon="box">Aucun mouvement.</Empty> : (
-          <ul className="moves">
-            {data.map((m) => (
-              <li key={m.id}>
-                <span className={`move-icon k-${m.kind}`} title={MOVE_LABELS[m.kind]}><Icon name={MOVE_ICONS[m.kind]} size={18} /></span>
-                <span className="move-text">
-                  <a href={`#/articles/${m.product_id}`}>{m.name}</a>
-                  <small>{MOVE_LABELS[m.kind]}{m.note ? ` · ${m.note}` : ''}{multiStore ? ` · ${m.store_name}` : ''}
-                    {m.kind === 'sale' && m.ref_id && <> · <a href={`#/ventes/${m.ref_id}`}>ticket</a></>}</small>
-                </span>
-                <span className={`move-qty ${m.delta > 0 ? 'up' : m.delta < 0 ? 'down' : ''}`}>{m.delta > 0 ? '+' : ''}{formatQuantity(m.delta, m.unit)}</span>
-                <span className="move-when">{formatDateTime(m.created_at, timeZone)}<small>{m.user_name ?? ''}</small></span>
-              </li>
-            ))}
-          </ul>
+          <MoveList moves={data} timeZone={timeZone} showStore={multiStore} />
         )}
       </Panel>
       {form && <MoveForm gesture={form} onClose={() => { setForm(null); leaveNewLink('stock') }} onSaved={() => { setForm(null); leaveNewLink('stock'); reload() }} />}

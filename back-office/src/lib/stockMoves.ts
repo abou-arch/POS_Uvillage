@@ -1,5 +1,8 @@
 // Sortie de stock (ajustement négatif) : le motif choisi d'un toucher devient la note du mouvement.
+import type { MoveKind } from '../api/types'
 import type { IconName } from '../components/ui'
+
+export const MOVE_ICONS: Record<MoveKind, IconName> = { sale: 'cart', refund: 'undo', cancel: 'x', receipt: 'truck', adjustment: 'edit', inventory: 'clipboard' }
 
 export const OUT_REASONS: { id: string; label: string; icon: IconName }[] = [
   { id: 'broken', label: 'Cassé', icon: 'trash' },

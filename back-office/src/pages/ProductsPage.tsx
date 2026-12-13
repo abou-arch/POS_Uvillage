@@ -2,7 +2,9 @@
 // Toute modification part vers les caisses à leur synchronisation suivante (updated_at, contrat §3).
 import { useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, putPhoto, qs } from '../api/client'
-import { MOVE_LABELS, type Category, type Product, type StockMove, type Unit } from '../api/types'
+import { type Category, type Product, type StockMove, type Unit } from '../api/types'
+import { Explain } from '../components/Explain'
+import { MoveList } from '../components/MoveList'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { PhotoImport } from '../components/PhotoImport'
@@ -12,6 +14,7 @@ import { autoCodeHint, codeMissing, codeToSend } from '../lib/productCode'
 import { centsToInput, formatDateTime, formatMad, formatQuantity, parseMad, plural } from '../lib/format'
 import { go, leaveNewLink, newFromLink, useApp, useDebounced, useLoad, useRight } from '../lib/hooks'
 import { bigChange, priceEdit } from '../lib/priceEdit'
+import { gainOf, stockTone } from '../lib/productView'
 
 type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophoto'
 
@@ -105,10 +108,10 @@ export function ProductsPage() {
 
   return (
     <>
-      <PageHeader title="Articles" subtitle={`${plural(rows.length, 'article')}${storeId ? ` · stock de ${me.stores.find((s) => s.id === storeId)?.name}` : ' · stock de tous les magasins'}`}
+      <PageHeader title="Articles"
         actions={<>
-          <Button icon="image" onClick={() => setImportingPhotos(true)}>Importer des photos</Button>
-          <Button icon="download" disabled={!rows.length} onClick={exportCsv}>Exporter</Button>
+          <Button icon="image" onClick={() => setImportingPhotos(true)}>Photos</Button>
+          <Button icon="download" disabled={!rows.length} onClick={exportCsv} title="Exporter la liste (tableur)">Exporter</Button>
           <Button icon="plus" variant="primary" onClick={() => setCreating(true)}>Nouvel article</Button>
         </>} />
       <div className="toolbar">
@@ -117,14 +120,17 @@ export function ProductsPage() {
           <option value="">Toutes les catégories</option>
           {categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
-        <div className="chips">
-          {([['active', 'Actifs'], ['kg', 'Au poids (kg)'], ['low', 'Stock bas'], ['noprice', 'Sans prix (0 DH)'], ['nophoto', 'Sans photo'], ['inactive', 'Inactifs'], ['all', 'Tous']] as const).map(([s, label]) => (
-            <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => filterBy(setStatus)(s)}>{label}</button>
+        <div className="chips icon-chips">
+          {([['active', 'eye', 'En caisse'], ['low', 'alert', 'Stock bas'], ['noprice', 'coins', 'Sans prix'], ['nophoto', 'image', 'Sans photo'], ['kg', 'scale', 'Au poids'],
+            ['inactive', 'eyeOff', 'Cachés'], ['all', 'layers', 'Tous']] as const).map(([s, icon, label]) => (
+            <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => filterBy(setStatus)(s)}><Icon name={icon} size={14} />{label}</button>
           ))}
         </div>
+        <span className="muted small">{plural(rows.length, 'article')}</span>
       </div>
-      {status === 'noprice' && rows.length > 0 && <p className="notice"><Icon name="info" />Articles repris sans prix de vente : tapez le prix TTC puis Entrée.
-        L’article devient actif et part vers les caisses.</p>}
+      {status === 'noprice' && rows.length > 0 && <ul className="tip-chips">
+        <li><Icon name="edit" size={16} />Prix + Entrée</li><li><Icon name="eye" size={16} />l’article apparaît en caisse</li>
+      </ul>}
       {selected.size > 0 && (
         <div className="bulk-bar">
           <strong>{plural(selected.size, 'article')} sélectionné{selected.size > 1 ? 's' : ''}</strong>
@@ -143,8 +149,8 @@ export function ProductsPage() {
             <table>
               <thead><tr>
                 <th className="pick"><input type="checkbox" checked={allOnPage} onChange={togglePage} aria-label="Sélectionner la page" /></th>
-                <th>Code</th><th>Nom</th><th>Catégorie</th><th>Unité</th><th className="num">Stock</th>{seesCost && <th className="num">Prix d’achat</th>}
-                <th className="num">Prix de vente</th><th className="num">TVA</th><th>Statut</th>
+                <th>Code</th><th>Nom</th><th>Catégorie</th><th className="num">Stock</th>{seesCost && <th className="num">Prix d’achat</th>}
+                <th className="num">Prix de vente</th><th className="num">TVA</th><th></th>
               </tr></thead>
               <tbody>
                 {page.map((p) => {
@@ -162,7 +168,6 @@ export function ProductsPage() {
                         </span>
                       </td>
                       <td>{p.category_name ?? <span className="muted">—</span>}</td>
-                      <td>{p.unit === 'kg' ? 'kg' : 'pièce'}</td>
                       <td className="num">{stock <= 0 ? <Badge tone="red">{formatQuantity(stock, p.unit)}</Badge>
                         : stock <= alertOf(p) ? <Badge tone="amber">{formatQuantity(stock, p.unit)}</Badge> : formatQuantity(stock, p.unit)}</td>
                       {seesCost && <td className="num">{p.cost_price == null ? <span className="muted">—</span> : formatMad(p.cost_price)}</td>}
@@ -178,7 +183,7 @@ export function ProductsPage() {
                       </td>
                       <td className="num">{p.tva_rate} %</td>
                       {/* Liste épurée : seuls les cas à remarquer (inactif, relié à BreakLine) ont une pastille. */}
-                      <td className="nowrap">{!p.active && <Badge>Inactif</Badge>} <SourceBadge p={p} quiet /></td>
+                      <td className="nowrap">{!p.active && <Badge>Caché</Badge>} <SourceBadge p={p} quiet /></td>
                     </tr>
                   )
                 })}
@@ -270,18 +275,17 @@ function BulkEdit({ ids, onClose, onDone }: { ids: string[]; onClose: () => void
           <select {...field('tva_rate')}><option value={KEEP}>Ne pas changer</option>
             {me.settings.tva_rates.map((r) => <option key={r} value={r}>{r} %</option>)}</select>
         </Field>
-        <Field label="Statut" hint="Un article à 0 DH ne peut pas être activé : donnez-lui d’abord un prix.">
-          <select {...field('active')}><option value={KEEP}>Ne pas changer</option><option value="yes">Actif (proposé aux caisses)</option>
-            <option value="no">Inactif</option></select>
+        <Field label="En caisse" hint="Un article à 0 DH reste caché.">
+          <select {...field('active')}><option value={KEEP}>Ne pas changer</option><option value="yes">Visible en caisse</option>
+            <option value="no">Caché des caisses</option></select>
         </Field>
-        <Field label="Vente" hint="Fruits, légumes, olives… : prix au kg, poids saisi à la caisse. Jamais envoyés à BreakLine (qui compte en pièces).">
+        <Field label="Vente" hint="Fruits, légumes, olives…">
           <select {...field('unit')}><option value={KEEP}>Ne pas changer</option><option value="kg">Passer en vente au kg</option></select>
         </Field>
         {f.unit === 'kg' && (
           <label className="check form-field wide">
             <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
-            Je confirme : le prix devient un prix au kg et le stock se compte en kg. Refusé pour un article déjà vendu à la pièce,
-            avec du stock ou relié à BreakLine (la raison s’affiche).
+            Prix et stock passent au kg. Refusé si l’article a déjà été vendu à la pièce, a du stock ou vient de BreakLine.
           </label>
         )}
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
@@ -295,7 +299,7 @@ export function ProductPage({ id }: { id: string }) {
   const [sending, setSending] = useState(false)
   const { data, error, loading, reload } = useLoad(() => api.get<{ product: Product; moves: StockMove[] }>(`/admin/products/${encodeURIComponent(id)}`), id)
   const [editing, setEditing] = useState(false)
-  const seesCost = useRight('catalog.cost') // prix d'achat et marge : permission catalog.cost
+  const seesCost = useRight('catalog.cost') // prix d'achat et gagné : permission catalog.cost
   if (error) return <><PageHeader title="Article" back="#/articles" /><ErrorBox error={error} onRetry={reload} /></>
   if (!data) return loading ? <Loading /> : null
   const p = data.product
@@ -313,70 +317,63 @@ export function ProductPage({ id }: { id: string }) {
       setSending(false)
     }
   }
-  const margin = p.cost_price == null ? null : p.price_ttc - p.cost_price
+  const gain = seesCost ? gainOf(p.price_ttc, p.cost_price) : null
+  const promo = promoState(p)
   return (
     <>
-      <PageHeader title={p.name} back="#/articles" subtitle={<>{p.code}{p.barcode && ` · ${p.barcode}`}{p.name_ar && <span dir="rtl"> · {p.name_ar}</span>}</>}
+      <PageHeader title={p.name} back="#/articles"
         actions={<>
           {sendable && <Button icon="merge" busy={sending} onClick={sendToBreakline}>Envoyer vers BreakLine</Button>}
-          <a className="btn" href={`#/stock`}><Icon name="box" />Mouvement de stock</a>
+          <a className="btn" href={`#/stock`}><Icon name="box" />Stock</a>
           <Button icon="edit" variant="primary" onClick={() => setEditing(true)}>Modifier</Button>
         </>} />
-      {!p.active && <p className="notice"><Icon name="info" />Article inactif : les caisses ne le proposent plus.</p>}
-      {p.source && <p className="notice"><Icon name="info" />Article {p.source === 'linked' ? 'relié à' : 'venu de'} BreakLine : nom, prix,
-        catégorie et photo se modifient dans BreakLine (la synchronisation écraserait une modification faite ici).</p>}
-      <div className="grid">
-        <Panel title="Fiche">
-          <dl className="kv">
-            <dt>Prix de vente</dt><dd>{formatMad(p.price_ttc)} TTC{p.unit === 'kg' ? ' le kg' : ''} · TVA {p.tva_rate} %</dd>
-            {seesCost && <>
-              <dt>Prix d’achat</dt><dd>{p.cost_price == null ? '—' : formatMad(p.cost_price)}</dd>
-              <dt>Marge unitaire</dt><dd>{margin === null ? '—' : `${formatMad(margin)} (${p.price_ttc ? Math.round((margin / p.price_ttc) * 100) : 0} % du prix TTC)`}</dd>
-            </>}
-            <dt>Catégorie</dt><dd>{p.category_name ?? '—'}</dd>
-            <dt>Marque</dt><dd>{p.brand_name ?? '—'}</dd>
-            <dt>Unité</dt><dd>{p.unit === 'kg' ? 'Au poids (kg)' : 'À la pièce'}</dd>
-            <dt>Seuil d’alerte</dt><dd>{p.stock_tracked ? formatQuantity(p.stock_alert, p.unit) : 'Stock non suivi'}</dd>
-            <dt>Péremption</dt><dd>{p.expiry_date ? p.expiry_date.split('-').reverse().join('/') : '—'}</dd>
-            <dt>BreakLine</dt><dd><SourceBadge p={p} /></dd>
-            <dt>Modifié</dt><dd>{formatDateTime(p.updated_at, timeZone)}</dd>
-          </dl>
-        </Panel>
+      <section className={`product-hero${p.active ? '' : ' off'}`}>
         <ProductPhoto p={p} onChanged={reload} />
-        <ProductPromo p={p} timeZone={timeZone} onChanged={reload} />
-        <Panel title="Stock par magasin">
-          <ul className="list">
-            {me.stores.map((s) => {
-              const q = p.stock_by_store[s.id] ?? 0
-              return (
-                <li key={s.id}>
-                  <Icon name="store" /><span className="grow">{s.name}</span>
-                  <Badge tone={q <= 0 ? 'red' : q <= p.stock_alert ? 'amber' : 'green'}>{formatQuantity(q, p.unit)}</Badge>
-                </li>
-              )
-            })}
-          </ul>
-        </Panel>
-      </div>
-      <Panel title="Derniers mouvements de stock">
-        {data.moves.length === 0 ? <Empty>Aucun mouvement.</Empty> : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Date</th><th>Magasin</th><th>Type</th><th className="num">Quantité</th><th>Par</th><th>Note</th></tr></thead>
-              <tbody>
-                {data.moves.map((m) => (
-                  <tr key={m.id}>
-                    <td className="nowrap">{formatDateTime(m.created_at, timeZone)}</td><td>{m.store_name}</td>
-                    <td><Badge tone={m.delta > 0 ? 'green' : 'neutral'}>{MOVE_LABELS[m.kind]}</Badge></td>
-                    <td className="num">{m.delta > 0 ? '+' : ''}{formatQuantity(m.delta, p.unit)}</td>
-                    <td>{m.user_name ?? '—'}</td><td>{m.kind === 'sale' || m.kind === 'refund' || m.kind === 'cancel'
-                      ? m.ref_id && m.kind !== 'refund' ? <a href={`#/ventes/${m.ref_id}`}>Voir le ticket</a> : '—' : m.note ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="product-hero-info">
+          <div className="product-price">
+            {promo === 'active' ? <><b>{formatMad(p.promo_price ?? 0)}</b><s>{formatMad(p.price_ttc)}</s><Badge tone="red">Promo</Badge></>
+              : <b>{formatMad(p.price_ttc)}</b>}
+            {p.unit === 'kg' && <span className="muted">le kg</span>}
           </div>
-        )}
+          {seesCost && (
+            <div className={`product-gain${gain !== null && gain < 0 ? ' bad' : ''}`}>
+              <Icon name="coins" size={18} />
+              {gain === null ? <span className="muted">Prix d’achat inconnu</span>
+                : <span><b>{formatMad(gain)}</b> gagné{p.unit === 'kg' ? ' par kg' : ' par article'}</span>}
+              <Explain term="gagne" />
+            </div>
+          )}
+          <ul className="product-facts">
+            <li><Icon name={p.unit === 'kg' ? 'scale' : 'box'} size={16} />{p.unit === 'kg' ? 'Au poids' : 'À la pièce'}</li>
+            {p.category_name && <li><Icon name="tag" size={16} />{p.category_name}</li>}
+            {p.brand_name && <li><Icon name="layers" size={16} />{p.brand_name}</li>}
+            {p.expiry_date && <li><Icon name="calendar" size={16} />{p.expiry_date.split('-').reverse().join('/')}</li>}
+            {!p.active && <li className="off"><Icon name="eyeOff" size={16} />Caché des caisses</li>}
+            {p.source && <li className="blue"><Icon name="merge" size={16} />{p.source === 'linked' ? 'Relié à BreakLine' : 'Vient de BreakLine'}</li>}
+          </ul>
+          <p className="product-codes muted small">
+            <span>{p.code}</span>{p.barcode && <span><Icon name="scan" size={14} />{p.barcode}</span>}
+            {p.name_ar && <span dir="rtl">{p.name_ar}</span>}<span>TVA {p.tva_rate} %</span>
+          </p>
+          {p.source && <p className="muted small"><Icon name="lock" size={14} /> Nom, prix, catégorie et photo : à changer dans BreakLine.</p>}
+        </div>
+      </section>
+      <div className="store-stocks">
+        {me.stores.map((s) => {
+          const q = p.stock_by_store[s.id] ?? 0
+          return (
+            <div key={s.id} className={`store-stock t-${stockTone(q, p.stock_alert, p.stock_tracked)}`}>
+              <span className="store-stock-name"><Icon name="store" size={16} />{s.name}</span>
+              <b>{p.stock_tracked ? formatQuantity(q, p.unit) : '∞'}</b>
+              <small>{p.stock_tracked ? <>alerte à {formatQuantity(p.stock_alert, p.unit)}</> : 'stock non suivi'}</small>
+            </div>
+          )
+        })}
+      </div>
+      <ProductPromo p={p} timeZone={timeZone} onChanged={reload} />
+      <Panel title="Derniers mouvements">
+        {data.moves.length === 0 ? <Empty icon="box">Aucun mouvement.</Empty>
+          : <MoveList moves={data.moves.map((m) => ({ ...m, unit: p.unit }))} timeZone={timeZone} showName={false} showStore={me.stores.length > 1} />}
       </Panel>
       {editing && <ProductForm product={p} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload() }} />}
     </>
@@ -443,68 +440,82 @@ export function ProductForm({ product, onClose, onSaved }: { product?: Product; 
       <Button type="submit" form="product-form" variant="primary" icon="check" busy={busy} disabled={invalid}>Enregistrer</Button>
     </>}>
       <form id="product-form" className="form" onSubmit={submit}>
-        {codeEditing ? (
-          <Field label="Code article" hint={product ? undefined : 'Code choisi à la main : il doit être unique.'}>
-            <input data-scan="code" value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" />
-          </Field>
-        ) : (
-          <div className="form-field auto-code">
-            <span className="label">Code article</span>
-            <span className="auto-code-value">
-              <strong>{proposed ?? 'Automatique'}</strong>
-              <button type="button" className="link" onClick={() => { set('code')(proposed ?? ''); setCodeEditing(true) }}>Modifier</button>
-            </span>
-            <span className="hint">{autoCodeHint(proposed)}</span>
+        <div className="form-field wide">
+          <div className="segmented" role="radiogroup" aria-label="Vente">
+            {([['unit', 'box', 'À la pièce'], ['kg', 'scale', 'Au poids (kg)']] as const).map(([u, icon, label]) => (
+              <button key={u} type="button" role="radio" aria-checked={f.unit === u} className={f.unit === u ? 'on' : undefined} onClick={() => set('unit')(u)}>
+                <Icon name={icon} size={20} />{label}</button>
+            ))}
           </div>
+        </div>
+        {toKg && (
+          <label className="check form-field wide zero-warning">
+            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
+            <span>Prix et stock passent au kg. Refusé si l’article a déjà été vendu à la pièce ou a du stock.</span>
+          </label>
         )}
-        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Article pesé : code de base de la balance (valeur à zéro).' : 'EAN (clé de contrôle vérifiée) ou QR code. Vide : un code interne 29… est attribué.'}
-          error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide (3 à 128 caractères, sans accent)' : null}>
-          <input data-scan="code" value={f.barcode} maxLength={140} onChange={(e) => set('barcode')(e.target.value)} />
+        <Field label="Nom" hint={managedHint} wide><input value={f.name} maxLength={120} required autoFocus={!product} disabled={managed} onChange={(e) => set('name')(e.target.value)} /></Field>
+        <Field label={f.unit === 'kg' ? 'Prix de vente (DH le kg)' : 'Prix de vente (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide' : null}>
+          <input className="big-input" value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
         </Field>
-        <Field label="Nom (français)" hint={managedHint} wide><input value={f.name} maxLength={120} required disabled={managed} onChange={(e) => set('name')(e.target.value)} /></Field>
-        <Field label="Nom (arabe, facultatif)" wide><input dir="rtl" value={f.name_ar} maxLength={120} onChange={(e) => set('name_ar')(e.target.value)} /></Field>
+        {seesCost && <Field label="Prix d’achat (DH)" error={f.cost.trim() && cost === null ? 'Montant invalide' : null}
+          hint={price !== null && cost !== null ? `Gagné : ${formatMad(price - cost)}${f.unit === 'kg' ? ' par kg' : ' par article'}` : 'Facultatif'}>
+          <input className="big-input" value={f.cost} inputMode="decimal" onChange={(e) => set('cost')(e.target.value)} placeholder="0,00" />
+        </Field>}
         <Field label="Catégorie" hint={managedHint}>
           <select value={f.category_id} disabled={managed} onChange={(e) => set('category_id')(e.target.value)}>
             <option value="">—</option>{categories.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
-        <Field label="Marque">
-          <select value={f.brand_id} onChange={(e) => set('brand_id')(e.target.value)}>
-            <option value="">—</option>{brands.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+        <Field label="Code-barres" hint={f.unit === 'kg' ? 'Code de la balance' : 'Vide : un code est créé'}
+          error={f.barcode.trim() && !barcodeShape(f.barcode) ? 'Code invalide' : null}>
+          <input data-scan="code" value={f.barcode} maxLength={140} placeholder="Scannez" onChange={(e) => set('barcode')(e.target.value)} />
         </Field>
-        <Field label="Unité">
-          <select value={f.unit} onChange={(e) => set('unit')(e.target.value)}>
-            <option value="unit">À la pièce</option><option value="kg">Au poids (kg)</option>
-          </select>
-        </Field>
-        {toKg && (
-          <label className="check form-field wide">
-            <input type="checkbox" checked={kgConfirmed} onChange={(e) => setKgConfirmed(e.target.checked)} />
-            Je confirme le passage au kg : le prix devient un prix au kg et le stock se compte en kg. Possible seulement si
-            l’article n’a jamais été vendu à la pièce et n’a pas de stock ; sinon, créez un nouvel article au kg et désactivez celui-ci.
+        <div className="form-field wide switches">
+          <label className="switch-row">
+            <button type="button" role="switch" aria-checked={f.active} className="switch" onClick={() => set('active')(!f.active)}><span /></button>
+            <Icon name={f.active ? 'eye' : 'eyeOff'} size={18} /><span>{f.active ? 'Visible en caisse' : 'Caché des caisses'}</span>
           </label>
-        )}
-        <Field label={f.unit === 'kg' ? 'Prix de vente TTC (DH le kg)' : 'Prix de vente TTC (DH)'} hint={managedHint} error={f.price && price === null ? 'Montant invalide (2 décimales au plus)' : null}>
-          <input value={f.price} inputMode="decimal" required disabled={managed} onChange={(e) => set('price')(e.target.value)} placeholder="0,00" />
-        </Field>
-        {seesCost && <Field label="Prix d’achat (DH, facultatif)" hint="Sert au calcul de la marge." error={f.cost.trim() && cost === null ? 'Montant invalide' : null}>
-          <input value={f.cost} inputMode="decimal" onChange={(e) => set('cost')(e.target.value)} placeholder="0,00" />
-        </Field>}
-        <Field label="TVA" hint="Taux définis dans les réglages.">
-          <select value={f.tva_rate} onChange={(e) => set('tva_rate')(e.target.value)}>
-            {rates.map((r) => <option key={r} value={r}>{r} %</option>)}
-          </select>
-        </Field>
-        <Field label="Seuil d’alerte de stock" error={alert === null ? 'Nombre entier' : null}>
-          <input value={f.stock_alert} inputMode="numeric" onChange={(e) => set('stock_alert')(e.target.value)} />
-        </Field>
-        <Field label="Date de péremption"><input type="date" value={f.expiry_date} onChange={(e) => set('expiry_date')(e.target.value)} /></Field>
-        <Field label="Photo (adresse https, facultatif)" hint={managedHint} wide><input type="url" value={f.image_url} maxLength={500} disabled={managed} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
-        <label className="check form-field wide"><span className="check"><input type="checkbox" checked={f.active} onChange={(e) => set('active')(e.target.checked)} />
-          Actif (proposé aux caisses)</span></label>
-        <label className="check form-field wide"><span className="check"><input type="checkbox" checked={!f.stock_tracked} onChange={(e) => set('stock_tracked')(!e.target.checked)} />
-          Stock non suivi (pain du jour, fait sur place) : jamais en rupture, aucun décompte</span></label>
+          <label className="switch-row">
+            <button type="button" role="switch" aria-checked={f.stock_tracked} className="switch" onClick={() => set('stock_tracked')(!f.stock_tracked)}><span /></button>
+            <Icon name="box" size={18} /><span>{f.stock_tracked ? 'Stock compté' : 'Stock non compté (pain du jour…)'}</span>
+          </label>
+        </div>
+        <details className="more form-field wide">
+          <summary><Icon name="chevronRight" size={16} />Plus d’options{alert === null && <span className="field-error small"> · à corriger</span>}</summary>
+          <div className="form">
+            {codeEditing ? (
+              <Field label="Code article" hint={product ? undefined : 'Doit être unique.'}>
+                <input data-scan="code" value={f.code} maxLength={30} required onChange={(e) => set('code')(e.target.value)} placeholder="IT0001" />
+              </Field>
+            ) : (
+              <div className="form-field auto-code">
+                <span className="label">Code article</span>
+                <span className="auto-code-value">
+                  <strong>{proposed ?? 'Automatique'}</strong>
+                  <button type="button" className="link" onClick={() => { set('code')(proposed ?? ''); setCodeEditing(true) }}>Modifier</button>
+                </span>
+                <span className="hint">{autoCodeHint(proposed)}</span>
+              </div>
+            )}
+            <Field label="Nom en arabe"><input dir="rtl" value={f.name_ar} maxLength={120} onChange={(e) => set('name_ar')(e.target.value)} /></Field>
+            <Field label="Marque">
+              <select value={f.brand_id} onChange={(e) => set('brand_id')(e.target.value)}>
+                <option value="">—</option>{brands.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="TVA">
+              <select value={f.tva_rate} onChange={(e) => set('tva_rate')(e.target.value)}>
+                {rates.map((r) => <option key={r} value={r}>{r} %</option>)}
+              </select>
+            </Field>
+            <Field label="Alerte de stock à" error={alert === null ? 'Nombre entier' : null}>
+              <input value={f.stock_alert} inputMode="numeric" onChange={(e) => set('stock_alert')(e.target.value)} />
+            </Field>
+            <Field label="Péremption"><input type="date" value={f.expiry_date} onChange={(e) => set('expiry_date')(e.target.value)} /></Field>
+            <Field label="Photo (lien https)" hint={managedHint} wide><input type="url" value={f.image_url} maxLength={500} disabled={managed} onChange={(e) => set('image_url')(e.target.value)} placeholder="https://…" /></Field>
+          </div>
+        </details>
         {error && <p className="alert form-field wide"><Icon name="alert" />{error}</p>}
       </form>
     </Modal>
@@ -563,7 +574,7 @@ function ProductPromo({ p, timeZone, onChanged }: { p: Product; timeZone: string
       <div className="panel-body form">
         {state !== 'none' && (
           <p className="muted small form-field wide">
-            {formatMad(p.promo_price ?? 0)} au lieu de {formatMad(p.price_ttc)} (-{Math.round((1 - (p.promo_price ?? 0) / p.price_ttc) * 100)} %)
+            {formatMad(p.promo_price ?? 0)} au lieu de {formatMad(p.price_ttc)} : {formatMad(p.price_ttc - (p.promo_price ?? 0))} de moins
             {p.promo_start && <>, du {formatDateTime(p.promo_start, timeZone)}</>}
             {p.promo_end && <>, jusqu’au {formatDateTime(p.promo_end, timeZone)}</>}
           </p>
@@ -571,8 +582,8 @@ function ProductPromo({ p, timeZone, onChanged }: { p: Product; timeZone: string
         <Field label="Prix promo (DH)" error={priceError}>
           <input value={f.price} inputMode="decimal" onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="ex. 8,50" />
         </Field>
-        <Field label="Début (facultatif)"><input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-        <Field label="Fin (facultatif)"><input type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+        <Field label="Du"><input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+        <Field label="Au"><input type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
         <div className="form-field wide" style={{ display: 'flex', gap: 'var(--sp-2)' }}>
           <Button icon="check" small busy={busy} disabled={!!priceError || price === null} onClick={() => void save(false)}>Enregistrer la promotion</Button>
           {state !== 'none' && <Button small variant="danger" busy={busy} onClick={() => void save(true)}>Arrêter</Button>}
@@ -611,15 +622,18 @@ function ProductPhoto({ p, onChanged }: { p: Product; onChanged: () => void }) {
     }
   }
   return (
-    <Panel title="Photo" actions={<>
-      <Button icon="image" small busy={busy} onClick={() => input.current?.click()}>{p.image_url ? 'Changer' : 'Ajouter'}</Button>
-      {p.image_url && <Button icon="trash" small variant="ghost" title="Retirer la photo" disabled={busy} onClick={() => void remove()} />}
-    </>}>
+    <div className="product-hero-photo">
       <input ref={input} type="file" hidden accept="image/jpeg,image/png,image/webp"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void change(f) }} />
       {p.image_url
-        ? <img className="product-photo" src={p.image_url} alt={p.name} />
-        : <Empty icon="image">Pas de photo. Ajoutez-en une, ou importez-les en lot depuis la liste des articles.</Empty>}
-    </Panel>
+        ? <img src={p.image_url} alt={p.name} />
+        : <button type="button" className="photo-add" disabled={busy} onClick={() => input.current?.click()}><Icon name="image" size={36} /><span>Ajouter une photo</span></button>}
+      {p.image_url && (
+        <span className="photo-tools">
+          <Button icon="image" small busy={busy} title="Changer la photo" onClick={() => input.current?.click()} />
+          <Button icon="trash" small title="Retirer la photo" disabled={busy} onClick={() => void remove()} />
+        </span>
+      )}
+    </div>
   )
 }
