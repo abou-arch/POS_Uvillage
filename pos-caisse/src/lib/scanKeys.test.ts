@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  azertyDigits,
   isBurst,
   readScan,
   recordStroke,
@@ -181,5 +182,26 @@ describe('retour au champ de scan après un toucher', () => {
     expect(returnsToScan({ tagName: 'INPUT' }, body)).toBe(false);
     expect(returnsToScan({ tagName: 'SELECT' }, body)).toBe(false);
     expect(returnsToScan({ tagName: 'TEXTAREA' }, body)).toBe(false);
+  });
+});
+
+describe("code tapé sur la rangée des chiffres AZERTY, hors rafale", () => {
+  it("« &é\"'(-è_çà » redevient des chiffres", () => {
+    expect(azertyDigits('&é"\'(-è_çà')).toBe("1234567890");
+    expect(azertyDigits(" èàç\"&é ")).toBe("709312");
+  });
+
+  it("douchette lente (pas de rafale) : le code est quand même relu en chiffres", () => {
+    const strokes: Stroke[] = [];
+    [..."611"].forEach((c, i) => recordStroke(strokes, ev("x", `Digit${c}`), i * 200));
+    expect(isBurst(strokes)).toBe(false);
+    expect(readScan(strokes, "-&&", never)).toBe("611");
+  });
+
+  it("un vrai mot ou un code mêlé de lettres n’est pas touché", () => {
+    expect(azertyDigits("pâté")).toBe("pâté");
+    expect(azertyDigits("é&a")).toBe("é&a");
+    expect(azertyDigits("&é")).toBe("&é");
+    expect(azertyDigits("6111234")).toBe("6111234");
   });
 });

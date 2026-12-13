@@ -76,6 +76,20 @@ export function recordStroke(
 export const isBurst = (strokes: Stroke[]): boolean =>
   strokes.length >= MIN_BURST;
 
+/** Rangée des chiffres d'un clavier AZERTY français sans Verr. Maj : « & » pour 1, « é » pour 2… « à » pour 0. */
+const AZERTY_DIGITS = '&é"\'(-è_çà';
+
+/**
+ * Code tapé sur la rangée des chiffres d'un poste AZERTY (douchette trop lente pour être vue comme une rafale, PC
+ * chargé…) : « &é"'(-è » redevient « 1234567 ». Seulement si TOUT le texte (3 caractères ou plus) est fait de ces
+ * signes : aucun nom d'article ne s'écrit ainsi. Sinon le texte est rendu tel quel.
+ */
+export function azertyDigits(text: string): string {
+  const t = text.trim();
+  if (t.length < MIN_BURST || ![...t].every((c) => AZERTY_DIGITS.includes(c))) return text;
+  return [...t].map((c) => String((AZERTY_DIGITS.indexOf(c) + 1) % 10)).join("");
+}
+
 /**
  * Texte réellement lu par la douchette. `typed` : ce que contient le champ (saisie manuelle, gardée telle quelle
  * si ce n'est pas une rafale). `isKnown` : le texte correspond-il à un article ? Priorité : lecture physique,
@@ -86,7 +100,7 @@ export function readScan(
   typed: string,
   isKnown: (text: string) => boolean,
 ): string {
-  if (!isBurst(strokes)) return typed;
+  if (!isBurst(strokes)) return azertyDigits(typed);
   const physical = strokes.map((s) => usChar(s.code, s.shift));
   const keys = strokes.map((s) => (s.key.length === 1 ? s.key : null));
   const fromPhysical = physical.every((c): c is string => c !== null)
@@ -98,7 +112,7 @@ export function readScan(
   const candidates = [fromPhysical, fromKeys].filter(
     (c): c is string => c !== null,
   );
-  if (candidates.length === 0) return typed;
+  if (candidates.length === 0) return azertyDigits(typed);
   return candidates.find(isKnown) ?? candidates[0];
 }
 
