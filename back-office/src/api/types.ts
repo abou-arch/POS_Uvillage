@@ -202,6 +202,8 @@ export interface Counters {
 export interface Dashboard {
   period: { from: string; to: string }; report: Report; previous: { from: string; to: string; summary: Summary }
   stock_alerts: { count: number; items: StockAlert[] }
+  /** Photos des meilleurs articles et du stock bas, par id d'article. */
+  images?: Record<string, string>
   open_sessions: (Session & { expected: Record<'cash' | 'card' | 'mobile' | 'qr', number> })[]
   warnings: { price: number; approval: number; session_closed: number; expected_mismatch: number; out_of_stock?: number; receptions_open?: number; reserved_sold?: number; review?: number; permission_requests?: number }
   customers_due: { count: number; total: number; top: Customer[] }

@@ -302,3 +302,17 @@ export function Donut({ slices, format, label, centerLabel = 'Total', colors }: 
     </div>
   )
 }
+
+/** Petite courbe de tendance, sans axes : la forme suffit (sous un grand chiffre). */
+export function Sparkline({ values, color = 'var(--s1)', label }: { values: number[]; color?: string; label: string }) {
+  if (values.length < 2 || values.every((v) => v === 0)) return null
+  const w = 120, h = 36, max = Math.max(1, ...values)
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - 3 - (Math.max(0, v) / max) * (h - 6)] as const)
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+  return (
+    <svg className="sparkline" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img" aria-label={label}>
+      <path d={`${d} L${w},${h} L0,${h} Z`} fill={color} opacity=".12" />
+      <path d={d} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  )
+}

@@ -4,14 +4,17 @@
 import { useState, type ReactNode } from 'react'
 import { api, qs } from '../api/client'
 import { EXPENSE_LABELS, METHOD_LABELS, type BreaklineCheck, type Dashboard } from '../api/types'
-import { AreaLine, Donut, GroupedBars, HBars, SignedBars } from '../components/charts'
+import { AreaLine, Donut, GroupedBars, HBars, SignedBars, Sparkline } from '../components/charts'
+import { Explain } from '../components/Explain'
 import { PeriodPicker } from '../components/PeriodPicker'
 import { StockVerificationPanel } from '../components/StockVerification'
 import { Badge, Button, Empty, ErrorBox, Icon, Loading, PageHeader, Panel, Stat, type IconName } from '../components/ui'
 import { compactMad, EXPENSE_COLORS, METHOD_COLORS, monthLabel } from '../lib/charts'
 import { formatDateTime, formatDay, formatMad, formatQuantity, plural, variation } from '../lib/format'
 import { NEW_LINK, useApp, useLoad } from '../lib/hooks'
+import type { TermKey } from '../lib/glossary'
 import { pageAllowed } from '../lib/permissions'
+import { comparedTo, trend, type Trend } from '../lib/trend'
 import { periodLabel, periodRange } from '../lib/period'
 const SERIES = { sales: { label: 'Ventes', color: 'var(--s1)' }, purchases: { label: 'Achats', color: 'var(--s2)' }, expenses: { label: 'Dépenses', color: 'var(--s3)' } }
 
@@ -27,10 +30,9 @@ export function DashboardPage() {
 
   return (
     <>
-      <PageHeader title="Tableau de bord" subtitle={`${storeName} · ${periodLabel(period)}`}
-        actions={<Button icon="refresh" small onClick={reload} busy={loading && !!data}>Actualiser</Button>} />
+      <PageHeader title="Tableau de bord" subtitle={storeName}
+        actions={<Button icon="refresh" small variant="ghost" title="Actualiser" onClick={reload} busy={loading && !!data} />} />
       {error ? <ErrorBox error={error} onRetry={reload} /> : null}
-      {pageAllowed(me.permissions, me.user.role, 'stock') && <StockVerificationPanel />}
       {!data ? (loading && <Loading />) : (
         <DashboardBody d={data} timeZone={timeZone} multiStore={!storeId && me.stores.length > 1}
           periodText={periodLabel(period)} onYear={(y) => setYear(y)} />
@@ -94,6 +96,8 @@ function CountTile({ icon, family, label, value, href, more }: { icon: IconName;
 function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   d: Dashboard; timeZone: string; multiStore: boolean; periodText: string; onYear: (y: number) => void
 }) {
+  const { period, me } = useApp()
+  const stockAllowed = pageAllowed(me.permissions, me.user.role, 'stock')
   const o = d.overview
   const s = d.report.summary
   const p = d.previous.summary
@@ -107,6 +111,8 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   const yearEmpty = months.every((m) => !m.sales && !m.purchases && !m.expenses)
   const days = d.report.by_day
   const hourly = days.length <= 1
+  const hours = Array.from({ length: 24 }, (_, h) => d.report.by_hour.find((r) => r.hour === h) ?? { sales_ttc: 0, sales_count: 0 })
+  const compared = comparedTo(period.preset)
   const currentYear = Number(o.today.slice(0, 4))
   const yearNav = (
     <span className="year-nav">
@@ -119,6 +125,63 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
   return (
     <>
       <Shortcuts warnings={warnings} />
+      <ToDo d={d} warnings={warnings} />
+      <PeriodPicker />
+      <div className="hero-cards">
+        <HeroCard icon="cart" family="sales" label="Ventes" term="ventes" value={formatMad(s.net_ttc)}
+          trend={trend(s.net_ttc, p.net_ttc)} before={formatMad(p.net_ttc)} compared={compared}
+          spark={hourly ? hours.map((h) => h.sales_ttc) : days.map((x) => x.sales_ttc)} />
+        <HeroCard icon="users" family="customers" label="Clients servis" term="clients" value={s.sales_count.toLocaleString('fr-FR')}
+          trend={trend(s.sales_count, p.sales_count)} before={p.sales_count.toLocaleString('fr-FR')} compared={compared}
+          spark={hourly ? hours.map((h) => h.sales_count) : days.map((x) => x.sales_count)} />
+        <HeroCard icon="bag" family="invoices" label="Par client" term="moyenne" value={formatMad(s.average_basket)}
+          trend={trend(s.average_basket, p.average_basket)} before={formatMad(p.average_basket)} compared={compared} />
+        <HeroCard icon="coins" family="due" label="Gagné" term="gagne" value={s.margin === null ? '?' : formatMad(s.margin)}
+          trend={s.margin === null || p.margin === null ? null : trend(s.margin, p.margin)}
+          before={p.margin === null ? '—' : formatMad(p.margin)} compared={compared}
+          missing={s.margin === null} />
+      </div>
+
+      <div className="grid split">
+        <Panel title={hourly ? 'Ventes de la journée' : 'Ventes jour par jour'}>
+          {s.sales_count === 0 && s.refunds_count === 0 ? <Empty icon="cart">Pas encore de vente.</Empty> : hourly ? (
+            <AreaLine label="Ventes par heure" seriesLabel="Ventes" format={formatMad} axisFormat={compactMad}
+              labels={Array.from({ length: 24 }, (_, h) => `${h}h`)}
+              titles={Array.from({ length: 24 }, (_, h) => `${h}h – ${h + 1}h · ${plural(hours[h].sales_count, 'client')}`)}
+              values={hours.map((h) => h.sales_ttc)} />
+          ) : (
+            <AreaLine label="Ventes par jour" seriesLabel="Ventes" format={formatMad} axisFormat={compactMad}
+              labels={days.map((x) => formatDay(x.day).slice(0, 5))}
+              titles={days.map((x) => `${formatDay(x.day)} · ${plural(x.sales_count, 'client')}`)}
+              values={days.map((x) => x.sales_ttc)} />
+          )}
+        </Panel>
+        <Panel title="Comment ils paient">
+          <PayIcons methods={d.report.by_method} />
+        </Panel>
+      </div>
+
+      <div className="grid split">
+        <Panel title="Les plus vendus" actions={<a href="#/ventes-par-article" className="link" aria-label="Tous les articles vendus"><Icon name="arrowRight" /></a>}>
+          <TopProducts d={d} />
+        </Panel>
+        <Panel title="Bientôt en rupture" actions={<Badge tone={d.stock_alerts.count ? 'amber' : 'green'}>{d.stock_alerts.count}</Badge>}>
+          <LowStock d={d} />
+        </Panel>
+      </div>
+
+      <Panel title={`Cette année · ${o.monthly.year}`} actions={yearNav}>
+        {yearEmpty ? <Empty icon="chart">Rien en {o.monthly.year}.</Empty> : (<>
+          <YearBalance totals={yearTotals} />
+          <GroupedBars label={`Ventes, achats et dépenses par mois en ${o.monthly.year}`} labels={monthLabels} titles={monthTitles}
+            format={formatMad} axisFormat={compactMad} height={260}
+            series={(['sales', 'purchases', 'expenses'] as const).map((k) => ({ key: k, ...SERIES[k], values: months.map((m) => m[k]) }))} />
+        </>)}
+      </Panel>
+
+      <details className="more">
+        <summary><Icon name="chevronRight" size={16} />Plus de détails</summary>
+        {stockAllowed && <StockVerificationPanel />}
       <h2 className="section-title">Aujourd’hui</h2>
       <div className="tiles">
         <IconTile icon="bag" family="buy" label="Achats facturés" value={formatMad(o.today_totals.purchases)} />
@@ -181,7 +244,6 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
       </div>
 
       <h2 className="section-title">Sur la période : {periodText}</h2>
-      <PeriodPicker />
       <div className="stats">
         <Stat label="Chiffre d’affaires net (TTC)" value={formatMad(s.net_ttc)} delta={variation(s.net_ttc, p.net_ttc)} />
         <Stat label="Tickets" value={s.sales_count.toLocaleString('fr-FR')} delta={variation(s.sales_count, p.sales_count)} />
@@ -293,7 +355,129 @@ function DashboardBody({ d, timeZone, multiStore, periodText, onYear }: {
           </ul>
         </Panel>
       )}
+      </details>
     </>
+  )
+}
+
+/** Grande carte : icône, mot simple et sa bulle « ? », le chiffre, la comparaison en mots, la petite courbe. */
+function HeroCard({ icon, family, label, term, value, trend: t, before, compared, spark, missing }: {
+  icon: IconName; family: Family; label: string; term: TermKey; value: string; trend: Trend | null; before: string; compared: string
+  spark?: number[]; missing?: boolean
+}) {
+  return (
+    <div className={`hero-card fam-${family}`}>
+      <span className="hero-head"><span className="tile-icon"><Icon name={icon} size={22} /></span>{label}<Explain term={term} /></span>
+      <strong className="hero-value">{value}</strong>
+      <span className="hero-foot">
+        {missing ? <span className="trend same" title="Ajoutez les prix d’achat dans les fiches articles"><Icon name="alert" size={14} />Prix d’achat ?</span>
+          : t && <span className={`trend ${t.tone}`} title={`${compared[0].toUpperCase()}${compared.slice(1)} : ${before}`}>
+            <Icon name={t.tone === 'up' ? 'arrowUp' : t.tone === 'down' ? 'arrowDown' : t.tone === 'new' ? 'plus' : 'equal'} size={14} />{t.text}
+          </span>}
+        {t && !missing && <span className="trend-vs">vs {compared}</span>}
+        {spark && <Sparkline values={spark} color={`var(--fam)`} label={`Évolution : ${label}`} />}
+      </span>
+    </div>
+  )
+}
+
+/** À faire : seulement ce qui attend, en pastilles ; rien en attente = une seule pastille verte. */
+function ToDo({ d, warnings }: { d: Dashboard; warnings: number }) {
+  const items: { icon: IconName; n: number; label: string; href: string; tone: 'red' | 'amber' }[] = [
+    { icon: 'box', n: d.stock_alerts.items.filter((a) => a.stock <= 0).length, label: 'en rupture', href: '#/stock', tone: 'red' },
+    { icon: 'box', n: d.stock_alerts.items.filter((a) => a.stock > 0).length, label: 'stock bas', href: '#/stock', tone: 'amber' },
+    { icon: 'alert', n: warnings, label: 'à vérifier', href: '#/a-verifier', tone: 'amber' },
+    { icon: 'wallet', n: d.customers_due.count, label: d.customers_due.count > 1 ? 'clients doivent' : 'client doit', href: '#/clients', tone: 'amber' },
+  ]
+  const shown = items.filter((i) => i.n > 0)
+  const open = d.open_sessions.length
+  return (
+    <div className="todo" aria-label="À faire">
+      {shown.length === 0
+        ? <span className="todo-chip ok"><Icon name="check" size={16} />Tout est en ordre</span>
+        : shown.map((i) => (
+          <a key={i.label} className={`todo-chip ${i.tone}`} href={i.href}><Icon name={i.icon} size={16} /><b>{i.n}</b>{i.label}</a>
+        ))}
+      {open > 0 && <a className="todo-chip info" href="#/sessions"><Icon name="register" size={16} /><b>{open}</b>{open > 1 ? 'caisses ouvertes' : 'caisse ouverte'}</a>}
+    </div>
+  )
+}
+
+const METHOD_ICONS: Record<string, IconName> = { cash: 'coins', card: 'wallet', mobile: 'register', qr: 'scan', credit: 'user' }
+
+/** Moyens de paiement : une grande icône et une barre par moyen, la part en gros. */
+function PayIcons({ methods }: { methods: Dashboard['report']['by_method'] }) {
+  const rows = methods.filter((m) => m.net > 0)
+  const total = rows.reduce((n, m) => n + m.net, 0)
+  if (!total) return <Empty icon="wallet">Pas encore de paiement.</Empty>
+  return (
+    <ul className="pay-icons">
+      {rows.sort((a, b) => b.net - a.net).map((m) => {
+        const share = Math.round((m.net / total) * 100)
+        return (
+          <li key={m.method} style={{ '--c': METHOD_COLORS[m.method] } as React.CSSProperties}>
+            <span className="pay-icon"><Icon name={METHOD_ICONS[m.method] ?? 'wallet'} size={22} /></span>
+            <span className="pay-text"><span>{METHOD_LABELS[m.method]}</span><small>{formatMad(m.net)}</small></span>
+            <span className="pay-bar"><span style={{ width: `${share}%` }} /></span>
+            <strong>{share} %</strong>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Thumb({ src }: { src?: string }) {
+  return <span className="thumb" aria-hidden="true">{src ? <img src={src} alt="" loading="lazy" /> : <Icon name="image" size={18} />}</span>
+}
+
+function TopProducts({ d }: { d: Dashboard }) {
+  const rows = d.report.by_product.slice(0, 6)
+  if (!rows.length) return <Empty icon="cart">Pas encore de vente.</Empty>
+  const max = Math.max(1, ...rows.map((r) => r.ttc))
+  return (
+    <ol className="top-products">
+      {rows.map((r, i) => (
+        <li key={r.product_id}>
+          <span className="rank">{i + 1}</span>
+          <Thumb src={d.images?.[r.product_id]} />
+          <span className="top-text">
+            <a href={`#/articles/${r.product_id}`}>{r.name}</a>
+            <span className="top-bar"><span style={{ width: `${(r.ttc / max) * 100}%` }} /></span>
+          </span>
+          <span className="top-num"><strong>{formatMad(r.ttc)}</strong><small>{formatQuantity(r.quantity, r.unit)}</small></span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function LowStock({ d }: { d: Dashboard }) {
+  const rows = d.stock_alerts.items.slice(0, 6)
+  if (!rows.length) return <Empty icon="check">Tout est en stock.</Empty>
+  return (
+    <ul className="low-stock">
+      {rows.map((a) => (
+        <li key={`${a.product_id}-${a.store_id}`}>
+          <Thumb src={d.images?.[a.product_id]} />
+          <a className="grow" href={`#/articles/${a.product_id}`}>{a.name}</a>
+          <span className={`left ${a.stock <= 0 ? 'out' : 'low'}`}>{a.stock <= 0 ? 'Plus rien' : `${formatQuantity(a.stock, a.unit)} restant${a.stock > 1 ? 's' : ''}`}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Bilan de l'année en trois pastilles et le reste en poche, avant le graphique mois par mois. */
+function YearBalance({ totals }: { totals: { sales: number; purchases: number; expenses: number } }) {
+  const result = totals.sales - totals.purchases - totals.expenses
+  return (
+    <div className="year-balance">
+      <span><i className="swatch" style={{ background: SERIES.sales.color }} />Ventes <b>{formatMad(totals.sales)}</b></span>
+      <span><i className="swatch" style={{ background: SERIES.purchases.color }} />Achats <b>{formatMad(totals.purchases)}</b></span>
+      <span><i className="swatch" style={{ background: SERIES.expenses.color }} />Dépenses <b>{formatMad(totals.expenses)}</b></span>
+      <span className={`year-result ${result >= 0 ? 'up' : 'down'}`}><Icon name="wallet" size={16} />Reste <b>{formatMad(result)}</b><Explain term="resultat" /></span>
+    </div>
   )
 }
 

@@ -112,8 +112,13 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     const flags = (table, column) => get(db, `SELECT COUNT(*) AS n FROM ${table} WHERE store_id IN (${inList(storeIds)})
       AND ${column} = 1 AND created_at >= ? AND created_at < ?`, ...storeIds, from, to).n;
     const debtors = customerRows(db, { due: true });
+    // Photos des articles montrés en tête (meilleurs articles, stock bas) : le tableau de bord les affiche en vignette.
+    const shown = [...new Set([...report.by_product.slice(0, 10).map((x) => x.product_id), ...alerts.slice(0, 20).map((a) => a.product_id)])];
+    const images = Object.fromEntries(shown.length ? all(db, `SELECT id, image_url FROM products WHERE image_url IS NOT NULL
+      AND id IN (${inList(shown)})`, ...shown).map((x) => [x.id, x.image_url]) : []);
     res.json({
       period: { from, to },
+      images,
       report,
       previous: { ...before, summary: previous },
       stock_alerts: { count: alerts.length, items: alerts.slice(0, 20) },
