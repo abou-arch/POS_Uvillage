@@ -44,6 +44,7 @@ const loadReviewPage = fresh(() => import('./pages/ReviewPage'))
 const loadSalesPage = fresh(() => import('./pages/SalesPage'))
 const loadSessionsPage = fresh(() => import('./pages/SessionsPage'))
 const loadSettingsPage = fresh(() => import('./pages/SettingsPage'))
+const loadFeaturesPage = fresh(() => import('./pages/FeaturesPage'))
 const loadStockPage = fresh(() => import('./pages/StockPage'))
 const loadStoresPage = fresh(() => import('./pages/StoresPage'))
 const loadPermissionsPage = fresh(() => import('./pages/PermissionsPage'))
@@ -69,12 +70,13 @@ const SalesPage = lazy(() => loadSalesPage().then((m) => ({ default: m.SalesPage
 const SessionPage = lazy(() => loadSessionsPage().then((m) => ({ default: m.SessionPage })))
 const SessionsPage = lazy(() => loadSessionsPage().then((m) => ({ default: m.SessionsPage })))
 const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })))
+const FeaturesPage = lazy(() => loadFeaturesPage().then((m) => ({ default: m.FeaturesPage })))
 const StockPage = lazy(() => loadStockPage().then((m) => ({ default: m.StockPage })))
 const StoresPage = lazy(() => loadStoresPage().then((m) => ({ default: m.StoresPage })))
 const PermissionsPage = lazy(() => loadPermissionsPage().then((m) => ({ default: m.PermissionsPage })))
 const SupplierPage = lazy(() => loadSuppliersPage().then((m) => ({ default: m.SupplierPage })))
 const SuppliersPage = lazy(() => loadSuppliersPage().then((m) => ({ default: m.SuppliersPage })))
-const PAGE_LOADERS = [loadBreaklinePage, loadCategoriesPage, loadCustomersPage, loadDashboardPage, loadExpensesPage, loadProductsPage, loadProductSalesPage, loadInventoryPage, loadPurchasesPage, loadRefundsPage, loadReportsPage, loadReviewPage, loadSalesPage, loadSessionsPage, loadSettingsPage, loadStockPage, loadStoresPage, loadPermissionsPage, loadSuppliersPage]
+const PAGE_LOADERS = [loadBreaklinePage, loadCategoriesPage, loadCustomersPage, loadDashboardPage, loadExpensesPage, loadProductsPage, loadProductSalesPage, loadInventoryPage, loadPurchasesPage, loadRefundsPage, loadReportsPage, loadReviewPage, loadSalesPage, loadSessionsPage, loadSettingsPage, loadFeaturesPage, loadStockPage, loadStoresPage, loadPermissionsPage, loadSuppliersPage]
 let prefetched = false
 function prefetchPages() {
   if (prefetched) return
@@ -113,6 +115,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { path: 'utilisateurs', label: 'Utilisateurs', icon: 'user' },
     { path: 'magasins', label: 'Magasins et caisses', icon: 'store' },
     { path: 'permissions', label: 'Permissions', icon: 'lock' },
+    { path: 'fonctionnalites', label: 'Fonctionnalités', icon: 'toggle' },
     { path: 'reglages', label: 'Réglages', icon: 'settings' },
   ] },
 ]
@@ -200,7 +203,9 @@ function Shell({ me, reloadMe, onLogout }: { me: Me; reloadMe: () => Promise<voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me, storeId, period, timeZone, isAdmin, reloadMe, notify])
   // Pages ouvertes selon les permissions (0.18) ; sans permissions, selon le rôle comme avant.
-  const allowed = useCallback((path: string) => pageAllowed(me.permissions, me.user.role, path), [me])
+  // BreakLine éteint dans tous les magasins (0.36) : sa page sort du menu.
+  const allowed = useCallback((path: string) => pageAllowed(me.permissions, me.user.role, path)
+    && !(path === 'breakline' && me.stores.length > 0 && me.stores.every((s) => s.features?.breakline === false)), [me])
   const [searching, setSearching] = useState(false)
   // Ctrl+K (Cmd+K sur Mac) : recherche rapide, depuis n'importe quelle page.
   useEffect(() => {
@@ -293,6 +298,7 @@ function page([section = 'tableau-de-bord', id]: string[]): ReactNode {
     case 'magasins': return <StoresPage />
     case 'permissions': return <PermissionsPage />
     case 'reglages': return <SettingsPage />
+    case 'fonctionnalites': return <FeaturesPage />
     default: return <div className="empty"><Icon name="info" />Page introuvable. <a href="#/tableau-de-bord">Tableau de bord</a></div>
   }
 }

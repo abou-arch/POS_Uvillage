@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { paidByLine, refundLine, saleTotals } from '../../../pos-caisse/src/lib/totals.js';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
+import { featuresOf } from '../features.js';
 import { printingOf } from '../printing.js';
 import { roundingOf, roundingOfDoc } from '../rounding.js';
 import {
@@ -293,7 +294,9 @@ export function posRoutes(db) {
     // l'administrateur arrive à la caisse sans reconnexion.
     // printing (0.25) : impression automatique du ticket de vente, réglée par l'administrateur.
     // rounding (0.26) : arrondi des espèces.
+    // features (0.36) : fonctionnalités allumées ou éteintes par l'administrateur (boutons montrés ou non).
     res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, printing: printingOf(store), rounding: roundingOf(store),
+      features: featuresOf(store),
       data_generation: dataGeneration(db),
       permissions: permissionsOf(db, req.user, { storeId: req.params.id }) });
   });

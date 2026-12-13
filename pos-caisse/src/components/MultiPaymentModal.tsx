@@ -7,6 +7,7 @@ import { METHOD_LABELS, paymentsError } from '../state/payment';
 import type { Payment, PaymentMethod } from '../types';
 import { Keypad } from './Keypad';
 import { Modal } from './Modal';
+import { useFeature } from './featuresContext';
 import { useRight } from './rightsContext';
 import { Icon } from './ui';
 
@@ -32,7 +33,10 @@ export function MultiPaymentModal({ total, hasCustomer, refund, rounding = null,
 }) {
   // Vente à crédit (permission customer.credit, 0.18) : retirée si elle est refusée, avec le PIN d'un responsable sinon.
   const creditRight = useRight('customer.credit');
-  const methods = METHODS.filter((m) => m !== 'credit' || refund || creditRight.visible);
+  // Fonctionnalités du magasin (0.36) : crédit ou QR éteints, retirés de la vente (un retour peut toujours réduire un crédit).
+  const creditOn = useFeature('credit');
+  const qrOn = useFeature('qr');
+  const methods = METHODS.filter((m) => (m !== 'credit' || refund || (creditOn && creditRight.visible)) && (m !== 'qr' || refund || qrOn));
   const creditPin = !refund && creditRight.state === 'pin';
   const creditAllowed = refund ? refund.creditAllowed : hasCustomer;
   const creditHint = refund ? ' (pas de crédit à réduire)' : ' (choisir un client)';

@@ -1,4 +1,6 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { cleanFeatures } from '../state/features';
+import { FeaturesContext } from './featuresContext';
 import { storeInfo, TIME_ZONE } from '../config/store';
 import { autoPrintsDocuments, autoPrintsSale, cleanPrinting } from '../lib/printing';
 import { cleanRounding } from '../lib/roundingRule';
@@ -184,7 +186,8 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const lossRight = useRight('stock.loss');
   // Comptage tournant (0.22) : une fois par session de caisse, en ligne, à qui peut recompter (seul ou avec un PIN).
   const rotatingAsked = useRef(false);
-  const canAskRotating = inventory.visible && sync.connection === 'online';
+  const features = useMemo(() => cleanFeatures(storeSettings?.features), [storeSettings?.features]);
+  const canAskRotating = features.count && inventory.visible && sync.connection === 'online';
   useEffect(() => {
     if (!canAskRotating || rotatingAsked.current || rotatingDone(cashSession.id)) return;
     rotatingAsked.current = true;
@@ -641,13 +644,14 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
   const unreadable = sync.outboxUnreadable + held.unreadable + legacy + unreadableSessions;
 
   return (
+    <FeaturesContext.Provider value={features}>
     <div className="pos">
       <TopBar session={session} sync={sync} onLogout={onLogout}>
         {/* Tout à une touche : ce qui sert à chaque client, puis le stock et la session en icônes de couleur. */}
         <button className="held-button" onClick={() => setShowHeld(true)} aria-label={`Liste d’attente : ${held.list.length}`}>
           <Icon name="pause" size={18} /><span className="label">Attente</span><span className="count" key={held.list.length}>{held.list.length}</span>
         </button>
-        {pickupRight.visible && (
+        {features.breakline && pickupRight.visible && (
           <button className="held-button" onClick={() => setShowOrders(true)} aria-label={`Commandes BreakLine à retirer : ${breaklineOrders.length}`}
             title="Commandes BreakLine à retirer : toucher la commande du client">
             <Icon name="box" size={18} /><span className="label">Commandes</span><span className="count" key={breaklineOrders.length}>{breaklineOrders.length}</span>
@@ -668,17 +672,17 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
           <Icon name="swap" size={18} /><span className="label">Retour</span><RightMark code="sale.refund" />
         </button>
         <TopActions items={[
-          ...(reception.visible ? [{ key: 'reception', icon: 'truck' as const, tone: 'stock' as const, label: 'Arrivage', hint: 'Livraison d’un fournisseur : le stock monte',
+          ...(features.reception && reception.visible ? [{ key: 'reception', icon: 'truck' as const, tone: 'stock' as const, label: 'Arrivage', hint: 'Livraison d’un fournisseur : le stock monte',
             mark: <RightMark code="stock.reception" />, onClick: () => setReceiving(true) }] : []),
-          ...(inventory.visible ? [{ key: 'count', icon: 'clipboard' as const, tone: 'stock' as const, label: 'Recompter', hint: 'Compter un article en rayon',
+          ...(features.count && inventory.visible ? [{ key: 'count', icon: 'clipboard' as const, tone: 'stock' as const, label: 'Recompter', hint: 'Compter un article en rayon',
             mark: <RightMark code="stock.inventory" />, onClick: () => setCounting([]) }] : []),
-          ...(lossRight.visible ? [{ key: 'loss', icon: 'loss' as const, tone: 'stock' as const, label: 'Perte', hint: 'Cassé, périmé, abîmé ou volé',
+          ...(features.loss && lossRight.visible ? [{ key: 'loss', icon: 'loss' as const, tone: 'stock' as const, label: 'Perte', hint: 'Cassé, périmé, abîmé ou volé',
             mark: <RightMark code="stock.loss" />, onClick: () => setLosing(true) }] : []),
         ]} />
         <TopActions items={[
           { key: 'session', icon: 'drawer', tone: 'money', label: 'Session', hint: 'Session de caisse : entrée / sortie d’espèces, rapport X, clôture',
             disabled: !sessionReady, onClick: () => setSessionView('menu') },
-          ...(customerPayment.visible ? [{ key: 'payment', icon: 'wallet' as const, tone: 'money' as const, label: 'Règlement', hint: 'Règlement d’un client : il paie ce qu’il doit',
+          ...(features.credit && customerPayment.visible ? [{ key: 'payment', icon: 'wallet' as const, tone: 'money' as const, label: 'Règlement', hint: 'Règlement d’un client : il paie ce qu’il doit',
             disabled: !sessionReady, mark: <RightMark code="customer.payment" />, onClick: () => { setPaymentDone(null); setPaying(true); } }] : []),
           { key: 'sound', icon: sound ? 'sound' : 'soundOff', label: sound ? 'Couper les sons' : 'Remettre les sons', iconOnly: true, onClick: toggleSound },
         ]} />
@@ -888,5 +892,6 @@ export function PosScreen({ session, cashSession, sync, unreadableSessions, requ
       )}
       <PrintSheet doc={doc} />
     </div>
+    </FeaturesContext.Provider>
   );
 }

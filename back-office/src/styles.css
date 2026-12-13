@@ -588,3 +588,24 @@ details.more > summary::-webkit-details-marker { display:none; }
 details.more[open] > summary .icon { transform:rotate(90deg); }
 details.more[open] > * + * { margin-top:var(--sp-4); }
 .hero-card:last-child .explain-card, .year-result .explain-card { left:auto; right:-12px; transform:none; }
+
+/* --- Fonctionnalités : tuiles avec interrupteur ---------------------------------------------------------------- */
+.feature-grid { display:grid; gap:var(--sp-3); grid-template-columns:repeat(auto-fill, minmax(min(210px, 100%), 1fr)); }
+.feature-tile { display:grid; gap:var(--sp-3); padding:var(--sp-4); background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-card);
+  border:2px solid transparent; transition:border-color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease); }
+.feature-tile.on { border-color:color-mix(in srgb, var(--c) 35%, transparent); }
+.feature-tile:not(.on) .feature-icon { filter:grayscale(1); opacity:.55; }
+.feature-icon { display:grid; place-items:center; width:52px; height:52px; border-radius:16px; color:var(--c); background:color-mix(in srgb, var(--c) 13%, white); }
+.feature-name { display:flex; align-items:center; gap:var(--sp-2); font-size:var(--fs-lg); font-weight:650; }
+.feature-foot { display:flex; align-items:center; gap:var(--sp-2); }
+.feature-state { color:var(--muted); font-size:var(--fs-sm); font-weight:600; }
+.feature-tile.on .feature-state { color:var(--ok); }
+.feature-detail { margin-left:auto; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; color:var(--ink-2); background:var(--surface-2); }
+.feature-detail:hover { background:var(--line); }
+.switch { position:relative; flex:none; width:52px; height:30px; padding:0; border:0; border-radius:var(--r-full); background:var(--line); cursor:pointer;
+  transition:background-color var(--dur-fast) var(--ease); }
+.switch span { position:absolute; top:3px; left:3px; width:24px; height:24px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgb(0 0 0 / .25);
+  transition:transform var(--dur-fast) var(--ease); }
+.switch[aria-checked=true] { background:var(--ok); }
+.switch[aria-checked=true] span { transform:translateX(22px); }
+.switch:disabled { opacity:.6; cursor:wait; }

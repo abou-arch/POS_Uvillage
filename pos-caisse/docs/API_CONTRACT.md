@@ -5,6 +5,13 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.36 (proposé le 13 décembre 2026)** : fonctionnalités allumées ou éteintes par magasin. Ajouts seulement.
+  - `features` dans `GET /api/stores/{id}/settings` et dans chaque magasin du back-office :
+    `{ "breakline", "credit", "qr", "charges", "reception", "loss", "count" }`, booléens ; absente ou illisible = allumée.
+    Éteinte, la caisse cache le bouton correspondant (commandes BreakLine, crédit et règlement, paiement QR, frais
+    rapides, arrivage, perte, recomptage et comptage tournant). Les permissions restent vérifiées comme avant.
+  - §12 : `PUT /api/admin/stores/{id}/features` corps `{ "credit": false }` (une ou plusieurs clés), permission
+    `backoffice.settings` ; clé inconnue ou valeur non booléenne : `400 INVALID_DATA`. Réponse : le magasin.
 - **0.35 (proposé le 13 décembre 2026)** : §12, `images` dans `GET /api/admin/dashboard` (`{ "p_4": "https://…/photos/p_4-….jpg" }`) :
   photos des meilleurs articles et du stock bas, montrées en vignette au tableau de bord. Ajout seulement.
 - **0.34 (proposé le 12 décembre 2026)** : épingles par défaut choisies par magasin. Ajouts seulement.

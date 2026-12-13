@@ -464,6 +464,7 @@ function migrate(db) {
   add('user_pins', 'category_ids', 'TEXT');
   // Contrat 0.34 : compte dont les épingles servent de modèle, dans ce magasin, aux caissiers qui n'ont rien choisi.
   add('stores', 'pins_model_user', 'TEXT');
+  add('stores', 'features', 'TEXT'); // fonctionnalités allumées ou éteintes (0.36), JSON ; absent : tout allumé
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

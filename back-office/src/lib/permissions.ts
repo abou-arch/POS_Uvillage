@@ -43,6 +43,7 @@ export const PAGE_RIGHTS: Record<string, { codes: string[]; byRole: (r: Role) =>
   utilisateurs: { codes: ['backoffice.users', 'backoffice.reset_code'], byRole: responsible },
   magasins: { codes: ['backoffice.settings'], byRole: adminOnly },
   reglages: { codes: ['backoffice.settings', 'backoffice.store_policy'], byRole: responsible },
+  fonctionnalites: { codes: ['backoffice.settings'], byRole: adminOnly },
   permissions: { codes: ['backoffice.permissions'], byRole: adminOnly },
 }
 

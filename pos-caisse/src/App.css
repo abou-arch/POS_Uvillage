@@ -230,6 +230,7 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 /* Encaissement toujours visible : Espèces et Montant exact en grand, les autres moyens en dessous. */
 .actions { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); grid-template-areas:"cash cash cash exact exact exact" "hold hold multiple multiple qr qr"; gap:8px; }
 .action.cash { grid-area:cash; } .action.exact { grid-area:exact; } .action.hold { grid-area:hold; } .action.multiple { grid-area:multiple; } .action.qr { grid-area:qr; }
+.actions.no-qr { grid-template-areas:"cash cash cash exact exact exact" "hold hold hold multiple multiple multiple"; }
 .action.hold, .action.multiple, .action.qr { min-height:48px; padding:6px 10px; } .action.hold small, .action.multiple small, .action.qr small { display:none; }
 .action { display:grid; align-content:center; gap:2px; min-height:60px; padding:8px 12px; border:1px solid transparent; border-radius:var(--r-md); color:var(--on-accent); text-align:left; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .action strong { display:flex; align-items:center; gap:8px; font-size:clamp(14px, 1.1vw, 16px); font-weight:650; letter-spacing:-.01em; }

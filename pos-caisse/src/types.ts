@@ -37,7 +37,11 @@ export type Permissions = Record<string, Grant>;
  */
 /** printing (0.25) : impression automatique du ticket ; absent (serveur plus ancien) : réglage par défaut. */
 /** rounding (0.26) : arrondi des espèces ; absent : 0,50 DH, égalité pour le client. */
-export interface StoreSettings { allow_out_of_stock: boolean; permissions?: Permissions; printing?: PrintingSettings; rounding?: RoundingRule }
+export interface StoreSettings {
+  allow_out_of_stock: boolean; permissions?: Permissions; printing?: PrintingSettings; rounding?: RoundingRule
+  /** Fonctionnalités allumées ou éteintes (0.36) : voir state/features.ts. */
+  features?: Partial<Record<string, boolean>>;
+}
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
 export interface PinHash { algorithm: 'PBKDF2-SHA256'; iterations: number; salt: string; hash: string }

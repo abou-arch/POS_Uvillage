@@ -20,6 +20,7 @@ import { CustomerPicker } from './CustomerPicker';
 import { RightMark } from './rights';
 import { useRight, useRightsValue } from './rightsContext';
 import { LastSalePanel } from './LastSalePanel';
+import { useFeature } from './featuresContext';
 import { MultiPaymentModal } from './MultiPaymentModal';
 import { QrPaymentModal } from './QrPaymentModal';
 import { QuantityField } from './QuantityField';
@@ -75,6 +76,8 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
   const discountRight = useRight('sale.discount');
   const { discountLimit } = useRightsValue();
   const stockPin = stockRight.state === 'pin';
+  const qrOn = useFeature('qr'); // fonctionnalités du magasin (0.36)
+  const chargesOn = useFeature('charges');
   const [paying, setPaying] = useState<'cash' | 'qr' | 'multiple' | null>(null);
   const totals = saleTotals(cart.lines, cart.otherCharges, cart.globalDiscount);
   const articles = articleCount(cart.lines);
@@ -420,7 +423,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         {/* Frais d'un toucher (sachet, livraison…), cumulés ; « autre » pour un montant libre. Remise et SMS repliés,
             ce qui est réglé reste visible en pastilles. */}
         <div className="options-bar">
-          <span className="quick-charges" role="group" aria-label="Frais : sachet, livraison…">
+          {chargesOn && <span className="quick-charges" role="group" aria-label="Frais : sachet, livraison…">
             <span className="qc-label">Frais</span>
             {QUICK_CHARGES.map((c) => (
               <button type="button" key={c} className="qc" aria-label={`Ajouter ${formatMad(c)} de frais`}
@@ -435,7 +438,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
                 {formatMad(cart.otherCharges)}<Icon name="x" size={14} />
               </button>
             )}
-          </span>
+          </span>}
           <button type="button" className={`btn secondary options-toggle ${showOptions ? 'on' : ''}`} aria-expanded={showOptions}
             onClick={() => setShowOptions((v) => !v)} title="Remise, SMS">
             <Icon name={showOptions ? 'chevron' : 'plus'} size={16} />Remise, SMS
@@ -482,7 +485,7 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
       </div>
 
       {/* Même ordre que Falcon POS. */}
-      <div className="actions">
+      <div className={`actions${qrOn ? '' : ' no-qr'}`}>
         {/* Une touche : le panier part en attente tout de suite ; une note s'ajoute ensuite dans la liste d'attente. */}
         <button className="action hold" disabled={cart.lines.length === 0} onClick={() => { onHold(''); focusScan(); }}><strong><Icon name="pause" size={22} />Mise en attente</strong><small>Reprendre plus tard</small></button>
         {/* « Multiple » de Falcon POS : plusieurs moyens de paiement pour une vente. */}
@@ -492,9 +495,11 @@ export function Cart({ cart, dispatch, products, categories, barcodeRules, onPic
         <button className="action cash" disabled={!payable} onClick={() => setPaying('cash')}>
           <strong><Icon name="cash" size={28} />Espèces</strong><small>Avec rendu de monnaie · F2</small>
         </button>
-        <button className="action qr" disabled={!payable} onClick={() => setPaying('qr')}>
-          <strong><Icon name="qr" size={22} />QR code</strong><small>Le client scanne et paie</small>
-        </button>
+        {qrOn && (
+          <button className="action qr" disabled={!payable} onClick={() => setPaying('qr')}>
+            <strong><Icon name="qr" size={22} />QR code</strong><small>Le client scanne et paie</small>
+          </button>
+        )}
         {/* « Pay All » de Falcon POS : tout le total en espèces, sans fenêtre. */}
         <button className="action exact" disabled={!payable} onClick={payExact}>
           <strong><Icon name="check" size={28} />Montant exact</strong><small>Espèces, sans rendu · F4</small>

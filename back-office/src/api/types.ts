@@ -8,6 +8,9 @@ export interface User { id: string; name: string; role: Role; username?: string 
 
 export interface Register { id: string; name: string; active: boolean }
 export interface BarcodeRule { prefix: string; type: 'weight' | 'price'; integer_digits: number; decimal_digits: number }
+/** Fonctionnalités qu'on allume ou éteint par magasin (page « Fonctionnalités », contrat 0.36). */
+export type FeatureKey = 'breakline' | 'credit' | 'qr' | 'charges' | 'reception' | 'loss' | 'count'
+
 export interface Store {
   id: string; name: string; address: string; ice: string; active: boolean
   closing_difference_threshold: number; cashier_max_discount_percent: number | null; cashier_max_discount: number | null
@@ -19,6 +22,8 @@ export interface Store {
   rounding?: Rounding
   /** Compte dont les épingles s'affichent aux caissiers qui n'ont rien choisi (contrat 0.34). */
   pins_model?: { user_id: string; name: string | null } | null
+  /** Fonctionnalités allumées ou éteintes (contrat 0.36) ; absente : allumée. */
+  features?: Partial<Record<FeatureKey, boolean>>
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
 

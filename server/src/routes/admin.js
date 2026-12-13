@@ -3,6 +3,7 @@
 // (catalog.edit, stock.adjust…). Rôles système, comme avant :
 // - admin : tout, dans tous les magasins ; seul à gérer utilisateurs, permissions, magasins et réglages ;
 // - manager : ses magasins (ventes, stock, sessions, clients) et le catalogue commun.
+import { FEATURES, featuresChange, featuresOf } from '../features.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
@@ -813,6 +814,17 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Fonctionnalités du magasin (contrat 0.36) : interrupteurs de la page « Fonctionnalités », relus par les caisses.
+  r.put('/stores/:id/features', (req, res) => {
+    adminOnly('backoffice.settings')(req);
+    const s = get(db, 'SELECT * FROM stores WHERE id = ?', req.params.id);
+    if (!s) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    const next = featuresChange(req.body, featuresOf(s));
+    if (!next) fail(400, 'INVALID_DATA', `Fonctionnalités : ${FEATURES.join(', ')}, chacune true ou false`);
+    run(db, 'UPDATE stores SET features = ? WHERE id = ?', JSON.stringify(next), s.id);
+    res.json(storeList(db, [s.id], true)[0]);
+  });
+
   // Épingles modèles (contrat 0.34) : le compte (administrateur ou responsable) dont les épingles s'affichent, dans ce
   // magasin, chez les caissiers qui n'ont pas encore choisi les leurs. null : aucun modèle.
   r.put('/stores/:id/pins-model', (req, res) => {
@@ -1112,6 +1124,7 @@ function storeList(db, ids, withDetails = false) {
     allow_out_of_stock: s.allow_out_of_stock === 1,
     printing: printingOf(s),
     rounding: roundingOf(s),
+    features: featuresOf(s),
     pins_model: s.pins_model_user
       ? { user_id: s.pins_model_user, name: get(db, 'SELECT name FROM users WHERE id = ?', s.pins_model_user)?.name ?? null } : null,
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)
