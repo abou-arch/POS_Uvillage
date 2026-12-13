@@ -5,6 +5,8 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.35 (proposé le 13 décembre 2026)** : §12, `images` dans `GET /api/admin/dashboard` (`{ "p_4": "https://…/photos/p_4-….jpg" }`) :
+  photos des meilleurs articles et du stock bas, montrées en vignette au tableau de bord. Ajout seulement.
 - **0.34 (proposé le 12 décembre 2026)** : épingles par défaut choisies par magasin. Ajouts seulement.
   - §3 : tant qu'un caissier n'a rien choisi pour une liste, `GET` et `PUT /api/pins` donnent celle du compte modèle du
     magasin (un administrateur ou responsable) ; `defaults: { "product_ids": true, "category_ids": false }` dit
@@ -1235,7 +1237,7 @@ Révoque le token envoyé. Réponse `204`. Ouvert à tous les rôles.
 
 | Route | Rôle |
 |---|---|
-| `GET /api/admin/dashboard?store_id&from&to&year` | Rapport de la période, résumé de la période précédente de même durée, alertes de stock, sessions ouvertes avec leurs attendus, nombre d'opérations signalées (prix différent du catalogue, autorisation douteuse, vente reçue après la clôture, attendus différents à la clôture), clients qui doivent de l'argent, et `overview` (ci-dessous). |
+| `GET /api/admin/dashboard?store_id&from&to&year` | Rapport de la période, résumé de la période précédente de même durée, alertes de stock, sessions ouvertes avec leurs attendus, nombre d'opérations signalées (prix différent du catalogue, autorisation douteuse, vente reçue après la clôture, attendus différents à la clôture), clients qui doivent de l'argent, `images` (0.35 : photo par id d'article, pour les meilleurs articles et le stock bas) et `overview` (ci-dessous). |
 | `GET /api/admin/counters?store_id` (0.28) | Compteurs du menu, sans période : opérations à vérifier, alertes de stock, ventes hors stock à régulariser, arrivages à rattacher, droits demandés depuis la caisse, demandes de compte (administrateur). |
 | `GET /api/admin/reports?store_id&from&to` | Rapport : résumé (ventes, retours, net HT/TVA/TTC, panier moyen, annulations, remises, crédit accordé, marge si chaque article a un prix d'achat), par jour et par heure (fuseau des réglages), par moyen de paiement, article, catégorie, caissier, magasin, et par taux de TVA (retours déduits). |
 
