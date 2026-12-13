@@ -94,6 +94,14 @@ export const GLOSSARY = {
     steps: [{ icon: 'box', text: 'Stock prévu 10' }, { icon: 'scan', text: 'compté 8' }, { icon: 'arrowDown', text: '2 manquants × 5 DH = −10 DH' }],
     note: 'Au prix d’achat.',
   },
+  fond: {
+    title: 'Fond de caisse',
+    steps: [{ icon: 'coins', text: 'La monnaie mise dans le tiroir à l’ouverture' }, { icon: 'undo', text: 'pour rendre la monnaie aux clients' }],
+  },
+  ecart_caisse: {
+    title: 'Écart de caisse',
+    steps: [{ icon: 'register', text: 'Prévu : 500 DH' }, { icon: 'coins', text: 'Compté : 480 DH' }, { icon: 'arrowDown', text: 'Manque 20 DH' }],
+  },
 } satisfies Record<string, Term>
 
 export type TermKey = keyof typeof GLOSSARY

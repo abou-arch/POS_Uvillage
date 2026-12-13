@@ -725,3 +725,45 @@ details.more[open] > * + * { margin-top:var(--sp-4); }
 .switches { display:flex; flex-wrap:wrap; gap:var(--sp-3) var(--sp-5); }
 .switch-row { display:inline-flex; align-items:center; gap:var(--sp-2); cursor:pointer; }
 details.more.form-field > .form { margin-top:var(--sp-3); }
+
+/* Ventes : totaux en cases, moyens de paiement en pastilles, ticket « papier » */
+.sale-sums { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:var(--sp-3); margin-bottom:var(--sp-3); }
+.sale-sums > div { display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto auto; column-gap:var(--sp-3); align-items:center;
+  padding:var(--sp-3) var(--sp-4); border-radius:var(--r-lg); background:var(--surface); box-shadow:var(--shadow-card); color:var(--ink-2); }
+.sale-sums > div > .icon { grid-row:span 2; }
+.sale-sums b { font-size:1.35rem; color:var(--ink); font-variant-numeric:tabular-nums; }
+.sale-sums span { font-size:var(--fs-sm); color:var(--muted); }
+.sale-sums .ok, .sale-sums .ok b { color:var(--ok); }
+.sale-sums .warn, .sale-sums .warn b { color:var(--warn); }
+.pay-methods { display:inline-flex; gap:4px; }
+.pay-dot { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; color:var(--c, var(--ink-2)); background:color-mix(in srgb, var(--c, var(--ink-2)) 13%, white); }
+.m-cash { --c:var(--s1); } .m-card { --c:var(--s2); } .m-mobile { --c:var(--s3); } .m-qr { --c:var(--s5); } .m-credit { --c:var(--s4); }
+.flag { display:inline-grid; place-items:center; margin-left:6px; color:var(--warn); vertical-align:middle; }
+.moves li:has(> .pay-methods) { grid-template-columns:auto 1fr auto auto auto; }
+.move-icon.k-refund { background:var(--warn-soft); color:var(--warn); }
+.sale-facts { margin-bottom:var(--sp-3); }
+.sale-facts li.t-green { background:var(--ok-soft); color:var(--ok); font-weight:600; }
+.sale-facts li.t-amber { background:var(--warn-soft); color:var(--warn); font-weight:600; }
+.sale-facts li.t-red { background:var(--bad-soft); color:var(--bad); font-weight:600; }
+.warn-chips li { background:var(--warn-soft); color:var(--warn); }
+.sale-view { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(240px, 1fr); gap:var(--sp-4); align-items:start; margin-bottom:var(--sp-4); }
+.paper-ticket { padding:var(--sp-4) var(--sp-5); background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-card);
+  font-variant-numeric:tabular-nums; }
+.paper-ticket ul { list-style:none; margin:0 0 var(--sp-3); padding:0; display:grid; }
+.paper-ticket li { display:grid; grid-template-columns:auto 1fr auto; gap:var(--sp-3); align-items:baseline; padding:8px 0; border-bottom:1px dashed var(--line); }
+.paper-ticket .qty { color:var(--muted); min-width:44px; text-align:right; }
+.paper-ticket .name { display:grid; } .paper-ticket .name small { color:var(--muted); font-size:var(--fs-xs); }
+.paper-row { display:flex; justify-content:space-between; margin:4px 0; }
+.paper-total { display:flex; justify-content:space-between; align-items:baseline; margin:var(--sp-2) 0 0; padding-top:var(--sp-2); border-top:2px solid var(--ink); }
+.paper-total b { font-size:1.6rem; }
+.sale-pay { display:grid; gap:var(--sp-2); }
+.pay-tile { display:grid; grid-template-columns:auto 1fr auto; gap:var(--sp-3); align-items:center; padding:var(--sp-3) var(--sp-4); border-radius:var(--r-lg);
+  background:color-mix(in srgb, var(--c, var(--ink-2)) 10%, white); color:var(--c, var(--ink-2)); }
+.pay-tile span { color:var(--ink); font-weight:600; } .pay-tile b { font-size:1.2rem; }
+.pay-tile.due { --c:var(--warn); }
+.change-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:var(--sp-1) 0; color:var(--ink-2); }
+.cancel-summary { grid-template-columns:repeat(2, 1fr); }
+@media (max-width:800px) { .sale-view { grid-template-columns:1fr; } }
+@media (max-width:640px) { .moves li:has(> .pay-methods) { grid-template-columns:auto 1fr auto; } .moves li > .pay-methods { display:none; } }
+@media print { .sale-facts, .warn-chips, .sale-pay .muted { display:none; } }
+.method-cell { display:inline-flex; align-items:center; gap:var(--sp-2); white-space:nowrap; }

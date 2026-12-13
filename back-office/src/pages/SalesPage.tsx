@@ -4,14 +4,15 @@ import { api, ApiError, qs } from '../api/client'
 import { METHOD_LABELS, REASON_LABELS, type SaleDetail, type SaleList, type SaleRow } from '../api/types'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { PeriodPicker } from '../components/PeriodPicker'
-import { Badge, Button, Empty, ErrorBox, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
+import { Badge, Button, Empty, ErrorBox, Icon, Loading, Modal, PageHeader, Panel, SearchInput, type IconName } from '../components/ui'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
-import { dateTimeParts, formatDateTime, formatMad, formatQuantity, plural } from '../lib/format'
+import { dateTimeParts, formatDateTime, formatMad, formatQuantity } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
 import { periodRange } from '../lib/period'
+import { distinctMethods, METHOD_ICONS, REASON_ICONS, saleState } from '../lib/sales'
 
 type Filter = '' | 'due' | 'cancelled' | 'warning'
-const FILTERS: [Filter, string][] = [['', 'Toutes'], ['due', 'À crédit'], ['cancelled', 'Annulées'], ['warning', 'À vérifier']]
+const FILTERS: [Filter, IconName, string][] = [['', 'receipt', 'Toutes'], ['due', 'user', 'À crédit'], ['cancelled', 'x', 'Annulées'], ['warning', 'alert', 'À vérifier']]
 
 export function SalesPage() {
   const { storeId, period, timeZone } = useApp()
@@ -44,15 +45,23 @@ export function SalesPage() {
 
   return (
     <>
-      <PageHeader title="Ventes" subtitle="Tickets reçus de toutes les caisses." actions={
+      <PageHeader title="Ventes" actions={
         <Button icon="download" busy={exporting} disabled={!data?.total} onClick={exportCsv}>Exporter</Button>
       } />
       <PeriodPicker />
+      {data && (
+        <div className="sale-sums">
+          <div><Icon name="receipt" size={20} /><b>{data.total.toLocaleString('fr-FR')}</b><span>{data.total > 1 ? 'tickets' : 'ticket'}</span></div>
+          <div><Icon name="cart" size={20} /><b>{formatMad(data.sums.ttc)}</b><span>vendu</span></div>
+          <div className="ok"><Icon name="coins" size={20} /><b>{formatMad(data.sums.paid)}</b><span>encaissé</span></div>
+          {data.sums.due > 0 && <div className="warn"><Icon name="user" size={20} /><b>{formatMad(data.sums.due)}</b><span>à crédit</span></div>}
+        </div>
+      )}
       <div className="toolbar">
         <SearchInput value={search} onChange={(v) => { setSearch(v); setOffset(0) }} placeholder="Numéro de ticket ou client" />
-        <div className="chips">
-          {FILTERS.map(([f, label]) => (
-            <button key={f} type="button" className={`chip${filter === f ? ' on' : ''}`} onClick={() => { setFilter(f); setOffset(0) }}>{label}</button>
+        <div className="chips icon-chips">
+          {FILTERS.map(([f, icon, label]) => (
+            <button key={f} type="button" className={`chip${filter === f ? ' on' : ''}`} onClick={() => { setFilter(f); setOffset(0) }}><Icon name={icon} size={14} />{label}</button>
           ))}
         </div>
       </div>
@@ -62,18 +71,10 @@ export function SalesPage() {
           <>
             <div className="table-wrap">
               <table>
-                <thead><tr>
-                  <th>Ticket</th><th>Date</th><th>Magasin</th><th>Caissier</th><th>Client</th><th className="num">Total</th>
-                  <th className="num">Payé</th><th className="num">Dû</th><th>Statut</th>
-                </tr></thead>
+                <SaleHead />
                 <tbody>
                   {data.rows.map((s) => <SaleTr key={s.id} s={s} timeZone={timeZone} />)}
                 </tbody>
-                <tfoot><tr>
-                  <td colSpan={5}>{plural(data.total, 'vente')}, annulées non comptées</td>
-                  <td className="num">{formatMad(data.sums.ttc)}</td><td className="num">{formatMad(data.sums.paid)}</td>
-                  <td className="num">{formatMad(data.sums.due)}</td><td />
-                </tr></tfoot>
               </table>
             </div>
             <Pager offset={offset} total={data.total} onChange={setOffset} />
@@ -84,19 +85,32 @@ export function SalesPage() {
   )
 }
 
+/** En-tête des listes de tickets (ventes, client, session) : mêmes colonnes que SaleTr. */
+export function SaleHead({ showStore = true }: { showStore?: boolean }) {
+  return (
+    <thead><tr>
+      <th>Ticket</th><th>Date</th>{showStore && <th>Magasin</th>}<th>Caissier</th><th>Client</th><th>Payé en</th>
+      <th className="num">Total</th><th>État</th>
+    </tr></thead>
+  )
+}
+
 export function SaleTr({ s, timeZone, showStore = true }: { s: SaleRow; timeZone: string; showStore?: boolean }) {
   const flagged = s.warnings.price || s.warnings.approval || s.warnings.session_closed
+  const state = saleState(s, formatMad)
   return (
     <tr className={`clickable${s.status === 'cancelled' ? ' inactive' : ''}`} onClick={() => go(`/ventes/${s.id}`)}>
-      <td className="nowrap"><a href={`#/ventes/${s.id}`} onClick={(e) => e.stopPropagation()}>{s.number}</a>{flagged && <> <Icon name="alert" size={14} /></>}</td>
+      <td className="nowrap"><a href={`#/ventes/${s.id}`} onClick={(e) => e.stopPropagation()}>{s.number}</a>
+        {flagged && <span className="flag" title="À vérifier"><Icon name="alert" size={14} /></span>}</td>
       <td className="nowrap">{formatDateTime(s.created_at, timeZone)}</td>
       {showStore && <td>{s.store_name}<span className="sub">{s.register_name}</span></td>}
       <td>{s.cashier_name}</td>
       <td>{s.customer_name ?? <span className="muted">—</span>}</td>
-      <td className="num">{formatMad(s.total_ttc)}{s.refunded_ttc > 0 && <span className="sub">− {formatMad(s.refunded_ttc)} remboursé</span>}</td>
-      <td className="num">{formatMad(s.paid)}</td>
-      <td className="num">{s.due ? <strong>{formatMad(s.due)}</strong> : '—'}</td>
-      <td>{s.status === 'cancelled' ? <Badge tone="red">Annulée</Badge> : s.due ? <Badge tone="amber">Crédit</Badge> : <Badge tone="green">Payée</Badge>}</td>
+      <td><span className="pay-methods">{distinctMethods(s.methods).map((m) => (
+        <span key={m} className={`pay-dot m-${m}`} title={METHOD_LABELS[m]}><Icon name={METHOD_ICONS[m]} size={14} /></span>
+      ))}</span></td>
+      <td className="num"><strong>{formatMad(s.total_ttc)}</strong>{s.refunded_ttc > 0 && <span className="sub"><Icon name="undo" size={12} /> {formatMad(s.refunded_ttc)}</span>}</td>
+      <td className="nowrap"><Badge tone={state.tone}><Icon name={state.icon} size={12} /> {state.label}</Badge></td>
     </tr>
   )
 }
@@ -129,62 +143,71 @@ export function SalePage({ id }: { id: string }) {
   const paid = s.payments.reduce((n, p) => n + p.amount, 0)
   const refunded = data.refunds.reduce((n, r) => n + r.totals.ttc, 0)
   const canCancel = s.status === 'completed' && data.refunds.length === 0
+  const state = saleState({ status: s.status, due: Math.max(0, s.totals.ttc - paid) }, formatMad)
 
   return (
     <>
       <PageHeader title={`Ticket ${s.number}`} back="#/ventes"
-        subtitle={<>{formatDateTime(s.created_at, timeZone)} · {data.store?.name} · {data.register?.name}</>}
         actions={<>
           <Button icon="print" onClick={() => window.print()}>Imprimer</Button>
           {canCancel && <Button icon="x" variant="danger" onClick={() => setConfirm(true)}>Annuler la vente</Button>}
         </>} />
-      {s.status === 'cancelled' && <p className="alert"><Icon name="x" />Vente annulée le {formatDateTime(data.cancelled_at, timeZone)} par {data.cancelled_by_name}. Le stock a été remis.</p>}
-      {data.warnings.price && <p className="notice"><Icon name="alert" />Au moins un prix diffère du catalogue actuel (prix changé pendant une coupure, ou saisi à la main).</p>}
-      {data.warnings.approval && <p className="notice"><Icon name="alert" />L’autorisation ({data.approved_by_name}) ne vient pas d’un responsable de ce magasin.</p>}
-      {data.warnings.session_closed && <p className="notice"><Icon name="alert" />Vente reçue après la clôture de sa session.</p>}
-      <div className="grid">
-        <Panel title="Ticket">
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Article</th><th className="num">Qté</th><th className="num">Prix</th><th className="num">Remise</th><th className="num">TVA</th><th className="num">Total</th></tr></thead>
-              <tbody>
-                {s.lines.map((l, i) => (
-                  <tr key={l.id ?? i}>
-                    <td>{l.name}</td><td className="num">{formatQuantity(l.quantity, l.unit)}</td><td className="num">{formatMad(l.unit_price_ttc)}</td>
-                    <td className="num">{l.discount ? `− ${formatMad(l.discount)}` : '—'}</td><td className="num">{l.tva_rate} %</td>
-                    <td className="num">{formatMad(l.total_ttc)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                {s.global_discount > 0 && <tr><td colSpan={5}>Remise globale</td><td className="num">− {formatMad(s.global_discount)}</td></tr>}
-                {s.other_charges > 0 && <tr><td colSpan={5}>Autres charges</td><td className="num">{formatMad(s.other_charges)}</td></tr>}
-                <tr><td colSpan={5}>Total TTC <span className="muted small">(HT {formatMad(s.totals.ht)} · TVA {formatMad(s.totals.tva)})</span></td><td className="num">{formatMad(s.totals.ttc)}</td></tr>
-              </tfoot>
-            </table>
-          </div>
-        </Panel>
-        <Panel title="Encaissement">
-          <dl className="kv">
-            <dt>Caissier</dt><dd>{data.cashier_name}</dd>
-            {data.approved_by_name && <><dt>Autorisé par</dt><dd>{data.approved_by_name}</dd></>}
-            <dt>Client</dt><dd>{data.customer ? <a href={`#/clients/${data.customer.id}`}>{data.customer.name}</a> : '—'}</dd>
-            {s.payments.map((p, i) => <PaymentRow key={i} label={METHOD_LABELS[p.method]} amount={p.amount} />)}
-            {paid < s.totals.ttc && <><dt>Reste dû</dt><dd><strong>{formatMad(s.totals.ttc - paid)}</strong></dd></>}
-            {s.amount_received > 0 && <><dt>Reçu en espèces</dt><dd>{formatMad(s.amount_received)} · rendu {formatMad(s.change_given)}</dd></>}
-            <dt>Reçue par le serveur</dt><dd>{formatDateTime(data.received_at, timeZone)}</dd>
-          </dl>
-        </Panel>
+      <ul className="product-facts sale-facts">
+        <li className={`t-${state.tone}`}><Icon name={state.icon} size={16} />{state.label}</li>
+        <li><Icon name="calendar" size={16} />{formatDateTime(s.created_at, timeZone)}</li>
+        <li><Icon name="store" size={16} />{data.store?.name}{data.register && ` · ${data.register.name}`}</li>
+        <li><Icon name="user" size={16} />{data.cashier_name}</li>
+        {data.approved_by_name && <li><Icon name="lock" size={16} />Autorisé par {data.approved_by_name}</li>}
+        {data.customer && <li><Icon name="users" size={16} /><a href={`#/clients/${data.customer.id}`}>{data.customer.name}</a></li>}
+      </ul>
+      {s.status === 'cancelled' && <p className="zero-warning"><Icon name="x" size={20} /><b>Annulée</b>
+        <span>le {formatDateTime(data.cancelled_at, timeZone)} par {data.cancelled_by_name} · stock remis</span></p>}
+      {(data.warnings.price || data.warnings.approval || data.warnings.session_closed) && (
+        <ul className="tip-chips warn-chips">
+          {data.warnings.price && <li><Icon name="tag" size={16} />Prix différent du catalogue</li>}
+          {data.warnings.approval && <li><Icon name="lock" size={16} />Autorisé hors de ce magasin</li>}
+          {data.warnings.session_closed && <li><Icon name="register" size={16} />Reçue après la clôture</li>}
+        </ul>
+      )}
+      <div className="sale-view">
+        <div className="paper-ticket">
+          <ul>
+            {s.lines.map((l, i) => (
+              <li key={l.id ?? i}>
+                <span className="qty">{formatQuantity(l.quantity, l.unit)} ×</span>
+                <span className="name">{l.name}<small>{formatMad(l.unit_price_ttc)}{l.unit === 'kg' ? ' le kg' : ''}{l.discount ? ` · remise ${formatMad(l.discount)}` : ''}</small></span>
+                <b>{formatMad(l.total_ttc)}</b>
+              </li>
+            ))}
+          </ul>
+          {s.global_discount > 0 && <p className="paper-row"><span>Remise</span><span>− {formatMad(s.global_discount)}</span></p>}
+          {s.other_charges > 0 && <p className="paper-row"><span>Frais</span><span>{formatMad(s.other_charges)}</span></p>}
+          <p className="paper-total"><span>Total</span><b>{formatMad(s.totals.ttc)}</b></p>
+          <p className="paper-row muted small"><span>dont TVA</span><span>{formatMad(s.totals.tva)}</span></p>
+        </div>
+        <div className="sale-pay">
+          {s.payments.map((p, i) => (
+            <div key={i} className={`pay-tile m-${p.method}`}><Icon name={METHOD_ICONS[p.method]} size={24} /><span>{METHOD_LABELS[p.method]}</span><b>{formatMad(p.amount)}</b></div>
+          ))}
+          {paid < s.totals.ttc && <div className="pay-tile due"><Icon name="user" size={24} /><span>Reste à payer</span><b>{formatMad(s.totals.ttc - paid)}</b></div>}
+          {s.amount_received > 0 && (
+            <p className="change-line"><Icon name="coins" size={18} />Reçu <b>{formatMad(s.amount_received)}</b><Icon name="arrowRight" size={16} />rendu <b>{formatMad(s.change_given)}</b></p>
+          )}
+          <p className="muted small">Reçue par le serveur le {formatDateTime(data.received_at, timeZone)}</p>
+        </div>
       </div>
       {data.refunds.length > 0 && (
-        <Panel title={`Retours (${formatMad(refunded)})`}>
-          <ul className="list">
+        <Panel title={`Retours · ${formatMad(refunded)}`}>
+          <ul className="moves">
             {data.refunds.map((r) => (
               <li key={r.id}>
-                <Icon name="undo" />
-                <span className="grow"><strong>{r.number}</strong> · {formatDateTime(r.created_at, timeZone)} · {REASON_LABELS[r.reason] ?? r.reason}{r.reason_text ? ` (${r.reason_text})` : ''}
-                  <span className="sub muted small">{r.lines.map((l) => `${formatQuantity(l.quantity, l.unit)} × ${l.name}`).join(', ')} · {r.payments.map((p) => METHOD_LABELS[p.method]).join(' + ')}</span></span>
-                <strong className="num">− {formatMad(r.totals.ttc)}</strong>
+                <span className="move-icon k-refund" title={REASON_LABELS[r.reason] ?? r.reason}><Icon name={REASON_ICONS[r.reason] ?? 'undo'} size={18} /></span>
+                <span className="move-text">
+                  <span>{r.lines.map((l) => `${formatQuantity(l.quantity, l.unit)} × ${l.name}`).join(', ')}</span>
+                  <small>{REASON_LABELS[r.reason] ?? r.reason}{r.reason_text ? ` · ${r.reason_text}` : ''} · {r.payments.map((p) => METHOD_LABELS[p.method]).join(' + ')} · {r.number}</small>
+                </span>
+                <span className="move-qty down">− {formatMad(r.totals.ttc)}</span>
+                <span className="move-when">{formatDateTime(r.created_at, timeZone)}</span>
               </li>
             ))}
           </ul>
@@ -195,13 +218,14 @@ export function SalePage({ id }: { id: string }) {
           <Button onClick={() => setConfirm(false)}>Garder</Button>
           <Button variant="danger" icon="x" busy={busy} onClick={cancel}>Annuler la vente</Button>
         </>}>
-          <p>Le ticket {s.number} ({formatMad(s.totals.ttc)}) sera marqué annulé et ses articles remis en stock. Cette action ne peut pas être défaite.</p>
-          <p className="muted small">L’argent éventuellement encaissé n’est pas rendu automatiquement : faites-le à la caisse.</p>
+          <div className="close-summary cancel-summary">
+            <div className="bad"><Icon name="receipt" size={20} /><b>{formatMad(s.totals.ttc)}</b><span>ticket annulé</span></div>
+            <div><Icon name="box" size={20} /><b>{s.lines.length}</b><span>{s.lines.length > 1 ? 'articles remis en stock' : 'article remis en stock'}</span></div>
+          </div>
+          <p className="zero-warning"><Icon name="coins" size={20} /><span>L’argent encaissé n’est pas rendu tout seul : rendez-le à la caisse. Annulation définitive.</span></p>
           {cancelError && <p className="alert"><Icon name="alert" />{cancelError}</p>}
         </Modal>
       )}
     </>
   )
 }
-
-const PaymentRow = ({ label, amount }: { label: string; amount: number }) => <><dt>{label}</dt><dd>{formatMad(amount)}</dd></>

@@ -6,7 +6,7 @@ import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { formatDateTime, formatMad, parseMad, plural } from '../lib/format'
 import { go, useApp, useDebounced, useLoad } from '../lib/hooks'
-import { SaleTr } from './SalesPage'
+import { SaleHead, SaleTr } from './SalesPage'
 
 export function CustomersPage() {
   const { timeZone } = useApp()
@@ -87,7 +87,7 @@ export function CustomerPage({ id }: { id: string }) {
         {data.sales.length === 0 ? <Empty>Ce client n’a encore rien acheté.</Empty> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Ticket</th><th>Date</th><th>Magasin</th><th>Caissier</th><th>Client</th><th className="num">Total</th><th className="num">Payé</th><th className="num">Dû</th><th>Statut</th></tr></thead>
+              <SaleHead />
               <tbody>{data.sales.map((s) => <SaleTr key={s.id} s={s} timeZone={timeZone} />)}</tbody>
             </table>
           </div>

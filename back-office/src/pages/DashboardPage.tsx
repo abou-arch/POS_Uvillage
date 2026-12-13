@@ -3,7 +3,7 @@
 // courbe, moyens de paiement, dépenses, meilleurs articles) et les alertes (stock, sessions, à vérifier, clients).
 import { useState, type ReactNode } from 'react'
 import { api, qs } from '../api/client'
-import { EXPENSE_LABELS, METHOD_LABELS, type BreaklineCheck, type Dashboard } from '../api/types'
+import { EXPENSE_LABELS, METHOD_LABELS, type BreaklineCheck, type Dashboard, type Method } from '../api/types'
 import { AreaLine, Donut, GroupedBars, HBars, SignedBars, Sparkline } from '../components/charts'
 import { Explain } from '../components/Explain'
 import { PeriodPicker } from '../components/PeriodPicker'
@@ -15,6 +15,7 @@ import { NEW_LINK, useApp, useLoad } from '../lib/hooks'
 import type { TermKey } from '../lib/glossary'
 import { pageAllowed } from '../lib/permissions'
 import { comparedTo, trend, type Trend } from '../lib/trend'
+import { METHOD_ICONS } from '../lib/sales'
 import { periodLabel, periodRange } from '../lib/period'
 const SERIES = { sales: { label: 'Ventes', color: 'var(--s1)' }, purchases: { label: 'Achats', color: 'var(--s2)' }, expenses: { label: 'Dépenses', color: 'var(--s3)' } }
 
@@ -403,8 +404,6 @@ function ToDo({ d, warnings }: { d: Dashboard; warnings: number }) {
   )
 }
 
-const METHOD_ICONS: Record<string, IconName> = { cash: 'coins', card: 'wallet', mobile: 'register', qr: 'scan', credit: 'user' }
-
 /** Moyens de paiement : une grande icône et une barre par moyen, la part en gros. */
 function PayIcons({ methods }: { methods: Dashboard['report']['by_method'] }) {
   const rows = methods.filter((m) => m.net > 0)
@@ -416,7 +415,7 @@ function PayIcons({ methods }: { methods: Dashboard['report']['by_method'] }) {
         const share = Math.round((m.net / total) * 100)
         return (
           <li key={m.method} style={{ '--c': METHOD_COLORS[m.method] } as React.CSSProperties}>
-            <span className="pay-icon"><Icon name={METHOD_ICONS[m.method] ?? 'wallet'} size={22} /></span>
+            <span className="pay-icon"><Icon name={METHOD_ICONS[m.method as Method] ?? 'wallet'} size={22} /></span>
             <span className="pay-text"><span>{METHOD_LABELS[m.method]}</span><small>{formatMad(m.net)}</small></span>
             <span className="pay-bar"><span style={{ width: `${share}%` }} /></span>
             <strong>{share} %</strong>
