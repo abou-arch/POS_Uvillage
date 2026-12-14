@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchingCategory, priceLabel, sameText } from './official'
+import { matchingCategory, priceLabel, sameText, shortText } from './official'
 
 describe('fiche officielle', () => {
   it('même nom aux majuscules, accents et espaces près', () => {
@@ -18,5 +18,14 @@ describe('fiche officielle', () => {
     expect(priceLabel(3850, 'MAD')).toMatch(/^38,50\sDH$/)
     expect(priceLabel(349, 'EUR')).toMatch(/3,49\s€/)
     expect(priceLabel(100, 'ZZZ')).toMatch(/1,00\sZZZ|ZZZ\s1,00|1,00 ZZZ/)
+  })
+})
+
+describe('ancienne valeur du bouton « Revenir »', () => {
+  it('raccourcie, ou « vide »', () => {
+    expect(shortText('NUTELLA 400')).toBe('NUTELLA 400')
+    expect(shortText('Pâte à tartiner aux noisettes et au cacao', 12)).toBe('Pâte à tart…')
+    expect(shortText('  ')).toBe('vide')
+    expect(shortText(null)).toBe('vide')
   })
 })

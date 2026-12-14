@@ -1,13 +1,14 @@
 // Fiche officielle d'un article (Open Food Facts via BreakLine) : nettoyage, cache, remplissage en arrière-plan, repère
 // ✨ de la liste, photo officielle reprise. Rien n'est appliqué tout seul ; les prix sont pour information.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
 import { seedDemo } from '../src/seed.js';
+import { savePhoto } from '../src/photos.js';
 import {
   cachedSheet, cleanPrices, cleanSheet, downloadImage, fillOne, nextToFill, officialFor, officialImage, officialNames,
 } from '../src/official.js';
@@ -29,10 +30,11 @@ let server;
 let base;
 let token;
 let fetched = [];
+let photos;
 before(async () => {
   db = openDb(':memory:');
   await seedDemo(db, { pinIterations: 1000, data: testData });
-  const photos = { dir: mkdtempSync(join(tmpdir(), 'pos-official-')), publicUrl: 'http://pos.test' };
+  photos = { dir: mkdtempSync(join(tmpdir(), 'pos-official-')), publicUrl: 'http://pos.test' };
   const fakeFetch = async (url) => {
     fetched.push(url);
     return new Response(PNG, { status: 200, headers: { 'Content-Type': 'image/png', 'Content-Length': String(PNG.length) } });
@@ -49,6 +51,12 @@ const call = async (method, path) => {
   const res = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}` } });
   return { status: res.status, body: await res.json() };
 };
+const send = async (method, path, body) => {
+  const res = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() };
+};
+const fileOf = (url) => join(photos.dir, url.slice(url.lastIndexOf('/') + 1));
 const products = () => db.prepare('SELECT id, name FROM products WHERE active = 1 ORDER BY id LIMIT 3').all();
 
 test('nettoyage : fiche, adresses de photo, prix en centimes', () => {
@@ -133,4 +141,68 @@ test('téléchargement : hôte refusé, réponse en erreur, photo trop lourde', 
   await assert.rejects(downloadImage('https://evil.example.com/x.jpg', async () => assert.fail('jamais appelé')), /non autorisée/);
   await assert.rejects(downloadImage(IMG, async () => new Response('x', { status: 404 })), /HTTP 404/);
   await assert.rejects(downloadImage(IMG, async () => new Response('x', { headers: { 'Content-Length': String(9e6) } })), /trop lourde/);
+});
+
+test('« Utiliser » le nom puis y revenir, même plus tard ; jamais d’écrasement d’une modification à la main', async () => {
+  const [a] = products();
+  db.prepare("UPDATE products SET name = 'NUTELLA 400', source = NULL WHERE id = ?").run(a.id);
+  const used = await send('POST', `/admin/products/${a.id}/official-use`, { field: 'name' });
+  assert.equal(used.status, 200, JSON.stringify(used.body));
+  assert.equal(used.body.name, 'Ferrero Nutella 400 g');
+  assert.equal(used.body.uses.name.previous, 'NUTELLA 400');
+  assert.equal(used.body.uses.name.revertible, true);
+  await send('POST', `/admin/products/${a.id}/official-use`, { field: 'name' }); // déjà pareil : la valeur d'avant reste
+  const later = await call('GET', `/admin/products/${a.id}/official`); // « plus tard », après rechargement
+  assert.equal(later.body.uses.name.previous, 'NUTELLA 400');
+  const back = await send('POST', `/admin/products/${a.id}/official-revert`, { field: 'name' });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.name, 'NUTELLA 400');
+  assert.equal(back.body.uses.name, undefined);
+  assert.equal((await send('POST', `/admin/products/${a.id}/official-revert`, { field: 'name' })).status, 404);
+
+  await send('POST', `/admin/products/${a.id}/official-use`, { field: 'name' });
+  db.prepare("UPDATE products SET name = 'Nutella pot' WHERE id = ?").run(a.id); // changé à la main ensuite
+  assert.equal((await call('GET', `/admin/products/${a.id}/official`)).body.uses.name.revertible, false);
+  const refused = await send('POST', `/admin/products/${a.id}/official-revert`, { field: 'name' });
+  assert.equal(refused.status, 409);
+  assert.equal(db.prepare('SELECT name FROM products WHERE id = ?').get(a.id).name, 'Nutella pot');
+  assert.equal((await send('POST', `/admin/products/${a.id}/official-use`, { field: 'photo' })).status, 400);
+});
+
+test('« Utiliser » la catégorie (même nom chez vous) puis y revenir', async () => {
+  const [a] = products();
+  const before = db.prepare('SELECT category_id FROM products WHERE id = ?').get(a.id).category_id;
+  assert.equal((await send('POST', `/admin/products/${a.id}/official-use`, { field: 'category' })).status, 404); // pas de catégorie de ce nom
+  db.prepare("INSERT INTO categories (id, name) VALUES ('cat_tartiner', 'PATES A TARTINER')").run();
+  const used = await send('POST', `/admin/products/${a.id}/official-use`, { field: 'category' });
+  assert.equal(used.status, 200, JSON.stringify(used.body));
+  assert.equal(used.body.category_id, 'cat_tartiner');
+  assert.equal(used.body.uses.category.previous, before);
+  const back = await send('POST', `/admin/products/${a.id}/official-revert`, { field: 'category' });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.category_id, before);
+});
+
+test('photo officielle : l’ancienne est gardée (fichier compris) et revient ; changée à la main : le fichier gardé part', async () => {
+  const [c] = products(); // code-barres NUTELLA (tests précédents)
+  const product = db.prepare('SELECT id, code, name, barcode, image_url FROM products WHERE id = ?').get(c.id);
+  const mine = savePhoto(db, photos, product, Buffer.concat([PNG, Buffer.from('mienne')])).image_url;
+  const used = await call('POST', `/admin/products/${c.id}/official-photo`);
+  assert.equal(used.status, 200, JSON.stringify(used.body));
+  assert.equal(used.body.uses.photo.previous, mine);
+  const official = used.body.image_url;
+  assert.notEqual(official, mine);
+  assert.ok(existsSync(fileOf(mine)), 'ancienne photo gardée');
+  const back = await send('POST', `/admin/products/${c.id}/official-revert`, { field: 'photo' });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.image_url, mine);
+  assert.ok(existsSync(fileOf(mine)));
+  assert.ok(!existsSync(fileOf(official)), 'la photo officielle part au retour');
+  assert.ok(db.prepare('SELECT image_updated_at FROM products WHERE id = ?').get(c.id).image_updated_at); // datée : BreakLine la reprend
+
+  await call('POST', `/admin/products/${c.id}/official-photo`);
+  const now = db.prepare('SELECT id, code, name, barcode, image_url FROM products WHERE id = ?').get(c.id);
+  savePhoto(db, photos, now, Buffer.concat([PNG, Buffer.from('nouvelle')])); // envoyée à la main
+  assert.ok(!existsSync(fileOf(mine)), 'plus de retour possible : le fichier gardé part');
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM official_uses WHERE product_id = ? AND field = 'image_url'").get(c.id).n, 0);
 });

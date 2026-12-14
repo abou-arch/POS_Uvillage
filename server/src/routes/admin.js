@@ -3,6 +3,7 @@
 // (catalog.edit, stock.adjust…). Rôles système, comme avant :
 // - admin : tout, dans tous les magasins ; seul à gérer utilisateurs, permissions, magasins et réglages ;
 // - manager : ses magasins (ventes, stock, sessions, clients) et le catalogue commun.
+import { forgetPhotoUse } from '../photos.js';
 import { FEATURES, featuresChange, featuresOf } from '../features.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
@@ -53,7 +54,7 @@ const SECTIONS = [
 ];
 const tvaRates = (db) => getSetting(db, 'tva_rates', DEFAULT_TVA_RATES);
 
-export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = null } = {}) {
+export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = null, photosDir = null } = {}) {
   const r = Router();
 
   r.use(requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }));
@@ -293,6 +294,8 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     fields.code, fields.barcode, fields.name, fields.name_ar, fields.category_id, fields.brand_id, fields.price_ttc, fields.cost_price,
     fields.tva_rate, fields.unit, fields.image_url, imageAt, fields.stock_alert, fields.expiry_date, fields.active ? 1 : 0,
     fields.stock_tracked ? 1 : 0, stampNow(), current.id);
+    // Photo changée à la main : plus de retour à la photo d'avant une photo officielle (fiche officielle).
+    if (fields.image_url !== current.image_url) forgetPhotoUse(db, photosDir, current.id, fields.image_url);
     const stock = stockByProduct(db, req.user.store_ids, current.id).get(current.id) ?? {};
     res.json(adminProduct(get(db, 'SELECT * FROM products WHERE id = ?', current.id), stock));
   });

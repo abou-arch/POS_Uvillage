@@ -22,3 +22,10 @@ export function priceLabel(cents: number, currency: string): string {
     return `${(cents / 100).toFixed(2)} ${currency}`
   }
 }
+
+/** Ancienne valeur raccourcie pour le bouton « Revenir » (« vide » si rien). */
+export function shortText(text: string | null | undefined, max = 28): string {
+  const t = (text ?? '').trim()
+  if (!t) return 'vide'
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+}

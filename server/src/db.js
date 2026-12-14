@@ -483,6 +483,19 @@ function migrate(db) {
     data TEXT,
     fetched_at TEXT NOT NULL
   );`);
+  // Dernier « Utiliser » de la fiche officielle par article et par champ (name, category_id, image_url) : la valeur
+  // d'avant, pour pouvoir y revenir, et celle reprise. Le retour n'est proposé que tant que l'article porte encore la
+  // valeur reprise. Photo : l'ancien fichier gardé par le POS n'est pas effacé tant que le retour est possible.
+  db.exec(`CREATE TABLE IF NOT EXISTS official_uses (
+    product_id TEXT NOT NULL REFERENCES products(id),
+    field TEXT NOT NULL,
+    previous TEXT,
+    previous_at TEXT,
+    applied TEXT,
+    user_id TEXT,
+    at TEXT NOT NULL,
+    PRIMARY KEY (product_id, field)
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

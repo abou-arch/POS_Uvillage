@@ -336,6 +336,11 @@ export interface OfficialSheet {
   nutriscore: 'a' | 'b' | 'c' | 'd' | 'e' | null; origins: string | null; labels: string[]
 }
 export interface OfficialPrice { amount_cents: number; currency: string; date: string | null; place: string | null }
+/** Retour possible après un « Utiliser » : valeur d'avant gardée par le serveur ; revertible tant qu'elle n'a pas bougé. */
+export interface OfficialUse { previous: string | null; previous_label: string | null; applied: string | null; at: string; revertible: boolean }
+export type OfficialField = 'name' | 'category' | 'photo'
+export type OfficialUses = Partial<Record<OfficialField, OfficialUse>>
 export interface OfficialResult {
   code: string | null; lookable: boolean; available: boolean; sheet: OfficialSheet | null; prices: OfficialPrice[]; fetched_at?: string | null
+  uses?: OfficialUses
 }

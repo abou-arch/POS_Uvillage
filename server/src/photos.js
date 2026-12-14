@@ -43,7 +43,7 @@ export function findProduct(db, key) {
  * Enregistre la photo d'un article. Renvoie { status: 'saved' | 'unchanged', image_url }. L'ancienne photo gardée par le
  * POS est effacée ; une adresse venue d'ailleurs (BreakLine, saisie à la main) est simplement remplacée.
  */
-export function savePhoto(db, { dir, publicUrl }, product, buf) {
+export function savePhoto(db, { dir, publicUrl }, product, buf, { official = false } = {}) {
   const type = photoType(buf);
   if (!type) throw Object.assign(new Error('Ce fichier n’est pas une photo JPEG, PNG ou WEBP'), { code: 'NOT_AN_IMAGE' });
   if (buf.length > MAX_PHOTO_BYTES) throw Object.assign(new Error('Photo trop lourde (3 Mo au plus)'), { code: 'TOO_LARGE' });
@@ -55,6 +55,10 @@ export function savePhoto(db, { dir, publicUrl }, product, buf) {
   writeFileSync(join(dir, file), buf);
   // Date de la photo (contrat 0.16) : envoyée à BreakLine, elle y remplace une photo plus ancienne.
   run(db, 'UPDATE products SET image_url = ?, image_updated_at = ?, updated_at = ? WHERE id = ?', url, nowIso(), stampNow(), product.id);
+  // Photo officielle (fiche officielle) : l'ancienne est gardée pour pouvoir y revenir, official.js décide. Sinon la
+  // photo change pour de bon : plus de retour à la photo d'avant une photo officielle, son fichier gardé part aussi.
+  if (official) return { status: 'saved', image_url: url, previous: product.image_url ?? null };
+  forgetPhotoUse(db, dir, product.id, url);
   removeOwn(dir, product.image_url, file);
   return { status: 'saved', image_url: url };
 }
@@ -86,7 +90,24 @@ export function removeCategoryPhoto(db, { dir }, category) {
 /** Retire la photo d'un article (et son fichier s'il est gardé par le POS). */
 export function removePhoto(db, { dir }, product) {
   run(db, 'UPDATE products SET image_url = NULL, image_updated_at = NULL, updated_at = ? WHERE id = ?', stampNow(), product.id);
+  forgetPhotoUse(db, dir, product.id, null);
   removeOwn(dir, product.image_url, null);
+}
+
+/**
+ * Oublie le retour possible à la photo d'avant une photo officielle (table official_uses) et efface le fichier gardé
+ * pour lui (s'il est au POS et n'est pas `keepUrl`). Appelé quand la photo de l'article change autrement.
+ */
+export function forgetPhotoUse(db, dir, productId, keepUrl) {
+  const use = get(db, "SELECT previous FROM official_uses WHERE product_id = ? AND field = 'image_url'", productId);
+  if (!use) return;
+  run(db, "DELETE FROM official_uses WHERE product_id = ? AND field = 'image_url'", productId);
+  if (dir && use.previous && use.previous !== keepUrl) removeOwn(dir, use.previous, null);
+}
+
+/** Efface un fichier de photo gardé par le POS (adresse /photos/…), sauf `keepFile`. */
+export function removeOwnPhoto(dir, url, keepFile = null) {
+  removeOwn(dir, url, keepFile);
 }
 
 function removeOwn(dir, previous, keep) {

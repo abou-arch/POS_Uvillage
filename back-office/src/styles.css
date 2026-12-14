@@ -794,6 +794,11 @@ fieldset > .label, .panel-body > .label, .settings-anchor .label { font-size:var
 .official-rows dt { color:var(--muted); display:flex; }
 .official-rows dd { margin:0; display:grid; gap:2px; }
 .official-rows dd small { color:var(--muted); font-size:var(--fs-xs); }
+.official-undo { display:flex; align-items:center; gap:var(--sp-2); margin:0 0 var(--sp-3); padding:6px 10px; border-radius:var(--r-md);
+  background:color-mix(in srgb, var(--ok) 12%, transparent); color:var(--ok); font-weight:600; }
+.official-undo .btn { margin-left:auto; }
+.official-rows dd .btn, .official-photo .btn + .btn { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.official-photo img.official-back-thumb { width:24px; height:24px; border-radius:4px; border:0; object-fit:cover; }
 .official-same { display:inline-flex; align-items:center; gap:4px; color:var(--ok); font-size:var(--fs-sm); font-weight:600; }
 .official-facts { margin-top:var(--sp-3); }
 .official-facts .nutri { color:#fff; font-weight:700; }

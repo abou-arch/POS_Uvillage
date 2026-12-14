@@ -193,7 +193,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
   app.use('/api', accountRoutes(db));
   if (photos) app.use('/api/admin', photoRoutes(db, photos));
   app.use('/api/admin', officialRoutes(db, { photos, fetchImpl: officialFetch }));
-  app.use('/api/admin', adminRoutes(db, { pinIterations, backupDir }));
+  app.use('/api/admin', adminRoutes(db, { pinIterations, backupDir, photosDir: photos?.dir ?? null }));
   app.use('/api', posRoutes(db));
 
   app.use('/api', () => fail(404, 'NOT_FOUND', 'Route inconnue'));

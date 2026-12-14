@@ -330,26 +330,6 @@ export function ProductPage({ id }: { id: string }) {
       setSending(false)
     }
   }
-  // Fiche officielle : chaque « Utiliser » enregistre tout de suite ce seul champ (comme une modification de la fiche).
-  async function saveOfficial(set: Partial<Product>, message: string) {
-    try {
-      await api.put<Product>(`/admin/products/${encodeURIComponent(p.id)}`, productBody(p, set))
-      notify(message)
-      reload()
-    } catch (e) {
-      notify(e instanceof ApiError ? e.message : 'Non enregistré.', 'error')
-    }
-  }
-  async function officialPhoto() {
-    try {
-      await api.post(`/admin/products/${encodeURIComponent(p.id)}/official-photo`, {})
-      notify('Photo officielle enregistrée : BreakLine la reçoit à la prochaine synchronisation.')
-      reload()
-    } catch (e) {
-      notify(e instanceof ApiError ? e.message : 'Photo non reprise.', 'error')
-      throw e
-    }
-  }
   const gain = seesCost ? gainOf(p.price_ttc, p.cost_price) : null
   const promo = promoState(p)
   return (
@@ -392,10 +372,7 @@ export function ProductPage({ id }: { id: string }) {
         </div>
       </section>
       <OfficialPanel p={p} categories={categories.data ?? []} canName={canEdit && !p.source} canCategory={canEdit && !p.source}
-        canPhoto={canPhoto && !p.source}
-        onName={(name) => saveOfficial({ name }, `Nom changé : ${name}.`)}
-        onCategory={(category_id) => saveOfficial({ category_id }, 'Catégorie changée.')}
-        onPhoto={officialPhoto} />
+        canPhoto={canPhoto && !p.source} onChanged={reload} />
       <div className="store-stocks">
         {me.stores.map((s) => {
           const q = p.stock_by_store[s.id] ?? 0

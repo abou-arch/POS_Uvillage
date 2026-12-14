@@ -6,6 +6,11 @@
 //   GET  /api/admin/products/:id/official        fiche officielle de l'article (code-barres réel requis)
 //   POST /api/admin/products/:id/official-photo  la photo officielle devient la photo de l'article (catalog.photo)
 //   GET  /api/admin/official-names               { product_id: nom officiel } quand il diffère du nom de l'article
+//   POST /api/admin/products/:id/official-use    { field: "name" | "category" } : reprend le nom ou la catégorie
+//   POST /api/admin/products/:id/official-revert { field: "name" | "category" | "photo" } : revient à la valeur d'avant
+//
+// Chaque « Utiliser » garde la valeur d'avant (table official_uses) : « Annuler » tout de suite, ou « Revenir » plus
+// tard, tant que l'article porte encore la valeur reprise (jamais d'écrasement silencieux d'une modification à la main).
 //
 // Les fiches sont gardées (table official_sheets) : 30 jours si trouvée, 7 jours sinon ; une panne n'est pas gardée.
 // Un remplissage lent en arrière-plan (un code toutes les 30 s) prépare le repère ✨ de la liste des articles.
@@ -13,9 +18,9 @@
 import { Router } from 'express';
 import { isStoreInternal, isValidGtin } from '../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline } from './breakline.js';
-import { all, get, nowIso, run } from './db.js';
-import { requirePermission } from './permissions.js';
-import { savePhoto } from './photos.js';
+import { all, get, nowIso, run, stampNow, tx } from './db.js';
+import { requireCan, requirePermission } from './permissions.js';
+import { removeOwnPhoto, savePhoto } from './photos.js';
 import { fail } from './validate.js';
 
 export const FOUND_DAYS = 30;
@@ -77,6 +82,52 @@ export function cleanPrices(list) {
     place: text(p?.place, 200),
   })).filter((p) => Number.isInteger(p.amount_cents) && p.amount_cents > 0 && p.amount_cents <= 100_000_000
     && /^[A-Z]{3}$/.test(p.currency)).slice(0, 5);
+}
+
+
+/** Champs qu'un « Utiliser » peut changer : nom d'API → colonne de l'article. */
+export const USE_FIELDS = { name: 'name', category: 'category_id', photo: 'image_url' };
+const FIELD_OF_COLUMN = Object.fromEntries(Object.entries(USE_FIELDS).map(([k, v]) => [v, k]));
+
+const fold = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Catégorie du magasin qui porte le nom proposé par la fiche (« Pâtes à tartiner » = « PATES A TARTINER »), ou null. */
+export function matchingCategory(db, hint) {
+  if (!hint) return null;
+  return all(db, 'SELECT id, name FROM categories').find((c) => fold(c.name) === fold(hint)) ?? null;
+}
+
+/**
+ * Retours possibles d'un article : { name|category|photo: { previous, previous_label, applied, at, revertible } }.
+ * revertible : l'article porte encore la valeur reprise (sinon modifié depuis, on ne propose plus le retour).
+ */
+export function usesOf(db, product) {
+  const out = {};
+  for (const u of all(db, 'SELECT field, previous, applied, at FROM official_uses WHERE product_id = ?', product.id)) {
+    const field = FIELD_OF_COLUMN[u.field];
+    if (!field) continue;
+    const label = field === 'category'
+      ? (u.previous ? get(db, 'SELECT name FROM categories WHERE id = ?', u.previous)?.name ?? null : null)
+      : u.previous;
+    out[field] = { previous: u.previous, previous_label: label, applied: u.applied, at: u.at,
+      revertible: (product[u.field] ?? null) === (u.applied ?? null) };
+  }
+  return out;
+}
+
+/**
+ * Note un « Utiliser » : garde la valeur d'avant. Un deuxième « Utiliser » du même champ, alors que la valeur reprise
+ * est toujours là, garde la toute première valeur d'avant (on revient à ce que le responsable avait).
+ */
+function noteUse(db, product, column, applied, userId, previousAt = null) {
+  const before = get(db, 'SELECT previous, previous_at, applied FROM official_uses WHERE product_id = ? AND field = ?', product.id, column);
+  const keepFirst = before && (product[column] ?? null) === (before.applied ?? null);
+  run(db, `INSERT INTO official_uses (product_id, field, previous, previous_at, applied, user_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(product_id, field) DO UPDATE SET previous = excluded.previous, previous_at = excluded.previous_at,
+      applied = excluded.applied, user_id = excluded.user_id, at = excluded.at`,
+  product.id, column, keepFirst ? before.previous : product[column] ?? null, keepFirst ? before.previous_at : previousAt,
+  applied, userId ?? null, nowIso());
+  return keepFirst ? null : before; // ancienne note remplacée (photo : son fichier gardé n'a plus d'usage)
 }
 
 const daysAgo = (iso, now) => (now.getTime() - Date.parse(iso)) / 86_400_000;
@@ -196,23 +247,90 @@ export function officialRoutes(db, { photos = null, fetchImpl = fetch } = {}) {
   const r = Router();
   r.use(['/products/:id/official', '/products/:id/official-photo', '/official-names'],
     requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }));
+  r.use(['/products/:id/official-use', '/products/:id/official-revert'],
+    requirePermission(db, 'backoffice.access', { message: 'Back-office réservé aux responsables' }));
   r.use('/products/:id/official-photo', requirePermission(db, 'catalog.photo', { message: 'Photos des articles non autorisées' }));
 
   const productOf = (id) => {
-    const p = get(db, 'SELECT id, code, name, barcode, image_url FROM products WHERE id = ?', id);
+    const p = get(db, 'SELECT id, code, name, barcode, image_url, image_updated_at, category_id, source FROM products WHERE id = ?', id);
     if (!p) fail(404, 'NOT_FOUND', 'Article introuvable');
     return p;
   };
+  const allow = (req, field) => requireCan(db, req, field === 'photo' ? 'catalog.photo' : 'catalog.edit',
+    { message: field === 'photo' ? 'Photos des articles non autorisées' : 'Modification des articles non autorisée' });
+  // Article géré par BreakLine (sans miroir) : nom et catégorie s'y modifient, comme pour la fiche (admin.js).
+  const managed = (p) => {
+    if (p.source && currentBreakline()?.mode !== 'mirror') fail(409, 'BREAKLINE_MANAGED', 'Cet article se modifie dans BreakLine (nom, prix, catégorie, photo)');
+  };
+  const answer = (res, id) => {
+    const p = productOf(id);
+    res.json({ product_id: p.id, name: p.name, category_id: p.category_id, image_url: p.image_url, uses: usesOf(db, p) });
+  };
+
+  r.post('/products/:id/official-use', async (req, res) => {
+    const field = req.body?.field;
+    if (field !== 'name' && field !== 'category') fail(400, 'INVALID_FIELD', 'Nom ou catégorie seulement (la photo a sa route)');
+    allow(req, field);
+    const p = productOf(req.params.id);
+    managed(p);
+    const found = lookable(p.barcode) ? await officialFor(db, currentBreakline(), p.barcode) : null;
+    const sheet = found?.sheet;
+    if (!sheet) fail(404, 'NO_OFFICIAL_SHEET', 'Pas de fiche officielle pour ce code-barres');
+    let value;
+    if (field === 'name') {
+      value = sheet.name;
+    } else {
+      value = matchingCategory(db, sheet.category_hint)?.id;
+      if (!value) fail(404, 'NO_MATCHING_CATEGORY', 'Pas de catégorie de ce nom chez vous');
+    }
+    const column = USE_FIELDS[field];
+    tx(db, () => {
+      const now = productOf(p.id); // relu dans la transaction
+      if ((now[column] ?? null) === value) return; // déjà pareil : rien à noter
+      noteUse(db, now, column, value, req.user?.id);
+      run(db, `UPDATE products SET ${column} = ?, updated_at = ? WHERE id = ?`, value, stampNow(), p.id);
+    });
+    answer(res, p.id);
+  });
+
+  r.post('/products/:id/official-revert', (req, res) => {
+    const field = req.body?.field;
+    const column = USE_FIELDS[field];
+    if (!column) fail(400, 'INVALID_FIELD', 'Nom, catégorie ou photo');
+    allow(req, field);
+    const p = productOf(req.params.id);
+    if (field !== 'photo') managed(p);
+    const use = get(db, 'SELECT previous, previous_at, applied FROM official_uses WHERE product_id = ? AND field = ?', p.id, column);
+    if (!use) fail(404, 'NOTHING_TO_UNDO', 'Rien à annuler');
+    if ((p[column] ?? null) !== (use.applied ?? null)) fail(409, 'CHANGED_SINCE', 'Modifié depuis : le retour n’est plus possible');
+    if (field === 'category' && use.previous && !get(db, 'SELECT 1 AS x FROM categories WHERE id = ?', use.previous)) {
+      fail(409, 'CATEGORY_GONE', 'La catégorie d’avant n’existe plus');
+    }
+    if (field === 'name' && !use.previous) fail(409, 'CHANGED_SINCE', 'Nom d’avant inconnu');
+    tx(db, () => {
+      if (field === 'photo') {
+        // La photo d'avant revient, datée de maintenant : BreakLine la reprend (la plus récente gagne).
+        run(db, 'UPDATE products SET image_url = ?, image_updated_at = ?, updated_at = ? WHERE id = ?',
+          use.previous, use.previous ? nowIso() : null, stampNow(), p.id);
+      } else {
+        run(db, `UPDATE products SET ${column} = ?, updated_at = ? WHERE id = ?`, use.previous, stampNow(), p.id);
+      }
+      run(db, 'DELETE FROM official_uses WHERE product_id = ? AND field = ?', p.id, column);
+    });
+    if (field === 'photo' && photos && use.applied !== use.previous) removeOwnPhoto(photos.dir, use.applied);
+    answer(res, p.id);
+  });
 
   r.get('/official-names', (_req, res) => res.json(officialNames(db)));
 
   r.get('/products/:id/official', async (req, res) => {
     const p = productOf(req.params.id);
     const bridge = currentBreakline();
-    if (!lookable(p.barcode)) return res.json({ code: p.barcode, lookable: false, available: Boolean(bridge), sheet: null, prices: [] });
+    const uses = usesOf(db, p);
+    if (!lookable(p.barcode)) return res.json({ code: p.barcode, lookable: false, available: Boolean(bridge), sheet: null, prices: [], uses });
     const found = await officialFor(db, bridge, p.barcode, { refresh: req.query.refresh === '1' });
     res.json({ code: p.barcode, lookable: true, available: Boolean(bridge) && found !== null, sheet: found?.sheet ?? null,
-      prices: found?.prices ?? [], fetched_at: found?.fetched_at ?? null });
+      prices: found?.prices ?? [], fetched_at: found?.fetched_at ?? null, uses });
   });
 
   r.post('/products/:id/official-photo', async (req, res) => {
@@ -227,13 +345,22 @@ export function officialRoutes(db, { photos = null, fetchImpl = fetch } = {}) {
     } catch (e) {
       fail(502, 'OFFICIAL_PHOTO_FAILED', `Photo officielle non téléchargée : ${e.message}`);
     }
+    let saved;
     try {
-      const saved = savePhoto(db, photos, p, buf);
-      res.json({ product_id: p.id, ...saved, at: nowIso() });
+      saved = savePhoto(db, photos, p, buf, { official: true });
     } catch (e) {
       if (e.code === 'NOT_AN_IMAGE' || e.code === 'TOO_LARGE') fail(422, e.code, e.message);
       throw e;
     }
+    if (saved.status === 'saved') {
+      // L'ancienne photo est GARDÉE (fichier compris) pour pouvoir y revenir. Si la photo remplacée était déjà une
+      // photo officielle, c'est elle qui part, et la toute première reste celle d'avant.
+      const replaced = noteUse(db, p, 'image_url', saved.image_url, req.user?.id, p.image_updated_at ?? null);
+      const first = get(db, "SELECT previous FROM official_uses WHERE product_id = ? AND field = 'image_url'", p.id)?.previous ?? null;
+      if (p.image_url && p.image_url !== first && p.image_url !== saved.image_url) removeOwnPhoto(photos.dir, p.image_url);
+      if (replaced?.previous && replaced.previous !== first && replaced.previous !== saved.image_url) removeOwnPhoto(photos.dir, replaced.previous);
+    }
+    res.json({ product_id: p.id, status: saved.status, image_url: saved.image_url, at: nowIso(), uses: usesOf(db, productOf(p.id)) });
   });
 
   return r;
