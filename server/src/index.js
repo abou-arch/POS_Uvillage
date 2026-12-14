@@ -13,6 +13,7 @@ import { backupDb } from './backup.js';
 import { startBreakline } from './breakline.js';
 import { openDb } from './db.js';
 import { startPopularity } from './popularity.js';
+import { startOfficialFill } from './official.js';
 import { timezoneOf } from './reports.js';
 import { passwordProblem } from './security.js';
 import { isEmpty, seedAdmin, seedDemo } from './seed.js';
@@ -49,6 +50,7 @@ if (args.has('--seed-only')) process.exit(0);
 // Connexion à BreakLine (facultative : sans BREAKLINE_URL, le POS fonctionne seul). Voir src/breakline.js.
 // Fréquence de vente (tri de la caisse et de BreakLine) : avant BreakLine, pour partir dans le premier envoi.
 startPopularity(db);
+startOfficialFill(db); // fiches officielles des articles, une toutes les 30 s (repère ✨ du back-office)
 startBreakline(db);
 
 const backupDir = resolve(root, env.BACKUP_DIR ?? 'data/backups'); // sauvegarde faite avant une remise à zéro

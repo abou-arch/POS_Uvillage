@@ -1307,6 +1307,17 @@ BreakLine (0.10) : les articles portent `source` (`breakline`, `linked` ou `null
 | `POST /api/admin/breakline/retry` | Remet les refusés en file et relance la synchro : `{ products, movements }`. |
 | `POST /api/admin/products/{id}/breakline` | `{ is_online }` : met un article du POS en file (`202`) ; `422 BREAKLINE_REFUSED` (au poids, inactif, déjà relié), `409 BREAKLINE_DISABLED`. |
 
+Fiche officielle (back-office seulement, pas la caisse) : ce que les bases publiques Open Food Facts, Open Beauty Facts
+et Open Products Facts savent du code-barres d'un article, demandé à BreakLine (`GET /api/pos/official/`), avec les prix
+relevés par Open Prices **pour information** (jamais appliqués). Rien n'est remplacé tout seul : le back-office montre la
+fiche à côté de l'article, chaque information a son bouton « Utiliser » (nom et catégorie par `PUT /api/admin/products/{id}`).
+
+| Route | Rôle |
+|---|---|
+| `GET /api/admin/products/{id}/official?refresh=1` | `{ code, lookable, available, sheet, prices, fetched_at }`. `lookable: false` : code maison ou étiquette de balance (jamais cherché). `sheet` : `{ name, brand, quantity, image_url, category_hint, source, description, ingredients, allergens[], nutriscore, origins, labels[] }` ou `null`. `prices` : `[{ amount_cents, currency, date, place }]`, 5 au plus. Fiche gardée 30 jours (7 si introuvable) ; `refresh=1` la redemande. |
+| `POST /api/admin/products/{id}/official-photo` | Permission `catalog.photo`. La photo officielle (hôtes Open … Facts seulement, 3 Mo au plus) devient la photo de l'article, comme un envoi (`PUT /api/admin/photos/{key}`). `404 NO_OFFICIAL_PHOTO`, `502 OFFICIAL_PHOTO_FAILED`. |
+| `GET /api/admin/official-names` | `{ product_id: nom officiel }` des articles actifs dont le nom officiel (fiche déjà gardée) diffère du leur : repère ✨ de la liste. Le serveur remplit ces fiches lentement en arrière-plan (un code toutes les 30 s). |
+
 ### Inventaires (proposé, 0.12)
 
 Une feuille de comptage par magasin (une seule ouverte à la fois), remplie au fil du comptage, puis validée. Le stock

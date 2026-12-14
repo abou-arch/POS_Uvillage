@@ -1191,6 +1191,10 @@ export function createBreakline({
   const lookup = (code) =>
     send(`/pos/barcode/?code=${encodeURIComponent(code)}`, { timeoutMs: LOOKUP_TIMEOUT_MS });
 
+  /** GET /pos/official/ : fiche officielle complète d'un code et prix relevés (BreakLine récent ; voir official.js). */
+  const official = (code) =>
+    send(`/pos/official/?code=${encodeURIComponent(code)}`, { timeoutMs: LOOKUP_TIMEOUT_MS });
+
   // --- Orchestration ----------------------------------------------------------------------------------------------
 
   // Une seule opération BreakLine à la fois : l'envoi et la lecture du catalogue ne se croisent jamais.
@@ -1321,7 +1325,7 @@ export function createBreakline({
 
   const bridge = {
     mode: mirror ? "mirror" : "legacy",
-    storeId, sync, push, pull, start, status, lookup, order, schedule: schedulePush, retry, dropped, queue, reservations, pendingOrders, idle: () => chain,
+    storeId, sync, push, pull, start, status, lookup, official, order, schedule: schedulePush, retry, dropped, queue, reservations, pendingOrders, idle: () => chain,
     photos: () => serial(() => pullPhotos({ force: true })),
   };
   bridge.stop = () => {

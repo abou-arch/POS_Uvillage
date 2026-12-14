@@ -782,3 +782,29 @@ fieldset > .label, .panel-body > .label, .settings-anchor .label { font-size:var
 .share-bar { display:block; width:110px; height:8px; border-radius:var(--r-full); background:var(--surface-2); overflow:hidden; }
 .share-bar > span { display:block; height:100%; border-radius:inherit; background:var(--accent); min-width:2px; }
 .stat .trend { margin-top:2px; justify-self:start; align-self:start; width:max-content; }
+
+/* Fiche officielle (Open Food Facts via BreakLine) à côté de la fiche article */
+.official .panel-head h2 { display:flex; align-items:center; gap:6px; }
+.official-empty { display:flex; align-items:center; gap:var(--sp-2); margin:0; }
+.official-grid { display:grid; grid-template-columns:auto 1fr; gap:var(--sp-4); align-items:start; }
+.official-photo { display:grid; gap:var(--sp-2); justify-items:center; }
+.official-photo img { width:120px; height:120px; object-fit:contain; border-radius:var(--r-md); background:#fff; border:1px solid var(--line-soft); }
+.official-rows { margin:0; display:grid; gap:var(--sp-3); }
+.official-rows > div { display:grid; grid-template-columns:24px 1fr auto; gap:var(--sp-2); align-items:center; }
+.official-rows dt { color:var(--muted); display:flex; }
+.official-rows dd { margin:0; display:grid; gap:2px; }
+.official-rows dd small { color:var(--muted); font-size:var(--fs-xs); }
+.official-same { display:inline-flex; align-items:center; gap:4px; color:var(--ok); font-size:var(--fs-sm); font-weight:600; }
+.official-facts { margin-top:var(--sp-3); }
+.official-facts .nutri { color:#fff; font-weight:700; }
+.official-facts .n-a { background:#038141; } .official-facts .n-b { background:#85bb2f; } .official-facts .n-c { background:#e5a000; color:#1b1b1b; }
+.official-facts .n-d { background:#ee8100; } .official-facts .n-e { background:#e63e11; }
+.official-more { margin-top:var(--sp-3); font-size:var(--fs-sm); color:var(--ink-2); }
+.official-more summary { cursor:pointer; font-weight:600; }
+.official-prices { margin-top:var(--sp-3); }
+.official-prices p { display:flex; align-items:center; gap:6px; margin:0 0 var(--sp-1); }
+.official-prices ul { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+.official-prices li { display:inline-flex; gap:6px; align-items:baseline; padding:4px 10px; border-radius:var(--r-full); background:var(--surface-2); font-size:var(--fs-sm); }
+.official-hint { display:inline-flex; vertical-align:middle; margin-left:6px; color:var(--warn); }
+.official-name { color:var(--warn); }
+@media (max-width:700px) { .official-grid { grid-template-columns:1fr; } }

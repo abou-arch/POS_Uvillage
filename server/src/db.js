@@ -475,6 +475,14 @@ function migrate(db) {
     PRIMARY KEY (product_id, store_id)
   );`);
   add('stores', 'sold_out_minutes', 'INTEGER NOT NULL DEFAULT 20');
+  // Fiche officielle d'un code-barres (Open Food Facts via BreakLine), gardée pour ne pas redemander : name NULL = rien
+  // trouvé. Sert au repère ✨ de la liste des articles (nom officiel différent) sans interroger les bases à chaque page.
+  db.exec(`CREATE TABLE IF NOT EXISTS official_sheets (
+    barcode TEXT PRIMARY KEY,
+    name TEXT,
+    data TEXT,
+    fetched_at TEXT NOT NULL
+  );`);
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

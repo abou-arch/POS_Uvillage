@@ -8,6 +8,7 @@ import { MoveList } from '../components/MoveList'
 import { PAGE_SIZE, Pager } from '../components/Pager'
 import { Badge, Button, Empty, ErrorBox, Field, Icon, Loading, Modal, PageHeader, Panel, SearchInput } from '../components/ui'
 import { PhotoImport } from '../components/PhotoImport'
+import { OfficialPanel } from '../components/OfficialPanel'
 import { shrinkPhoto } from '../lib/photos'
 import { csvMad, downloadCsv, toCsv } from '../lib/csv'
 import { autoCodeHint, codeMissing, codeToSend } from '../lib/productCode'
@@ -16,7 +17,7 @@ import { go, leaveNewLink, newFromLink, useApp, useDebounced, useLoad, useRight 
 import { bigChange, priceEdit } from '../lib/priceEdit'
 import { gainOf, stockTone } from '../lib/productView'
 
-type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophoto'
+type Status = 'all' | 'active' | 'inactive' | 'low' | 'noprice' | 'kg' | 'nophoto' | 'official'
 
 /** Code-barres accepté (EAN, QR code, code maison) ; la clé de contrôle d'un EAN est vérifiée par le serveur. */
 const barcodeShape = (v: string) => /^[\x21-\x7E]{3,128}$/.test(v.replace(/\s+/g, ''))
@@ -52,16 +53,18 @@ export function ProductsPage() {
   const canPrice = useRight('catalog.price') // prix modifiable dans la liste : permission catalog.price
   const [editingPrice, setEditingPrice] = useState<string | null>(null)
   const q = useDebounced(search)
-  const apiStatus = status === 'low' || status === 'kg' || status === 'nophoto' ? 'active' : status === 'noprice' ? 'all' : status
+  const apiStatus = status === 'low' || status === 'kg' || status === 'nophoto' || status === 'official' ? 'active' : status === 'noprice' ? 'all' : status
   const { data, error, loading, reload } = useLoad(
     () => api.get<Product[]>(`/admin/products${qs({ search: q, status: apiStatus, category_id: category })}`),
     JSON.stringify([q, apiStatus, category]),
   )
   const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
+  // Nom officiel (Open Food Facts) différent du nom de l'article : repère ✨, d'après les fiches déjà gardées par le serveur.
+  const officialNames = useLoad(() => api.get<Record<string, string>>('/admin/official-names'), 'official-names').data ?? {}
   const stockOf = (p: Product) => (storeId ? p.stock_by_store[storeId] ?? 0 : p.stock_total)
   const alertOf = (p: Product) => (storeId ? p.stock_alert : p.stock_alert * me.stores.length)
   const rows = (data ?? []).filter((p) => (status !== 'low' || stockOf(p) <= alertOf(p)) && (status !== 'noprice' || p.price_ttc === 0)
-    && (status !== 'kg' || p.unit === 'kg') && (status !== 'nophoto' || !p.image_url))
+    && (status !== 'kg' || p.unit === 'kg') && (status !== 'nophoto' || !p.image_url) && (status !== 'official' || p.id in officialNames))
   const page = rows.slice(offset, offset + PAGE_SIZE)
   const allOnPage = page.length > 0 && page.every((p) => selected.has(p.id))
   const filterBy = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setOffset(0); setSelected(new Set()) }
@@ -122,12 +125,16 @@ export function ProductsPage() {
         </select>
         <div className="chips icon-chips">
           {([['active', 'eye', 'En caisse'], ['low', 'alert', 'Stock bas'], ['noprice', 'coins', 'Sans prix'], ['nophoto', 'image', 'Sans photo'], ['kg', 'scale', 'Au poids'],
+            ...(Object.keys(officialNames).length ? [['official', 'sparkle', 'Nom officiel'] as const] : []),
             ['inactive', 'eyeOff', 'Cachés'], ['all', 'layers', 'Tous']] as const).map(([s, icon, label]) => (
             <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => filterBy(setStatus)(s)}><Icon name={icon} size={14} />{label}</button>
           ))}
         </div>
         <span className="muted small">{plural(rows.length, 'article')}</span>
       </div>
+      {status === 'official' && rows.length > 0 && <ul className="tip-chips">
+        <li><Icon name="sparkle" size={16} />nom officiel en dessous</li><li><Icon name="arrowRight" size={16} />ouvrir l’article</li><li><Icon name="check" size={16} />Utiliser</li>
+      </ul>}
       {status === 'noprice' && rows.length > 0 && <ul className="tip-chips">
         <li><Icon name="edit" size={16} />Prix + Entrée</li><li><Icon name="eye" size={16} />l’article apparaît en caisse</li>
       </ul>}
@@ -164,7 +171,10 @@ export function ProductsPage() {
                       <td>
                         <span className="product-cell">
                           <span className="product-thumb" aria-hidden="true">{p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <Icon name="image" size={16} />}</span>
-                          <span>{p.name}{p.name_ar && <span className="sub" dir="rtl">{p.name_ar}</span>}</span>
+                          <span>{p.name}
+                            {officialNames[p.id] && <span className="official-hint" title={`Nom officiel : ${officialNames[p.id]}`}><Icon name="sparkle" size={14} /></span>}
+                            {p.name_ar && <span className="sub" dir="rtl">{p.name_ar}</span>}
+                            {status === 'official' && officialNames[p.id] && <span className="sub official-name">{officialNames[p.id]}</span>}</span>
                         </span>
                       </td>
                       <td>{p.category_name ?? <span className="muted">—</span>}</td>
@@ -300,6 +310,9 @@ export function ProductPage({ id }: { id: string }) {
   const { data, error, loading, reload } = useLoad(() => api.get<{ product: Product; moves: StockMove[] }>(`/admin/products/${encodeURIComponent(id)}`), id)
   const [editing, setEditing] = useState(false)
   const seesCost = useRight('catalog.cost') // prix d'achat et gagné : permission catalog.cost
+  const canEdit = useRight('catalog.edit')
+  const canPhoto = useRight('catalog.photo')
+  const categories = useLoad(() => api.get<Category[]>('/admin/categories'), 'categories')
   if (error) return <><PageHeader title="Article" back="#/articles" /><ErrorBox error={error} onRetry={reload} /></>
   if (!data) return loading ? <Loading /> : null
   const p = data.product
@@ -315,6 +328,26 @@ export function ProductPage({ id }: { id: string }) {
       notify(e instanceof ApiError ? e.message : 'Envoi impossible.', 'error')
     } finally {
       setSending(false)
+    }
+  }
+  // Fiche officielle : chaque « Utiliser » enregistre tout de suite ce seul champ (comme une modification de la fiche).
+  async function saveOfficial(set: Partial<Product>, message: string) {
+    try {
+      await api.put<Product>(`/admin/products/${encodeURIComponent(p.id)}`, productBody(p, set))
+      notify(message)
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Non enregistré.', 'error')
+    }
+  }
+  async function officialPhoto() {
+    try {
+      await api.post(`/admin/products/${encodeURIComponent(p.id)}/official-photo`, {})
+      notify('Photo officielle enregistrée : BreakLine la reçoit à la prochaine synchronisation.')
+      reload()
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Photo non reprise.', 'error')
+      throw e
     }
   }
   const gain = seesCost ? gainOf(p.price_ttc, p.cost_price) : null
@@ -358,6 +391,11 @@ export function ProductPage({ id }: { id: string }) {
           {p.source && <p className="muted small"><Icon name="lock" size={14} /> Nom, prix, catégorie et photo : à changer dans BreakLine.</p>}
         </div>
       </section>
+      <OfficialPanel p={p} categories={categories.data ?? []} canName={canEdit && !p.source} canCategory={canEdit && !p.source}
+        canPhoto={canPhoto && !p.source}
+        onName={(name) => saveOfficial({ name }, `Nom changé : ${name}.`)}
+        onCategory={(category_id) => saveOfficial({ category_id }, 'Catégorie changée.')}
+        onPhoto={officialPhoto} />
       <div className="store-stocks">
         {me.stores.map((s) => {
           const q = p.stock_by_store[s.id] ?? 0

@@ -8,6 +8,7 @@ import { all, get, nowIso, run } from './db.js';
 import { permissionsOf, storeOverrides } from './permissions.js';
 import { adminRoutes } from './routes/admin.js';
 import { photoRoutes } from './routes/photos.js';
+import { officialRoutes } from './official.js';
 import { posRoutes } from './routes/pos.js';
 import { timezoneOf, utcOffsetMinutes } from './reports.js';
 import { accountRoutes, publicAccountRoutes } from './routes/accounts.js';
@@ -72,7 +73,7 @@ function securityHeaders(req, res, next) {
  *   « loopback » par défaut (proxy sur le même poste). Docker derrière Traefik : « loopback, uniquelocal ».
  */
 export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIterations, ipFailures = IP_FAILURES, photos = null,
-  trustProxy = 'loopback', backupDir = null }) {
+  trustProxy = 'loopback', backupDir = null, officialFetch = fetch }) {
   ensureSchema(db); // colonnes et files de la connexion BreakLine, présentes même quand elle n'est pas en marche
   const app = express();
   app.disable('x-powered-by');
@@ -191,6 +192,7 @@ export function createApp({ db, tokenTtlHours = 168, corsOrigins = null, pinIter
 
   app.use('/api', accountRoutes(db));
   if (photos) app.use('/api/admin', photoRoutes(db, photos));
+  app.use('/api/admin', officialRoutes(db, { photos, fetchImpl: officialFetch }));
   app.use('/api/admin', adminRoutes(db, { pinIterations, backupDir }));
   app.use('/api', posRoutes(db));
 

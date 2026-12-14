@@ -327,3 +327,15 @@ export interface PermissionRequest {
   status: 'pending' | 'granted' | 'refused'; requested_by: string; requested_by_name: string | null; created_at: string
   decided_by: string | null; decided_by_name: string | null; decided_at: string | null
 }
+
+/** Fiche officielle d'un code-barres (GET /admin/products/:id/official) : bases publiques Open Food Facts…, via BreakLine.
+ * Rien n'y est appliqué tout seul ; les prix sont relevés par des bénévoles (Open Prices), pour information. */
+export interface OfficialSheet {
+  name: string; brand: string | null; quantity: string | null; image_url: string | null; category_hint: string | null
+  source: string | null; description: string | null; ingredients: string | null; allergens: string[]
+  nutriscore: 'a' | 'b' | 'c' | 'd' | 'e' | null; origins: string | null; labels: string[]
+}
+export interface OfficialPrice { amount_cents: number; currency: string; date: string | null; place: string | null }
+export interface OfficialResult {
+  code: string | null; lookable: boolean; available: boolean; sheet: OfficialSheet | null; prices: OfficialPrice[]; fetched_at?: string | null
+}
