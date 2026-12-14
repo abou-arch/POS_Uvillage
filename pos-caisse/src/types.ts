@@ -41,6 +41,8 @@ export interface StoreSettings {
   allow_out_of_stock: boolean; permissions?: Permissions; printing?: PrintingSettings; rounding?: RoundingRule
   /** Fonctionnalités allumées ou éteintes (0.36) : voir state/features.ts. */
   features?: Partial<Record<string, boolean>>;
+  /** Durée d'un article « épuisé » avant son retour automatique, en minutes (0.37) ; absente : 20. */
+  sold_out_minutes?: number;
 }
 
 /** Empreinte du PIN d'un responsable (§11) : PBKDF2 HMAC-SHA-256, sel et résultat en base64. */
@@ -115,6 +117,8 @@ export interface Product {
   promo_end?: string | null;
   /** Contrat 0.23 : épinglé en tête de la grille dans ce magasin, depuis cette date ; null : non épinglé. */
   pinned_at?: string | null;
+  /** Contrat 0.37 : épuisé pour l'instant dans ce magasin (pain), jusqu'à cette heure ; null : disponible. */
+  sold_out_until?: string | null;
 }
 
 // matricule : identifiant universitaire du client (chiffres seulement).

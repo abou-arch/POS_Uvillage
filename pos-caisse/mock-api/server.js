@@ -107,10 +107,30 @@ app.get('/api/products', (req, res) => {
   if (!store_id) return err(res, 400, 'STORE_REQUIRED', 'store_id est obligatoire');
   const list = products
     .filter((p) => !updated_since || p.updated_at > updated_since)
-    .map(({ stock_by_store, pins_by_store, created_here: _c, ...p }) => ({
+    .map(({ stock_by_store, pins_by_store, sold_out_by_store, created_here: _c, ...p }) => ({
       ...p, stock: stock_by_store[store_id] ?? 0, pinned_at: pins_by_store?.[store_id] ?? null,
+      sold_out_until: soldOutUntil(sold_out_by_store?.[store_id]),
     }));
   res.json(list);
+});
+
+// Article non compté (pain) épuisé pour l'instant (contrat 0.37) : tout vendeur connecté, retour après 20 min.
+const soldOutUntil = (until) => (until && Date.parse(until) > Date.now() ? until : null);
+app.put('/api/products/:id/sold-out', (req, res) => {
+  const { store_id, sold_out } = req.body ?? {};
+  if (!store_id) return err(res, 400, 'STORE_REQUIRED', 'store_id est obligatoire');
+  if (typeof sold_out !== 'boolean') return err(res, 400, 'INVALID_DATA', 'sold_out : true ou false');
+  if (!req.user.store_ids.includes(store_id)) return err(res, 403, 'FORBIDDEN', 'Magasin non autorisé');
+  const product = products.find((p) => p.id === req.params.id && p.active);
+  if (!product) return err(res, 404, 'NOT_FOUND', 'Article introuvable');
+  if (product.stock_tracked !== false) return err(res, 422, 'STOCK_TRACKED', 'Article au stock compté : sa rupture se voit toute seule');
+  product.sold_out_by_store ??= {};
+  if (sold_out) product.sold_out_by_store[store_id] = new Date(Date.now() + 20 * 60_000).toISOString();
+  else delete product.sold_out_by_store[store_id];
+  product.updated_at = new Date().toISOString();
+  const { stock_by_store, pins_by_store, sold_out_by_store, created_here: _c, ...rest } = product;
+  res.json({ ...rest, stock: stock_by_store[store_id] ?? 0, pinned_at: pins_by_store?.[store_id] ?? null,
+    sold_out_until: soldOutUntil(sold_out_by_store[store_id]) });
 });
 
 // Articles épinglés en tête de la grille (contrat 0.23) : responsable et administrateur, 24 au plus par magasin.
@@ -133,7 +153,7 @@ app.put('/api/products/:id/pin', (req, res) => {
     delete product.pins_by_store[store_id];
     product.updated_at = new Date().toISOString();
   }
-  const { stock_by_store, pins_by_store, created_here: _c, ...rest } = product;
+  const { stock_by_store, pins_by_store, sold_out_by_store: _s, created_here: _c, ...rest } = product;
   res.json({ ...rest, stock: stock_by_store[store_id] ?? 0, pinned_at: pins_by_store[store_id] ?? null });
 });
 

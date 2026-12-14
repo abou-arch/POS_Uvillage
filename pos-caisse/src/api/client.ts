@@ -117,6 +117,11 @@ export const api = {
     request<Product>(`/products/${encodeURIComponent(productId)}/pin`, {
       method: 'PUT', body: JSON.stringify({ store_id: storeId, pinned }),
     }),
+  /** Article non compté (pain) épuisé pour l'instant, ou de retour (contrat 0.37, tout vendeur connecté). */
+  setSoldOut: (productId: string, storeId: string, soldOut: boolean) =>
+    request<Product>(`/products/${encodeURIComponent(productId)}/sold-out`, {
+      method: 'PUT', body: JSON.stringify({ store_id: storeId, sold_out: soldOut }),
+    }),
   /** Épingles personnelles du caissier connecté dans ce magasin (contrat 0.32) ; `product_ids` null : rien choisi. */
   // Catégories épinglées (0.33) : `category_ids`, null tant que rien n'est choisi. Listes du compte modèle (0.34) :
   // `defaults` dit lesquelles en viennent.

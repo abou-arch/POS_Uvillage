@@ -5,11 +5,12 @@ import { after, before, describe, test } from 'node:test';
 import { line, P1, P6, sale, sessionBody, startServer } from './helpers.js';
 
 /** Réglages relus par la caisse, sans les permissions (0.18, vérifiées dans permissions.test.js). */
-const settingsOf = ({ permissions, printing, rounding, features, ...rest }) => {
+const settingsOf = ({ permissions, printing, rounding, features, sold_out_minutes, ...rest }) => {
   assert.equal(typeof permissions, 'object');
   assert.equal(features.credit, true); // fonctionnalités (0.36) : vérifiées dans features.test.js
   assert.equal(printing.mode, 'threshold'); // impression (0.25) : vérifiée dans printing.test.js
   assert.equal(rounding.step, 50); // arrondi (0.26) : vérifié dans rounding.test.js
+  assert.equal(sold_out_minutes, 20); // article épuisé (0.37) : vérifié dans sold-out.test.js
   return rest;
 };
 

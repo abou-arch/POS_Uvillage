@@ -52,6 +52,7 @@ export function SettingsPage() {
       <div id="reglage-impression" className="settings-anchor"><PrintingPanel /></div>
       <div id="reglage-arrondi" className="settings-anchor"><RoundingPanel /></div>
       <div id="reglage-epingles" className="settings-anchor"><PinsModelPanel /></div>
+      <div id="reglage-epuise" className="settings-anchor"><SoldOutPanel /></div>
       </>}
       <div id="reglage-stock" className="settings-anchor"><StockPolicyPanel /></div>
       {isAdmin && <>
@@ -96,6 +97,7 @@ const SECTIONS: { id: string; label: string; icon: IconName }[] = [
   { id: 'reglage-impression', label: 'Impression du ticket', icon: 'print' },
   { id: 'reglage-arrondi', label: 'Arrondi des espèces', icon: 'coins' },
   { id: 'reglage-epingles', label: 'Épingles par défaut', icon: 'pin' },
+  { id: 'reglage-epuise', label: 'Pain épuisé', icon: 'clock' },
   { id: 'reglage-stock', label: 'Vente hors stock', icon: 'box' },
   { id: 'reglage-general', label: 'TVA et fuseau horaire', icon: 'settings' },
   { id: 'reglage-breakline', label: 'BreakLine', icon: 'merge' },
@@ -160,6 +162,63 @@ function PinsModelForm({ store, models }: { store: Store; models: AdminUser[] })
         </select>
       </Field>
       <div><Button small variant="primary" icon="check" busy={busy} disabled={userId === saved} onClick={() => void save()}>Enregistrer</Button></div>
+    </fieldset>
+  )
+}
+
+/** Durées proposées pour le retour automatique d'un article épuisé (contrat 0.37), en minutes. */
+const SOLD_OUT_CHOICES = [10, 15, 20, 30, 45, 60]
+
+/**
+ * Pain épuisé (contrat 0.37), magasin par magasin (administrateur) : à la caisse, un toucher « Épuisé » sur un article
+ * non compté le retire de BreakLine ; il revient tout seul après cette durée.
+ */
+function SoldOutPanel() {
+  const { me } = useApp()
+  return (
+    <Panel title="Pain épuisé : retour automatique">
+      <div className="panel-body" style={{ display: 'grid', gap: 'var(--sp-4)' }}>
+        <ul className="tip-chips">
+          <li><Icon name="x" size={16} />« Épuisé » d’un toucher à la caisse</li>
+          <li><Icon name="clock" size={16} />Revient tout seul</li>
+          <li><Icon name="merge" size={16} />BreakLine : « Bientôt de retour »</li>
+        </ul>
+        {me.stores.map((s) => <SoldOutForm key={s.id} store={s} />)}
+      </div>
+    </Panel>
+  )
+}
+
+function SoldOutForm({ store }: { store: Store }) {
+  const { reloadMe, notify } = useApp()
+  const saved = store.sold_out_minutes ?? 20
+  const [minutes, setMinutes] = useState(saved)
+  const [busy, setBusy] = useState(false)
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api.put<Store>(`/admin/stores/${encodeURIComponent(store.id)}/sold-out`, { minutes })
+      await reloadMe()
+      notify(`${store.name} : un article épuisé revient tout seul après ${minutes} min.`)
+    } catch (e) {
+      notify(e instanceof ApiError ? e.message : 'Enregistrement impossible.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <fieldset style={{ display: 'grid', gap: 'var(--sp-2)', border: 0, padding: 0, margin: 0 }}>
+      <legend><strong>{store.name}</strong></legend>
+      <div className="segmented" role="group" aria-label="Retour automatique après" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))' }}>
+        {[...new Set([...SOLD_OUT_CHOICES, saved])].sort((a, b) => a - b).map((m) => (
+          <button key={m} type="button" aria-pressed={minutes === m} className={minutes === m ? 'on' : ''} onClick={() => setMinutes(m)}>
+            {m} min
+          </button>
+        ))}
+      </div>
+      <div><Button small variant="primary" icon="check" busy={busy} disabled={minutes === saved} onClick={() => void save()}>Enregistrer</Button></div>
     </fieldset>
   )
 }

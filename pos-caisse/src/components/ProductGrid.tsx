@@ -4,6 +4,7 @@ import { db } from '../db/db';
 import { categoryHue, categoryPictogram } from '../lib/categoryLook';
 import { hasNoBarcode, inSection, NO_BARCODE_SECTION, scannedCode, sortForGrid } from '../lib/gridSearch';
 import { promoActive, promoPercent } from '../lib/promo';
+import { canSellOut, soldOutBadge, soldOutLeft } from '../lib/soldOut';
 import { formatQuantity, unitPrice } from '../lib/units';
 import { categoryPinDoneText, MAX_CATEGORY_PINS, movePinId, orderCategories, pinDoneText, pinModeText, shownPinIds, togglePinId, withPersonalPins } from '../state/pins';
 import { usePersonalPins } from '../state/usePersonalPins';
@@ -93,6 +94,29 @@ export function ProductGrid({ products: catalog, categories: allCategories, bran
       setPinNote({ text: err instanceof ApiError ? err.message : 'Serveur injoignable : réessayez une fois en ligne.', bad: true });
     } finally {
       setSharing(false);
+    }
+  }
+  // Pain épuisé pour l'instant (0.37) : un toucher sur la tuile, retour automatique à l'heure donnée par le serveur.
+  // L'horloge avance toutes les 30 s pour le compte à rebours et le retour de la tuile.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  const [soldBusy, setSoldBusy] = useState<string | null>(null);
+  const [soldNote, setSoldNote] = useState<string | null>(null);
+  async function markSoldOut(p: Product, soldOut: boolean) {
+    if (!online) { setSoldNote('Hors ligne : réessayez une fois la connexion revenue.'); return; }
+    setSoldBusy(p.id);
+    setSoldNote(null);
+    try {
+      const updated = await api.setSoldOut(p.id, storeId, soldOut);
+      await db.products.put({ ...p, ...updated, sold_out_until: updated.sold_out_until ?? null, store_id: storeId });
+      setNow(Date.now());
+    } catch (err) {
+      setSoldNote(err instanceof ApiError ? err.message : 'Serveur injoignable : réessayez.');
+    } finally {
+      setSoldBusy(null);
     }
   }
   const stockRight = useRight('sale.out_of_stock');
@@ -231,14 +255,16 @@ export function ProductGrid({ products: catalog, categories: allCategories, bran
           </button>
         ))}
       </div>
+      {soldNote && <p className="pin-banner bad" role="status"><Icon name="clock" size={16} />{soldNote}</p>}
       <div className="grid" ref={gridRef}>
         {visible.slice(0, limit).map((p) => {
           const tracked = p.stock_tracked !== false;
           const level = !tracked ? '' : p.stock <= 0 ? 'out' : p.stock <= p.stock_alert ? 'low' : '';
           const stock = tracked ? formatQuantity(p.stock, p.unit) : 'Sans stock'; // au poids : en kg
           const category = p.category_id ? categoryById.get(p.category_id) : undefined;
-          return (
-            <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''}`}
+          const left = canSellOut(p) ? soldOutLeft(p, now) : null;
+          const tile = (
+            <button key={p.id} type="button" className={`tile ${level} ${p.pinned_at ? 'pinned' : ''} ${pinMode ? 'pinning' : ''} ${left !== null ? 'sold-out' : ''}`}
               title={pinMode ? (p.pinned_at ? 'Toucher pour détacher' : 'Toucher pour épingler') : `${p.code}${tracked ? ` · stock ${stock}` : ''}`}
               aria-pressed={pinMode ? Boolean(p.pinned_at) : undefined}
               onClick={() => {
@@ -251,6 +277,11 @@ export function ProductGrid({ products: catalog, categories: allCategories, bran
                 {p.unit === 'kg' && <span className="thumb-tag">kg</span>}
                 {promoActive(p) && <span className="promo-tag">-{promoPercent(p)} %</span>}
                 {p.pinned_at && <span className="pin-tag" title="Épinglé en tête de votre grille"><Icon name="pin" size={14} /></span>}
+                {left !== null && (
+                  <span className="sold-out-tag" title="Épuisé : revient tout seul">
+                    <Icon name="clock" size={12} />{soldOutBadge(left)}
+                  </span>
+                )}
               </span>
               {!pinMode && <span className="add-hint" aria-hidden="true"><Icon name="plus" size={16} /></span>}
               <span className="name">{p.name}</span>
@@ -269,6 +300,33 @@ export function ProductGrid({ products: catalog, categories: allCategories, bran
                 )}
               </span>
             </button>
+          );
+          if (!canSellOut(p) || pinMode) return tile;
+          // Article non compté (pain) : « Épuisé » d'un toucher ; épuisé, « + » prolonge et « De retour » l'efface.
+          const busy = soldBusy === p.id;
+          return (
+            <div key={p.id} className={`tile-wrap ${left !== null ? 'sold-out' : ''}`}>
+              {tile}
+              <div className="sold-out-tools">
+                {left === null ? (
+                  <button type="button" className="sold-out-btn" disabled={busy} onClick={() => void markSoldOut(p, true)}
+                    title="Plus rien : épuisé pour l’instant, revient tout seul" aria-label={`${p.name} : épuisé`}>
+                    <Icon name="x" size={14} />Épuisé
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="sold-out-btn" disabled={busy} onClick={() => void markSoldOut(p, true)}
+                      title="Toujours pas arrivé : prolonger" aria-label={`${p.name} : prolonger`}>
+                      <Icon name="clock" size={14} />+
+                    </button>
+                    <button type="button" className="sold-out-btn back" disabled={busy} onClick={() => void markSoldOut(p, false)}
+                      title="C’est arrivé : de nouveau en vente en ligne" aria-label={`${p.name} : de retour`}>
+                      <Icon name="check" size={14} />De retour
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           );
         })}
         {hasMore && <div className="grid-more" ref={moreRef} aria-hidden="true" />}

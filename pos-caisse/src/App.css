@@ -316,6 +316,16 @@ html, body, #root { max-width:100%; overflow-x:hidden; }
 /* Articles épinglés (0.23) : repère sur la vignette ; mode « Épingler » : toucher épingle au lieu d'ajouter. */
 .pin-tag { position:absolute; top:6px; right:6px; z-index:1; display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--accent); color:var(--on-accent); }
 .tile.pinned { border-color:var(--accent-line); }
+/* Pain épuisé pour l'instant (0.37) : tuile grisée, compte à rebours, boutons en bas à droite. */
+.tile-wrap { position:relative; display:flex; min-width:0; }
+.tile-wrap > .tile { flex:1; min-width:0; }
+.tile.sold-out { opacity:.6; filter:grayscale(1); }
+.sold-out-tag { position:absolute; left:6px; top:6px; z-index:1; display:inline-flex; align-items:center; gap:3px; padding:2px 8px; border-radius:var(--r-full); background:var(--bad); color:#fff; font-size:12px; font-weight:700; }
+.sold-out-tools { position:absolute; right:8px; bottom:8px; z-index:3; display:flex; gap:4px; }
+.sold-out-btn { display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:0 10px; border:1px solid var(--line); border-radius:var(--r-full); background:var(--surface); color:var(--ink-2); font-size:12px; font-weight:700; }
+.sold-out-btn:hover { border-color:var(--bad); color:var(--bad); }
+.sold-out-btn.back { border-color:transparent; background:var(--ok-strong); color:#fff; }
+.sold-out-btn:disabled { opacity:.5; }
 .tile.pinning { border:1px dashed var(--accent-line); }
 .tile.pinning.pinned { border:2px solid var(--accent); background:var(--accent-soft); }
 .toolbar .pin-mode { white-space:nowrap; } .toolbar .pin-mode:not(.on) { padding-inline:12px; }

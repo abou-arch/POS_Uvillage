@@ -5,6 +5,20 @@ Versions 0.7, 0.8, 0.9 et 0.10 proposées (caisse et back-office) : 0.11 s’app
 
 Changements par version :
 
+- **0.37 (proposé le 14 décembre 2026)** : article non compté (pain) « épuisé » pour l'instant. Ajouts seulement.
+  - §3 : `PUT /api/products/{id}/sold-out` corps `{ "store_id": "st_1", "sold_out": true }`, tout utilisateur connecté
+    du magasin (sans PIN). `true` : épuisé jusqu'à maintenant + la durée du magasin (un nouvel appel prolonge d'une
+    durée complète) ; `false` : de retour tout de suite. Article à stock suivi : `422 STOCK_TRACKED` ; `sold_out` non
+    booléen : `400 INVALID_DATA` ; article inconnu ou désactivé : `404`. Réponse : l'article, comme dans
+    `GET /api/products`. En ligne seulement.
+  - `sold_out_until` dans chaque article de `GET /api/products` : heure de retour dans ce magasin si elle est encore à
+    venir, sinon `null`. L'article revient tout seul à cette heure, sans autre appel. La caisse grise la tuile et
+    montre le temps restant ; la vente au comptoir reste possible.
+  - `sold_out_minutes` (5 à 240, défaut 20) dans `GET /api/stores/{id}/settings` et dans chaque magasin du back-office ;
+    §12 : `PUT /api/admin/stores/{id}/sold-out` corps `{ "minutes": 30 }`, permission `backoffice.settings`, valeur
+    hors limites : `400 INVALID_DATA`.
+  - Miroir BreakLine : `sold_out_until` (ISO ou `null`) dans chaque article envoyé ; BreakLine refuse la commande de
+    l'article jusqu'à cette heure (« Bientôt de retour »).
 - **0.36 (proposé le 13 décembre 2026)** : fonctionnalités allumées ou éteintes par magasin. Ajouts seulement.
   - `features` dans `GET /api/stores/{id}/settings` et dans chaque magasin du back-office :
     `{ "breakline", "credit", "qr", "charges", "reception", "loss", "count" }`, booléens ; absente ou illisible = allumée.
@@ -367,6 +381,16 @@ Corps : `{ "store_id": "st_1", "pinned": true }`. Épingle l'article en tête de
 - Permission `catalog.pin` (refusée par défaut au caissier) ; sinon `403`. Magasin non autorisé : `403`.
 - 24 articles épinglés au plus par magasin : `409 PIN_LIMIT`. Article inconnu ou désactivé : `404`.
 - En ligne seulement.
+
+### `PUT /api/products/{id}/sold-out` (0.37, proposé) — pain épuisé pour l'instant
+
+`{ "store_id": "st_1", "sold_out": true }` : l'article à stock non suivi (pain du jour) est épuisé jusqu'à maintenant +
+`sold_out_minutes` du magasin (20 par défaut) ; un nouvel appel `true` repart de maintenant (prolonge) ; `false` le
+remet en vente tout de suite. Tout utilisateur connecté du magasin. Réponse : l'article au format de
+`GET /api/products`, avec `sold_out_until` (ISO, ou `null`). Les autres caisses le reçoivent à leur synchro
+(`updated_since`), BreakLine par le miroir.
+
+- `422 STOCK_TRACKED` : article compté (sa rupture se voit à son stock) ; `400 INVALID_DATA` ; `404` ; `403` hors du magasin.
 
 ### `GET /api/pins?store_id=st_1` et `PUT /api/pins` (0.32, proposé) — mes épingles
 

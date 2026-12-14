@@ -7,6 +7,7 @@ import { normalizeBarcode } from '../../../pos-caisse/src/lib/barcode.js';
 import { currentBreakline, ORDER_CODE, pickupSale, priceToCents, reservePickup } from '../breakline.js';
 import { featuresOf } from '../features.js';
 import { printingOf } from '../printing.js';
+import { soldOutMinutesOf, soldOutPosRoutes } from '../soldOut.js';
 import { roundingOf, roundingOfDoc } from '../rounding.js';
 import {
   approvalWarning, canApprove, customerBalance, moveStock, parseDoc, productCreated, publicProduct, requireStore,
@@ -88,10 +89,11 @@ export function posRoutes(db) {
     const raw = req.query.updated_since ? String(req.query.updated_since) : null;
     if (raw && !isDate(raw)) fail(400, 'INVALID_DATA', 'updated_since invalide');
     const since = raw ? new Date(raw).toISOString() : null; // même format que updated_at : comparaison de textes juste
-    const rows = all(db, `SELECT p.*, s.quantity AS stock, pin.pinned_at FROM products p
+    const rows = all(db, `SELECT p.*, s.quantity AS stock, pin.pinned_at, so.until AS sold_out_until FROM products p
       LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
       LEFT JOIN product_pins pin ON pin.product_id = p.id AND pin.store_id = ?
-      WHERE (? IS NULL OR p.updated_at > ?) ORDER BY p.code`, storeId, storeId, since, since);
+      LEFT JOIN product_sold_out so ON so.product_id = p.id AND so.store_id = ?
+      WHERE (? IS NULL OR p.updated_at > ?) ORDER BY p.code`, storeId, storeId, storeId, since, since);
     res.json(rows.map(publicProduct));
   });
 
@@ -295,8 +297,9 @@ export function posRoutes(db) {
     // printing (0.25) : impression automatique du ticket de vente, réglée par l'administrateur.
     // rounding (0.26) : arrondi des espèces.
     // features (0.36) : fonctionnalités allumées ou éteintes par l'administrateur (boutons montrés ou non).
+    // sold_out_minutes (0.37) : durée d'un article « épuisé » avant son retour automatique.
     res.json({ allow_out_of_stock: store.allow_out_of_stock === 1, printing: printingOf(store), rounding: roundingOf(store),
-      features: featuresOf(store),
+      features: featuresOf(store), sold_out_minutes: soldOutMinutesOf(store),
       data_generation: dataGeneration(db),
       permissions: permissionsOf(db, req.user, { storeId: req.params.id }) });
   });
@@ -747,6 +750,7 @@ export function posRoutes(db) {
   stockCountPosRoutes(r, db);
   stockLossPosRoutes(r, db);
   pinPosRoutes(r, db);
+  soldOutPosRoutes(r, db);
   permissionRequestPosRoutes(r, db);
 
   return r;

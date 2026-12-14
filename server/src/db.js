@@ -465,6 +465,16 @@ function migrate(db) {
   // Contrat 0.34 : compte dont les épingles servent de modèle, dans ce magasin, aux caissiers qui n'ont rien choisi.
   add('stores', 'pins_model_user', 'TEXT');
   add('stores', 'features', 'TEXT'); // fonctionnalités allumées ou éteintes (0.36), JSON ; absent : tout allumé
+  // Contrat 0.37 : article à stock non suivi épuisé pour l'instant (pain), jusqu'à `until` ; durée par magasin.
+  db.exec(`CREATE TABLE IF NOT EXISTS product_sold_out (
+    product_id TEXT NOT NULL REFERENCES products(id),
+    store_id TEXT NOT NULL REFERENCES stores(id),
+    until TEXT NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at TEXT NOT NULL,
+    PRIMARY KEY (product_id, store_id)
+  );`);
+  add('stores', 'sold_out_minutes', 'INTEGER NOT NULL DEFAULT 20');
   db.exec(`CREATE TABLE IF NOT EXISTS stock_losses (
     id TEXT PRIMARY KEY,
     store_id TEXT NOT NULL,

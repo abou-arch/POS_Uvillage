@@ -11,14 +11,16 @@ import { createHash } from "node:crypto";
 import { normalizeBarcode } from "../../pos-caisse/src/lib/barcode.js";
 import { all, get, run } from "./db.js";
 import { VERIFIED_SQL } from "./stockVerification.js";
+import { activeUntil } from "./core.js";
 
 export const MIRROR_BATCH = 200;
 export const CATEGORIES_RESEND_MS = 3600 * 1000;
 // Entre dans l'empreinte des catégories : la changer (nouveau champ envoyé) les fait repartir dès la mise en service,
 // sans attendre le renvoi quotidien.
 export const CATEGORIES_FORMAT = '0.29d';
-// Champs envoyés pour chaque article : le changer fait repartir tous les articles une fois (stock_verified, 0.31).
-export const PRODUCTS_FORMAT = '0.31';
+// Champs envoyés pour chaque article : le changer fait repartir tous les articles une fois (stock_verified 0.31,
+// sold_out_until 0.37).
+export const PRODUCTS_FORMAT = '0.37';
 
 const DIRTY = (kind, id) =>
   `INSERT INTO breakline_mirror_dirty (kind, id, seq)
@@ -107,6 +109,9 @@ function productRow(r) {
       promo_price: r.promo_price ? decimal(r.promo_price) : null, promo_start: r.promo_start ?? null,
       promo_end: r.promo_end ?? null, promo_updated_at: r.promo_updated_at,
     } : {}),
+    // Épuisé pour l'instant (0.37, pain) : heure de retour, ou null. BreakLine refuse la commande jusque-là ; le retour
+    // est automatique, sans nouvel envoi.
+    sold_out_until: activeUntil(r.sold_out_until),
     sales_30d: r.sales_30d ?? 0, // fréquence de vente (tickets sur 30 jours) : tri du catalogue BreakLine
     updated_at: r.updated_at,
   };
@@ -123,8 +128,9 @@ export function mirrorBatch(db, storeId, limit = MIRROR_BATCH, now = Date.now())
   const dirtyProducts = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'p' ORDER BY seq LIMIT ?", limit);
   const dirtyCustomers = all(db, "SELECT id, seq FROM breakline_mirror_dirty WHERE kind = 'c' ORDER BY seq LIMIT ?", limit);
   const products = dirtyProducts
-    .map((d) => get(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock, ${VERIFIED_SQL} AS stock_verified FROM products p
-      LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ? WHERE p.id = ?`, storeId, storeId, storeId, d.id))
+    .map((d) => get(db, `SELECT p.*, COALESCE(s.quantity, 0) AS stock, ${VERIFIED_SQL} AS stock_verified, so.until AS sold_out_until
+      FROM products p LEFT JOIN stock s ON s.product_id = p.id AND s.store_id = ?
+      LEFT JOIN product_sold_out so ON so.product_id = p.id AND so.store_id = ? WHERE p.id = ?`, storeId, storeId, storeId, storeId, d.id))
     .filter(Boolean); // article supprimé depuis : rien à envoyer
   const customers = dirtyCustomers
     .map((d) => get(db, "SELECT id, name, phone, discount_percent FROM customers WHERE id = ?", d.id))

@@ -86,6 +86,13 @@ export function internalBarcode(n) {
   return body + ((10 - (sum % 10)) % 10);
 }
 
+/** Heure de retour d'un article épuisé (0.37) encore à venir à l'instant `now`, sinon null. */
+export function activeUntil(until, now = Date.now()) {
+  if (typeof until !== 'string') return null;
+  const t = Date.parse(until);
+  return Number.isFinite(t) && t > now ? until : null;
+}
+
 /** Article tel que la caisse le reçoit (§3), avec le stock du magasin demandé. */
 export function publicProduct(p) {
   return {
@@ -96,6 +103,8 @@ export function publicProduct(p) {
     promo_price: p.promo_price ?? null, promo_start: p.promo_start ?? null, promo_end: p.promo_end ?? null,
     // Épinglé dans le magasin demandé (0.23) : seulement quand la requête l'a lu, pour ne pas effacer l'épingle ailleurs.
     ...('pinned_at' in p ? { pinned_at: p.pinned_at ?? null } : {}),
+    // Épuisé pour l'instant dans ce magasin (0.37) : heure de retour encore à venir, sinon null (soldOut.js).
+    ...('sold_out_until' in p ? { sold_out_until: activeUntil(p.sold_out_until) } : {}),
   };
 }
 

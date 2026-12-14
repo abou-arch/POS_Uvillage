@@ -23,6 +23,7 @@ import { inventoryRoutes } from './inventories.js';
 import { lastCheck } from '../nightlyCheck.js';
 import { printingFields, printingOf } from '../printing.js';
 import { roundingFields, roundingOf } from '../rounding.js';
+import { soldOutMinutesField, soldOutMinutesOf } from '../soldOut.js';
 import { breaklineContribution } from '../breaklineReport.js';
 import { overview, purchaseRoutes } from './purchases.js';
 import { receptionAdminRoutes } from './receptions.js';
@@ -841,6 +842,17 @@ export function adminRoutes(db, { pinIterations = PIN_ITERATIONS, backupDir = nu
     res.json(storeList(db, [s.id], true)[0]);
   });
 
+  // Durée d'un article « épuisé » avant son retour automatique (contrat 0.37), relue par les caisses à leur synchro.
+  r.put('/stores/:id/sold-out', (req, res) => {
+    adminOnly('backoffice.settings')(req);
+    const s = get(db, 'SELECT id FROM stores WHERE id = ?', req.params.id);
+    if (!s) fail(404, 'NOT_FOUND', 'Magasin introuvable');
+    const minutes = soldOutMinutesField(req.body?.minutes);
+    if (minutes === null) fail(400, 'INVALID_DATA', 'minutes : nombre entier de 5 à 240');
+    run(db, 'UPDATE stores SET sold_out_minutes = ? WHERE id = ?', minutes, s.id);
+    res.json(storeList(db, [s.id], true)[0]);
+  });
+
   // Arrondi des espèces (contrat 0.26) : réglage de l'administrateur, relu par les caisses à leur synchro.
   r.put('/stores/:id/rounding', (req, res) => {
     adminOnly('backoffice.settings')(req);
@@ -1125,6 +1137,7 @@ function storeList(db, ids, withDetails = false) {
     printing: printingOf(s),
     rounding: roundingOf(s),
     features: featuresOf(s),
+    sold_out_minutes: soldOutMinutesOf(s),
     pins_model: s.pins_model_user
       ? { user_id: s.pins_model_user, name: get(db, 'SELECT name FROM users WHERE id = ?', s.pins_model_user)?.name ?? null } : null,
     registers: all(db, `SELECT id, name, active FROM registers WHERE store_id = ? ${withDetails ? '' : 'AND active = 1'} ORDER BY name, id`, s.id)

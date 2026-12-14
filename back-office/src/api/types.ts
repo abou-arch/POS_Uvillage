@@ -24,6 +24,8 @@ export interface Store {
   pins_model?: { user_id: string; name: string | null } | null
   /** Fonctionnalités allumées ou éteintes (contrat 0.36) ; absente : allumée. */
   features?: Partial<Record<FeatureKey, boolean>>
+  /** Pain « épuisé » à la caisse : minutes avant son retour automatique (contrat 0.37) ; absente : 20. */
+  sold_out_minutes?: number
   registers: Register[]; barcode_rules?: BarcodeRule[]
 }
 
