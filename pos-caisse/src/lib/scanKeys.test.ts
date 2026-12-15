@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   azertyDigits,
+  strokeChar,
   isBurst,
   readScan,
   recordStroke,
@@ -203,5 +204,20 @@ describe("code tapé sur la rangée des chiffres AZERTY, hors rafale", () => {
     expect(azertyDigits("é&a")).toBe("é&a");
     expect(azertyDigits("&é")).toBe("&é");
     expect(azertyDigits("6111234")).toBe("6111234");
+  });
+});
+
+describe("douchette réglée en AZERTY : Maj + touche pour chaque chiffre", () => {
+  it("article inconnu : le code reste en chiffres (pas « *))&@()##)*!( »), pour pouvoir le créer", () => {
+    const strokes: Stroke[] = [];
+    [..."8007290330819"].forEach((d, i) => recordStroke(strokes, ev(d, `Digit${d}`, true), i * 10));
+    expect(readScan(strokes, "8007290330819", never)).toBe("8007290330819");
+  });
+
+  it("un vrai symbole tapé avec Maj reste lu d'après la touche physique", () => {
+    expect(strokeChar("*", "Digit8", true)).toBe("*");
+    expect(strokeChar("_", "Digit8", false)).toBe("8");
+    expect(strokeChar("8", "Digit8", true)).toBe("8");
+    expect(strokeChar("8", "Numpad8", false)).toBe("8");
   });
 });

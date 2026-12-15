@@ -54,6 +54,16 @@ export function usChar(code: string, shift: boolean): string | null {
 }
 
 /**
+ * Caractère réellement lu pour une touche : celui de la touche physique sur un clavier américain, SAUF quand la
+ * disposition du poste donne déjà le chiffre de cette touche (« 8 » sur Digit8 ou Numpad8). C'est le cas d'une douchette
+ * réglée en AZERTY : elle appuie sur Maj + touche 8 pour écrire « 8 », que la lecture américaine prendrait pour « * ».
+ */
+export function strokeChar(key: string, code: string, shift: boolean): string | null {
+  if (/^\d$/.test(key) && (code === `Digit${key}` || code === `Numpad${key}`)) return key;
+  return usChar(code, shift);
+}
+
+/**
  * À appeler à chaque touche pressée dans le champ de scan. Les touches non imprimables (Maj, Verr. Maj, Entrée…) et
  * les raccourcis (Ctrl, Alt) ne comptent pas. Une pause plus longue que MAX_GAP_MS recommence la série.
  */
@@ -101,7 +111,7 @@ export function readScan(
   isKnown: (text: string) => boolean,
 ): string {
   if (!isBurst(strokes)) return azertyDigits(typed);
-  const physical = strokes.map((s) => usChar(s.code, s.shift));
+  const physical = strokes.map((s) => strokeChar(s.key, s.code, s.shift));
   const keys = strokes.map((s) => (s.key.length === 1 ? s.key : null));
   const fromPhysical = physical.every((c): c is string => c !== null)
     ? physical.join("")
@@ -113,7 +123,8 @@ export function readScan(
     (c): c is string => c !== null,
   );
   if (candidates.length === 0) return azertyDigits(typed);
-  return candidates.find(isKnown) ?? candidates[0];
+  // Rien de connu : un code fait de chiffres (code-barres à créer) plutôt qu'une suite de signes.
+  return candidates.find(isKnown) ?? candidates.find((c) => /^\d{4,}$/.test(c)) ?? candidates[0];
 }
 
 /**

@@ -13,7 +13,7 @@
 //
 // Ignorés : mots de passe, champs sans ces marques (noms, notes…), champ data-scan="manual" (le panier, qui relit déjà
 // les touches physiques lui-même), raccourcis Ctrl / Alt / Cmd. Installé une fois au démarrage de l'application.
-import { usChar } from './scanKeys';
+import { strokeChar } from './scanKeys';
 
 /** Entre deux caractères d'une douchette : quelques ms. Un humain met bien plus de temps. */
 const BURST_GAP_MS = 50;
@@ -50,7 +50,7 @@ export function installScanKeyboard(target: Document = document): () => void {
     if (!mode) return;
     const el = e.target as HTMLInputElement;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) { bursts.delete(el); return; }
-    const physical = usChar(e.code, e.shiftKey);
+    const physical = strokeChar(e.key, e.code, e.shiftKey);
     if (physical === null || e.key.length !== 1) { bursts.delete(el); return; } // Entrée, Effacer, flèches…
     const now = performance.now();
     const start = el.selectionStart ?? el.value.length;

@@ -23,10 +23,10 @@ function harness() {
   const doc = { addEventListener: (_: string, h: (e: KeyboardEvent) => void) => { handler = h; }, removeEventListener() {} } as unknown as Document;
   installScanKeyboard(doc);
   let clock = 0;
-  const press = (el: ReturnType<typeof field>, code: string, gap: number) => {
+  const press = (el: ReturnType<typeof field>, code: string, gap: number, over: { key?: string; shift?: boolean } = {}) => {
     clock += gap;
     let prevented = false;
-    const e = { target: el, code, key: AZERTY[code] ?? code, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, isComposing: false,
+    const e = { target: el, code, key: over.key ?? AZERTY[code] ?? code, shiftKey: over.shift ?? false, ctrlKey: false, altKey: false, metaKey: false, isComposing: false,
       preventDefault: () => { prevented = true; } } as unknown as KeyboardEvent;
     const realNow = performance.now;
     performance.now = () => clock;
@@ -34,7 +34,8 @@ function harness() {
     performance.now = realNow;
     if (!prevented) el.setRangeText(e.key, el.selectionStart, el.selectionEnd); // ce que ferait le navigateur
   };
-  return { press, type: (el: ReturnType<typeof field>, codes: string[], gap: number) => codes.forEach((c) => press(el, c, gap)) };
+  return { press, shifted: (el: ReturnType<typeof field>, digits: string, gap: number) =>
+    [...digits].forEach((d) => press(el, `Digit${d}`, gap, { key: d, shift: true })), type: (el: ReturnType<typeof field>, codes: string[], gap: number) => codes.forEach((c) => press(el, c, gap)) };
 }
 
 describe('douchette et clavier AZERTY dans tous les champs de code', () => {
@@ -55,6 +56,16 @@ describe('douchette et clavier AZERTY dans tous les champs de code', () => {
     const hand = field({ inputMode: 'numeric' });
     type(hand, ['Digit2', 'Digit4', 'Digit6'], 400);
     expect(hand.value).toBe('246');
+  });
+
+  it('douchette réglée en AZERTY (Maj + touche pour chaque chiffre) : les chiffres restent des chiffres', () => {
+    const { shifted } = harness();
+    const scanner = field({ scan: 'code' });
+    shifted(scanner, '8007290330819', 5);
+    expect(scanner.value).toBe('8007290330819');
+    const search = field({ type: 'search' });
+    shifted(search, '6111', 5);
+    expect(search.value).toBe('6111');
   });
 
   it('champ de code : lettres d’un QR code relues par touche physique pendant une rafale', () => {
