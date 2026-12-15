@@ -40,7 +40,7 @@ function replace(el: HTMLInputElement, start: number, end: number, text: string)
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-interface Burst { last: number; start: number; typed: string[]; physical: string[] }
+interface Burst { last: number; start: number; typed: string[]; physical: string[]; codes: string[] }
 
 export function installScanKeyboard(target: Document = document): () => void {
   const bursts = new WeakMap<HTMLInputElement, Burst>();
@@ -50,17 +50,22 @@ export function installScanKeyboard(target: Document = document): () => void {
     if (!mode) return;
     const el = e.target as HTMLInputElement;
     if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) { bursts.delete(el); return; }
-    const physical = strokeChar(e.key, e.code, e.shiftKey);
+    const digitKey = /^(Digit|Numpad)\d$/.test(e.code);
+    // Champ de code : une touche de chiffre donne toujours son chiffre, avec ou sans Maj / Verr. Maj.
+    const physical = mode === 'code' && digitKey ? e.code.slice(-1) : strokeChar(e.key, e.code, e.shiftKey);
     if (physical === null || e.key.length !== 1) { bursts.delete(el); return; } // Entrée, Effacer, flèches…
     const now = performance.now();
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? start;
     const prev = bursts.get(el);
     const burst: Burst = prev && now - prev.last <= BURST_GAP_MS && prev.start + prev.typed.length === start
-      ? prev : { last: now, start, typed: [], physical: [] };
+      ? prev : { last: now, start, typed: [], physical: [], codes: [] };
     burst.last = now;
     burst.typed.push(e.key);
     burst.physical.push(physical);
+    burst.codes.push(e.code);
+    // Rafale faite uniquement de touches de chiffres : un code-barres, lu en chiffres quels que soient Maj et Verr. Maj.
+    if (burst.codes.every((c) => /^(Digit|Numpad)\d$/.test(c))) burst.physical = burst.codes.map((c) => c.slice(-1));
     bursts.set(el, burst);
 
     const digitRow = /^Digit\d$/.test(e.code) && !/^\d$/.test(e.key);

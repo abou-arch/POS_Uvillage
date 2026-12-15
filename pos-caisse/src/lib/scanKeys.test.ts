@@ -221,3 +221,20 @@ describe("douchette réglée en AZERTY : Maj + touche pour chaque chiffre", () =
     expect(strokeChar("8", "Numpad8", false)).toBe("8");
   });
 });
+
+describe("Verr. Maj allumé : la douchette envoie Maj + chiffre", () => {
+  // AZERTY + Verr. Maj + Maj : la touche 8 donne « _ », la touche 0 « à »… ; la lecture américaine donnerait « *)) ».
+  const AZ: Record<string, string> = { "1": "&", "2": "é", "3": '"', "7": "è", "8": "_", "9": "ç", "0": "à" };
+  it("le code reste « 8007290330819 », quel que soit ce que le clavier a produit", () => {
+    const shiftedAzerty: Stroke[] = [];
+    [..."8007290330819"].forEach((d, i) => recordStroke(shiftedAzerty, ev(AZ[d], `Digit${d}`, true), i * 10));
+    expect(readScan(shiftedAzerty, "_àà", never)).toBe("8007290330819");
+    const usSymbols: Stroke[] = [];
+    [..."8007"].forEach((d, i) => recordStroke(usSymbols, ev("*)) ".charAt(i) || "&", `Digit${d}`, true), i * 10));
+    expect(readScan(usSymbols, "", never)).toBe("8007");
+  });
+
+  it("un code mêlé de lettres garde la lecture habituelle", () => {
+    expect(readScan(scan("ABIT", AZERTY_NO_CAPS), "QBIT", never)).toBe("ABIT");
+  });
+});

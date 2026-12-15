@@ -111,6 +111,9 @@ export function readScan(
   isKnown: (text: string) => boolean,
 ): string {
   if (!isBurst(strokes)) return azertyDigits(typed);
+  // Rafale faite UNIQUEMENT de touches de chiffres (rangée du haut ou pavé) : c'est un code-barres, lu en chiffres,
+  // quels que soient Maj, Verr. Maj et le réglage de la douchette (« *))& », « _àà… » ou « &é" » deviennent « 8007 »).
+  if (strokes.every((s) => /^(Digit|Numpad)\d$/.test(s.code))) return strokes.map((s) => s.code.slice(-1)).join("");
   const physical = strokes.map((s) => strokeChar(s.key, s.code, s.shift));
   const keys = strokes.map((s) => (s.key.length === 1 ? s.key : null));
   const fromPhysical = physical.every((c): c is string => c !== null)

@@ -68,6 +68,16 @@ describe('douchette et clavier AZERTY dans tous les champs de code', () => {
     expect(search.value).toBe('6111');
   });
 
+  it('Verr. Maj allumé (Maj + touche, le clavier donne « _ » ou « à ») : toujours des chiffres', () => {
+    const { press } = harness();
+    const code = field({ scan: 'code' });
+    [['8', '_'], ['0', 'à'], ['0', 'à'], ['7', 'è']].forEach(([d, k]) => press(code, `Digit${d}`, 5, { key: k, shift: true }));
+    expect(code.value).toBe('8007');
+    const search = field({ type: 'search' });
+    [['8', '_'], ['0', 'à'], ['0', 'à'], ['7', 'è']].forEach(([d, k]) => press(search, `Digit${d}`, 5, { key: k, shift: true }));
+    expect(search.value).toBe('8007');
+  });
+
   it('champ de code : lettres d’un QR code relues par touche physique pendant une rafale', () => {
     const { type } = harness();
     const el = field({ scan: 'code' });
